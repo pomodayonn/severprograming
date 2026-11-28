@@ -118,11 +118,12 @@ export async function putMany(store: StoreName, values: unknown[]): Promise<void
   const db = await openDb(); const tx = db.transaction(store, "readwrite"); const os = tx.objectStore(store);
   values.forEach(v => os.put(structuredClone(v))); return done(tx);
 }
-/** 指定されたキーのデータを削除する */
+/** 同期管理用meta専用。同期行・削除ログ・資料は専用の原子化処理を使う。 */
 export async function del(
-  store: StoreName,
+  store: "meta",
   key: IDBValidKey | IDBKeyRange
 ): Promise<void> {
+  if (store !== "meta") throw new Error("meta以外の直接削除はできません");
   const db = await openDb();
 
   const tx = db.transaction(
@@ -890,10 +891,6 @@ export async function acknowledgeDeletion(sent: Deletion): Promise<boolean> {
   // 読み取りと削除を同じトランザクションで行い、コミット後に返す。
   await done(tx);
   return matched;
-}
-export async function recordDeletion(table: string, key: string, studentId: string): Promise<void> {
-  if (!studentId) return; // 学生IDがない（ログイン前など）ときは同期しない
-  await put("deletions", { table, key, studentId, at: new Date().toISOString(), revision: deletionRevision() } satisfies Deletion);
 }
 
 /** 前提関係の変更計画を作る関数 */

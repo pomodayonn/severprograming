@@ -11,7 +11,7 @@ import { Note } from "../beans/Note";
 import { NotePart } from "../beans/NotePart";
 import { Word } from "../beans/Word";
 import { now } from "../beans/DateTime";
-import { del, getAllBy, putTracked } from "./idb";
+import { getAllBy, putTracked } from "./idb";
 import { newId } from "../lib/logic";
 
 /** 保存しておいた形から、ノート・部品・単語の beans に戻す */
@@ -37,10 +37,5 @@ export class NoteDAO {
         words: p.words.map(w => new Word({ ...w, studentId: note.studentId, partId: p.partId, updatedAt: w.updatedAt || t })) })),
     });
     await putTracked("notes", n); return n;
-  }
-  /** 学習項目を消すときに、そのノートを端末から消す（Neon では学習項目と一緒に消える） */
-  async deleteByItem(itemId: string): Promise<void> {
-    const [r] = await getAllBy<Note>("notes", "itemId", itemId);
-    if (r) await del("notes", r.noteId);
   }
 }

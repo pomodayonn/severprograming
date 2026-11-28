@@ -10,8 +10,6 @@
 import { Prerequisite } from "../beans/Prerequisite";
 import { now } from "../beans/DateTime";
 import {
-  del,
-  getAll,
   getAllBy,
   putTracked,
   deleteSyncedLeaf,
@@ -39,11 +37,5 @@ export class PrerequisiteDAO {
   /** 前提項目を外す */
   async delete(itemId: string, prereqItemId: string): Promise<void> {
     await deleteSyncedLeaf("prerequisites", [itemId, prereqItemId]);
-  }
-  /** その学習項目に関係する前提項目（前提にしている・されている）を端末から消す。学習項目を消すときに使う */
-  async deleteByItem(itemId: string): Promise<void> {
-    const all = await getAll<Prerequisite>("prerequisites");
-    for (const p of all.filter(x => x.itemId === itemId || x.prereqItemId === itemId)) await del("prerequisites", [p.itemId, p.prereqItemId]);
-    // Neon では学習項目を消すと前提項目も一緒に消える（ON DELETE CASCADE）ので、削除の記録はいらない
   }
 }

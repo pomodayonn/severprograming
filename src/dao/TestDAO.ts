@@ -14,7 +14,6 @@ import { Attempt } from "../beans/Attempt";
 import { Answer } from "../beans/Answer";
 import { now } from "../beans/DateTime";
 import {
-  del,
   get,
   getAllBy,
   putTracked,
@@ -149,10 +148,6 @@ export class TestDAO {
   /** 選択された全テストと削除ログを同じtxで処理する。欠落時はfalse。 */
   async deleteMany(testIds: readonly string[]): Promise<boolean> {
     return deleteTestBatch(testIds);
-  }
-  /** 学習項目を消したときに、テストフォルダを中のテストごと消す（Neon では学習項目と一緒に消える） */
-  async deleteTestFolder(itemId: string): Promise<void> {
-    for (const t of await getAllBy<Test>("tests", "itemId", itemId)) await del("tests", t.testId);
   }
 
   /** テストの読み込み・変更・保存を一括処理する */

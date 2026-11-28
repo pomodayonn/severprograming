@@ -1,7 +1,7 @@
 // SYNC-07c: fake-indexeddbのみ。実データ・外部サービスを使用しない。
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
-import { openDb, put, get, del, readPushSnapshot, replaceStudentData, recordDeletion } from "../../src/dao/idb";
+import { openDb, put, get, readPushSnapshot, replaceStudentData, acknowledgeDeletion } from "../../src/dao/idb";
 import { Subject } from "../../src/beans/Subject";
 import { LearningItem } from "../../src/beans/LearningItem";
 import { Note } from "../../src/beans/Note";
@@ -16,6 +16,8 @@ const item = new LearningItem({ itemId: "i1", subjectId: "s1", studentId: sid, u
 const note = new Note({ noteId: "n1", itemId: "i1", studentId: sid, updatedAt: at, parts: [new NotePart({ partId: "p1", noteId: "n1", studentId: sid, text: "端末の内容" })] });
 const incoming = () => ({ subjects: [new Subject({ ...subject, subjectName: "クラウドの科目" })], learningItems: [item], prerequisites: [], notes: [new Note({ ...note, parts: [] })], tests: [] });
 const meta = { [metaKey]: "new" };
+// 合成ログだけを直接投入し、製品の削除経路は迂回しない。
+const seedDeletion = (key: string, studentId: string) => put("deletions", { table: "test", key, studentId, at, revision: "a".repeat(32) });
 const completed = (tx: IDBTransaction) => new Promise<void>((resolve, reject) => {
   tx.oncomplete = () => resolve();
   tx.onabort = () => reject(tx.error ?? new Error("aborted"));
@@ -63,19 +65,24 @@ describe("SYNC-07c：置換時の条件付き保護", () => {
   });
   it("削除ログ登録前でも端末行が消えていれば置換しない", async () => {
     const before = await readPushSnapshot(sid);
-    await del("notes", "n1");
+    // ログなしで行だけ消えた旧状態をfake-indexeddbで意図的に再現する。
+    const db = await openDb();
+    const tx = db.transaction("notes", "readwrite");
+    const written = completed(tx);
+    tx.objectStore("notes").delete("n1");
+    await written;
     await expectRejected(before);
   });
   it("端末行が同じでも未送信の削除ログがあれば置換しない", async () => {
     const before = await readPushSnapshot(sid);
-    await recordDeletion("test", "deleted-test", sid);
+    await seedDeletion("deleted-test", sid);
     await expectRejected(before);
   });
   it("別アカウントの変更と削除ログは今回の照合を妨げない", async () => {
     const before = await readPushSnapshot(sid);
     const other = new Subject({ subjectId: "other", studentId: "student-b", subjectName: "別の科目" });
     await put("subjects", other);
-    await recordDeletion("test", "other-test", "student-b");
+    await seedDeletion("other-test", "student-b");
     expect(await replaceStudentData(sid, incoming(), meta, before)).toBe(true);
     expect(await get("subjects", "other")).toMatchObject({ studentId: "student-b", subjectName: "別の科目" });
     expect(await get("deletions", ["test", "other-test"])).toMatchObject({ studentId: "student-b" });
@@ -93,10 +100,10 @@ describe("SYNC-07c：置換時の条件付き保護", () => {
     expect(await get("meta", metaKey)).toBe("old");
   });
   it("送信によって元の削除ログが消費済みなら置換を許可する", async () => {
-    await recordDeletion("test", "sent-test", sid);
+    await seedDeletion("sent-test", sid);
     const before = await readPushSnapshot(sid);
     // 合成データで正常な送信後の状態を作る。
-    await del("deletions", ["test", "sent-test"]);
+    expect(await acknowledgeDeletion(before.deletions[0])).toBe(true);
     expect(await replaceStudentData(sid, incoming(), meta, before)).toBe(true);
     expect(await get("meta", metaKey)).toBe("new");
   });
