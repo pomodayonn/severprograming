@@ -889,13 +889,14 @@ export async function editPrerequisites(
   const db = await openDb();
 
   const tx = db.transaction(
-    ["learningItems", "prerequisites", "deletions"],
+    ["learningItems", "prerequisites", "deletions", "pendingUpdates"],
     "readwrite"
   );
 
   const items = tx.objectStore("learningItems");
   const links = tx.objectStore("prerequisites");
   const deletions = tx.objectStore("deletions");
+  const pending = tx.objectStore("pendingUpdates");
 
   let failure: unknown;
 
@@ -906,6 +907,9 @@ export async function editPrerequisites(
 
     linkReq.onsuccess = () => {
       try {
+        // planに渡す前の所有者を記録する。対象外の行には触れない。
+        const owners = new Map((linkReq.result as Prerequisite[]).map(l =>
+          [JSON.stringify([l.itemId, l.prereqItemId]), l.studentId] as const));
         const changes = plan(
           itemReq.result as LearningItem[],
           linkReq.result as Prerequisite[]
@@ -914,10 +918,13 @@ export async function editPrerequisites(
         const t = new Date().toISOString();
 
         for (const l of changes.remove) {
-          links.delete([
-            l.itemId,
-            l.prereqItemId,
-          ]);
+          const identity = pendingIdentity("prerequisites", { ...l, studentId: changes.studentId });
+          if (!owners.has(identity.key) || owners.get(identity.key) !== identity.studentId) {
+            throw new Error("削除対象の前提関係の所有者が一致しません");
+          }
+          links.delete(identity.rawKey);
+          // 削除ログへの移行も同じtxで行う。
+          pending.delete([identity.studentId, "prerequisites", identity.key]);
 
           deletions.put({
             table: "prerequisite",
@@ -929,12 +936,19 @@ export async function editPrerequisites(
         }
 
         for (const l of changes.add) {
-          links.put({
+          const row: Prerequisite = {
             itemId: l.itemId,
             prereqItemId: l.prereqItemId,
             studentId: changes.studentId,
             updatedAt: t,
-          } satisfies Prerequisite);
+          };
+          const identity = pendingIdentity("prerequisites", row);
+          if (owners.has(identity.key) && owners.get(identity.key) !== identity.studentId) {
+            throw new Error("追加対象の前提関係の所有者が一致しません");
+          }
+          links.put(row);
+          pending.put({ studentId: identity.studentId, store: "prerequisites", key: identity.key,
+            revision: deletionRevision() } satisfies PendingUpdate);
         }
       } catch (e) {
         failure = e;
@@ -944,7 +958,10 @@ export async function editPrerequisites(
   };
 
   try {
-    await done(tx);
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+    });
   } catch (e) {
     throw failure ?? e ?? new Error(
       "前提関係の保存に失敗しました"
@@ -965,11 +982,12 @@ export async function editStoredTest<T>(
   const db = await openDb();
 
   const tx = db.transaction(
-    "tests",
+    ["tests", "pendingUpdates"],
     "readwrite"
   );
 
   const store = tx.objectStore("tests");
+  const pending = tx.objectStore("pendingUpdates");
 
   let failure: unknown;
   let result!: T;
@@ -984,9 +1002,17 @@ export async function editStoredTest<T>(
         throw new Error("テストが見つかりません");
       }
 
+      // コールバックが元の行を変更する場合も、元の所有者・キーを比較する。
+      const before = pendingIdentity("tests", row);
       const updated = edit(row);
-
-      store.put(structuredClone(updated.test));
+      const saved = structuredClone(updated.test);
+      const identity = pendingIdentity("tests", saved);
+      if (before.rawKey !== testId || identity.key !== before.key || identity.studentId !== before.studentId) {
+        throw new Error("テストの所有者またはキーを変更できません");
+      }
+      store.put(saved);
+      pending.put({ studentId: identity.studentId, store: "tests", key: identity.key,
+        revision: deletionRevision() } satisfies PendingUpdate);
 
       result = updated.result;
     } catch (e) {
@@ -996,7 +1022,10 @@ export async function editStoredTest<T>(
   };
 
   try {
-    await done(tx);
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+    });
   } catch (e) {
     throw failure ?? e ?? new Error(
       "テストの保存に失敗しました"
