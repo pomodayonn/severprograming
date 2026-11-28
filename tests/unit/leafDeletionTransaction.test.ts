@@ -44,7 +44,7 @@ describe.each(cases)("SYNC-07d-1：$table の単独削除", c => {
     try {
       await c.remove();
       expect(spy).toHaveBeenCalledOnce();
-      expect(spy).toHaveBeenCalledWith([c.store, "deletions"], "readwrite");
+      expect(spy).toHaveBeenCalledWith([c.store, "deletions", "pendingUpdates"], "readwrite");
     } finally { spy.mockRestore(); }
     expect(await get(c.store, key())).toBeUndefined();
     const log = await readLog();

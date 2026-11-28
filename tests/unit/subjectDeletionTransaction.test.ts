@@ -98,7 +98,7 @@ describe("SYNC-07d-2b：科目全体の一括削除", () => {
     try {
       await manager.deleteSubject("s1");
       expect(spy).toHaveBeenCalledOnce();
-      expect(spy).toHaveBeenCalledWith(stores.filter(s => s !== "meta"), "readwrite");
+      expect(spy).toHaveBeenCalledWith([...stores.filter(s => s !== "meta"), "pendingUpdates"], "readwrite");
     } finally { spy.mockRestore(); }
     expect(observedAtSync).toBe(true);
     expect(sync.pushChanges).toHaveBeenCalledOnce();

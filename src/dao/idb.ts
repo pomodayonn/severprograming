@@ -602,7 +602,7 @@ export async function deleteSyncedLeaf(
   const table = storeName === "tests" ? "test" : "prerequisite";
   const logKey = ids.join("|");
   const db = await openDb();
-  const tx = db.transaction([storeName, "deletions"], "readwrite");
+  const tx = db.transaction([storeName, "deletions", "pendingUpdates"], "readwrite");
   const store = tx.objectStore(storeName);
   const logs = tx.objectStore("deletions");
   let failure: unknown;
@@ -631,6 +631,7 @@ export async function deleteSyncedLeaf(
         const log: Deletion = { table, key: logKey, studentId: owner,
           at: new Date().toISOString(), revision: deletionRevision() };
         store.delete(key);
+        tx.objectStore("pendingUpdates").delete([owner, storeName, JSON.stringify(key)]);
         logs.put(log);
       } catch (error) { abort(error); }
     };
@@ -648,7 +649,7 @@ export async function deleteTestBatch(testIds: readonly string[]): Promise<boole
     throw new Error("削除対象のキーが不正です");
   }
   const db = await openDb();
-  const tx = db.transaction(["tests", "deletions"], "readwrite");
+  const tx = db.transaction(["tests", "deletions", "pendingUpdates"], "readwrite");
   const tests = tx.objectStore("tests");
   const logs = tx.objectStore("deletions");
   let failure: unknown;
@@ -697,7 +698,10 @@ export async function deleteTestBatch(testIds: readonly string[]): Promise<boole
         // 全対象の検証とログ生成が終わってから書込要求を発行する。
         const at = new Date().toISOString();
         const entries: Deletion[] = ids.map(key => ({ table: "test", key, studentId: owner, at, revision: deletionRevision() }));
-        for (const id of ids) tests.delete(id);
+        for (const id of ids) {
+          tests.delete(id);
+          tx.objectStore("pendingUpdates").delete([owner, "tests", JSON.stringify(id)]);
+        }
         for (const entry of entries) logs.put(entry);
         applied = true;
       } catch (error) { failure = error; tx.abort(); }
@@ -725,7 +729,7 @@ async function deleteLocalTree(rootStore: "subjects" | "learningItems", id: stri
     throw new Error("削除対象のキーが不正です");
   }
   const db = await openDb();
-  const stores: StoreName[] = ["subjects", "learningItems", "prerequisites", "notes", "tests", "materials", "materialContents", "deletions"];
+  const stores: StoreName[] = ["subjects", "learningItems", "prerequisites", "notes", "tests", "materials", "materialContents", "deletions", "pendingUpdates"];
   const tx = db.transaction(stores, "readwrite");
   const os = (name: StoreName) => tx.objectStore(name);
   let failure: unknown;
@@ -823,15 +827,20 @@ async function deleteLocalTree(rootStore: "subjects" | "learningItems", id: stri
           // 検証がすべて成功するまで削除・書込リクエストを発行しない。
           const at = new Date().toISOString();
           const logs: Deletion[] = logKeys.map(entry => ({ ...entry, studentId: owner, at, revision: deletionRevision() }));
-          for (const p of links) os("prerequisites").delete([p.itemId, p.prereqItemId]);
-          for (const n of notes) os("notes").delete(n.noteId);
-          for (const t of tests) os("tests").delete(t.testId);
+          // 検証済みの所有者・主キーに対応する更新記録だけを同じtxで消す。
+          const remove = (store: SyncedStore, key: string | string[]) => {
+            os(store).delete(key);
+            os("pendingUpdates").delete([owner, store, JSON.stringify(key)]);
+          };
+          for (const p of links) remove("prerequisites", [p.itemId, p.prereqItemId]);
+          for (const n of notes) remove("notes", n.noteId);
+          for (const t of tests) remove("tests", t.testId);
           for (const m of materials) {
             os("materials").delete(m.materialId);
             os("materialContents").delete(m.materialId);
           }
-          for (const item of targets) os("learningItems").delete(item.itemId);
-          if (wholeSubject) os("subjects").delete(id);
+          for (const item of targets) remove("learningItems", item.itemId);
+          if (wholeSubject) remove("subjects", id);
           // 従来どおり学習項目と科目のログを残す。他の既存ログは消さない。
           // クラウドの子孫は既存のCASCADEに任せる。
           for (const log of logs) os("deletions").put(log);
