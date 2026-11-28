@@ -339,64 +339,92 @@ export async function clearStudentData(
       "materials",
       "materialContents",
       "meta",
+      "pendingUpdates",
     ],
     "readwrite"
   );
 
-  // 学習項目を消す前に、その学生の項目IDを取得する。
-  const itemReq = tx.objectStore("learningItems")
-    .index("studentId")
-    .getAllKeys(studentId);
-
-  itemReq.onsuccess = () => {
-    const itemIds = new Set(itemReq.result);
-
-    const materials = tx.objectStore("materials");
-
-    const contents = tx.objectStore(
-      "materialContents"
-    );
-
-    const req = materials.getAll();
-
-    req.onsuccess = () => {
-      for (const m of req.result as Material[]) {
-        // 新しい資料は学生IDで判定する。
-        // 旧形式は親の学習項目から所有者を判定する。
-        const owned =
-          m.studentId === studentId ||
-          (!m.studentId && itemIds.has(m.itemId));
-
-        if (!owned) continue;
-
-        materials.delete(m.materialId);
-        contents.delete(m.materialId);
-      }
-    };
-  };
-
-  // その学生の同期データを削除する。
-  for (const store of stores) {
-    const os = tx.objectStore(store);
-
-    const req = os.index("studentId")
+  // 確認と削除を同一readwrite txに閉じ込める。送信成功の申告やforceだけでは消さない。
+  let applied = false;
+  const committed = new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error("端末データの削除に失敗しました"));
+  });
+  checkUnresolvedSync(tx, studentId, allowed => {
+    if (!allowed) return;
+    applied = true;
+    // 学習項目を消す前に、その学生の項目IDを取得する。
+    const itemReq = tx.objectStore("learningItems")
+      .index("studentId")
       .getAllKeys(studentId);
 
+    itemReq.onsuccess = () => {
+      const itemIds = new Set(itemReq.result);
+
+      const materials = tx.objectStore("materials");
+
+      const contents = tx.objectStore(
+        "materialContents"
+      );
+
+      const req = materials.getAll();
+
+      req.onsuccess = () => {
+        for (const m of req.result as Material[]) {
+          // 新しい資料は学生IDで判定する。
+          // 旧形式は親の学習項目から所有者を判定する。
+          const owned =
+            m.studentId === studentId ||
+            (!m.studentId && itemIds.has(m.itemId));
+
+          if (!owned) continue;
+
+          materials.delete(m.materialId);
+          contents.delete(m.materialId);
+        }
+      };
+    };
+
+    // その学生の同期データを削除する。
+    for (const store of stores) {
+      const os = tx.objectStore(store);
+
+      const req = os.index("studentId")
+        .getAllKeys(studentId);
+
+      req.onsuccess = () => {
+        for (const key of req.result) {
+          os.delete(key);
+        }
+      };
+    }
+
+    const meta = tx.objectStore("meta");
+
+    meta.delete(`lastSyncedAt:${studentId}`);
+    meta.delete(`lastPulledAt:${studentId}`);
+    meta.delete(`noteBases:${studentId}`);
+    meta.delete(`noteConflicts:${studentId}`);
+  });
+  await committed;
+  if (!applied) throw new Error("未送信記録または所有者不明の記録が残っているため、端末データを保持しました");
+}
+
+/** P0: 所有者索引で見えない異常記録も確認し、同じtx内で破壊的な端末操作を保留する。 */
+function checkUnresolvedSync(tx: IDBTransaction, studentId: string, checked: (allowed: boolean) => void): void {
+  let remaining = 2;
+  let allowed = typeof studentId === "string" && !!studentId.trim();
+  for (const name of ["pendingUpdates", "deletions"] as const) {
+    const req = tx.objectStore(name).getAll();
     req.onsuccess = () => {
-      for (const key of req.result) {
-        os.delete(key);
-      }
+      // 所有者不明の記録は誰の未送信データか証明できない。補正も消費もしない。
+      if (req.result.some((row: unknown) => {
+        const owner = row && typeof row === "object" ? (row as Record<string, unknown>).studentId : undefined;
+        return typeof owner !== "string" || !owner.trim() || owner === studentId;
+      })) allowed = false;
+      if (--remaining === 0) checked(allowed);
     };
   }
-
-  const meta = tx.objectStore("meta");
-
-  meta.delete(`lastSyncedAt:${studentId}`);
-  meta.delete(`lastPulledAt:${studentId}`);
-  meta.delete(`noteBases:${studentId}`);
-  meta.delete(`noteConflicts:${studentId}`);
-
-  await done(tx);
 }
 
 /** replaceStudentData で入れ替える入れ物（学生IDの索引があり、Neon と同期するもの） */
@@ -442,7 +470,7 @@ export async function replaceStudentData(
   const db = await openDb();
 
   const tx = db.transaction(
-    [...stores, "materials", "meta", ...(expected ? ["deletions"] : [])],
+    [...stores, "materials", "meta", "deletions", "pendingUpdates"],
     "readwrite"
   );
 
@@ -517,10 +545,10 @@ export async function replaceStudentData(
       const req = tx.objectStore(store).index("studentId").getAll(studentId);
       req.onsuccess = () => checked(sameStoredValue(before, req.result));
     }
-    const pending = tx.objectStore("deletions").index("studentId").count(studentId);
-    pending.onsuccess = () => checked(pending.result === 0);
+    checkUnresolvedSync(tx, studentId, checked);
   } else {
-    apply();
+    // expectedなしの呼出でも未送信の本体・削除記録を失わない。
+    checkUnresolvedSync(tx, studentId, allowed => { if (allowed) apply(); });
   }
 
   // ConstraintError等はabort完了後に返す。リクエストエラーの既定のabortを妨げない。
