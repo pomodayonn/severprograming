@@ -107,10 +107,23 @@ describe("SYNC-07f-a2：通常DAO保存の未送信記録", () => {
     finally { spy.mockRestore(); }
     expect(await snapshot()).toEqual(before);
   });
-  it("既存の受信置換・汎用put・metaは未送信記録を新規作成しない", async () => {
-    await put("subjects", new Subject({ subjectId: "s1", studentId: sid, updatedAt: at }));
+  it("受信置換・汎用put・metaは未送信記録を新規作成せず、送達不明の旧行も保護する", async () => {
+    const local = new Subject({ subjectId: "s1", studentId: sid, updatedAt: at });
+    await put("subjects", local);
     await put("meta", at, "lastSyncedAt:" + sid);
-    expect(await replaceStudentData(sid, { subjects: [new Subject({ subjectId: "s1", studentId: sid, subjectName: "受信", updatedAt: at })], learningItems: [], prerequisites: [], notes: [], tests: [] })).toBe(true);
+    const incoming = { subjects: [new Subject({ ...local, subjectName: "受信" })], learningItems: [], prerequisites: [], notes: [], tests: [] };
+    const before = await snapshot();
+    // 未送信記録がなくても内容不一致の旧行は上書きしない。
+    expect(await replaceStudentData(sid, incoming)).toBe(false);
+    expect(await snapshot()).toEqual(before);
+    expect(await get("meta", "verifiedSnapshot:" + sid)).toBeUndefined();
+    // 合成受信内容が一致して初めて基準を記録する。基準metaの直接投入はしない。
+    const confirmed = { ...incoming, subjects: [local] };
+    expect(await replaceStudentData(sid, confirmed)).toBe(true);
+    expect(await get("meta", "verifiedSnapshot:" + sid)).toEqual(structuredClone(confirmed));
+    expect(await getAll("pendingUpdates")).toEqual([]);
+    // 受信済み基準ができ、端末の変更もない場合は通常の受信置換が可能。
+    expect(await replaceStudentData(sid, incoming)).toBe(true);
     expect(await get("subjects", "s1")).toMatchObject({ subjectName: "受信" });
     expect(await getAll("pendingUpdates")).toEqual([]);
   });
