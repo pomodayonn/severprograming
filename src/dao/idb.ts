@@ -562,6 +562,75 @@ function pendingIdentity(store: SyncedStore, input: unknown): { studentId: strin
   return { studentId, rawKey, key: JSON.stringify(rawKey) };
 }
 
+/** SYNC-07f-b2a: 本体と未送信版の対応付け。まだ送信許可を表すものではない。 */
+export type PendingPushCandidate<R> = { row: R; pending: PendingUpdate };
+export type PendingPushCandidates = {
+  [S in SyncedStore]: PendingPushCandidate<PushSnapshot[S][number]>[];
+};
+
+/**
+ * 取得済みsnapshotだけで候補を抽出する。時刻・通信・DB書込みには依存しない。
+ * 全未送信記録を検証し、1件でも不正・孤立・所有者衝突があれば結果を返さない。
+ * 旧行は送信候補に加えないが、同期済みと判定するわけではない。
+ * 親子・削除ログ・旧行の照合は後段で行うため、この結果だけで送信してはいけない。
+ */
+export function selectPendingPushCandidates(studentId: string, snapshot: TrackedPushSnapshot): PendingPushCandidates {
+  const fail = (detail: string): never => { throw new Error(`未送信候補の整合性を確認できません（${detail}）`); };
+  const validId = (id: unknown): id is string => typeof id === "string" && !!id && !/[^A-Za-z0-9_-]/.test(id);
+  if (typeof studentId !== "string" || !studentId.trim()) return fail("所有者");
+  if (!Array.isArray(snapshot.pendingUpdates)) return fail("記録一覧");
+  const byStore: Record<SyncedStore, Map<string, PendingUpdate>> = {
+    subjects: new Map(), learningItems: new Map(), prerequisites: new Map(), notes: new Map(), tests: new Map(),
+  };
+  for (const entry of snapshot.pendingUpdates) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return fail("記録形式");
+    if (entry.studentId !== studentId) return fail("記録の所有者");
+    if (typeof entry.store !== "string" || !Object.prototype.hasOwnProperty.call(pendingKeyPaths, entry.store)) return fail("ストア");
+    if (typeof entry.revision !== "string" || entry.revision.length !== 32 || /[^a-f0-9]/.test(entry.revision)) return fail("版");
+    if (typeof entry.key !== "string") return fail("主キー");
+    let rawKey: unknown;
+    try { rawKey = JSON.parse(entry.key); } catch { return fail("主キー"); }
+    const compound = entry.store === "prerequisites";
+    if (compound ? !Array.isArray(rawKey) || rawKey.length !== 2 || !rawKey.every(validId) : !validId(rawKey)) return fail("主キー");
+    if (JSON.stringify(rawKey) !== entry.key) return fail("正規キー");
+    const entries = byStore[entry.store];
+    if (entries.has(entry.key)) return fail("記録の重複");
+    entries.set(entry.key, entry);
+  }
+  const collect = <R extends { studentId: string }>(store: SyncedStore, rows: readonly R[]): PendingPushCandidate<R>[] => {
+    const entries = byStore[store];
+    const matched = new Set<string>();
+    const result: PendingPushCandidate<R>[] = [];
+    if (!entries.size) return result;
+    const path = pendingKeyPaths[store];
+    for (const row of rows) {
+      if (!row || typeof row !== "object") continue;
+      const values = row as unknown as Record<string, unknown>;
+      const ids = (typeof path === "string" ? [path] : path).map(p => values[p]);
+      if (!ids.every(validId)) continue;
+      const key = JSON.stringify(typeof path === "string" ? ids[0] : ids);
+      const pending = entries.get(key);
+      if (!pending) continue;
+      // 他所有者の同一キーを先に除外すると衝突を見落とすため、全行から照合する。
+      if (row.studentId !== studentId) return fail("本体の所有者");
+      if (matched.has(key)) return fail("本体の重複");
+      const identity = pendingIdentity(store, row);
+      if (identity.key !== pending.key || identity.studentId !== pending.studentId) return fail("本体の主キー");
+      matched.add(key);
+      result.push(structuredClone({ row, pending }));
+    }
+    if (matched.size !== entries.size) return fail("本体が存在しません");
+    return result;
+  };
+  return {
+    subjects: collect("subjects", snapshot.subjects),
+    learningItems: collect("learningItems", snapshot.learningItems),
+    prerequisites: collect("prerequisites", snapshot.prerequisites),
+    notes: collect("notes", snapshot.notes),
+    tests: collect("tests", snapshot.tests),
+  };
+}
+
 // 削除ログのキーはpendingUpdatesのJSONキーとは別形式。直接対応するログだけを照合する。
 const deletionTables: Record<SyncedStore, string> = {
   subjects: "subject", learningItems: "learning_item", prerequisites: "prerequisite",
