@@ -112,8 +112,14 @@ export interface TrackedPushSnapshot extends PushSnapshot {
   pendingUpdates: PendingUpdate[];
 }
 
+/** SYNC-07f-b2b2a: 所有者・索引外の削除ログも同じtxで取得する。 */
+export interface DeletionAwarePushSnapshot extends TrackedPushSnapshot {
+  // 不正な旧ログも取得するため、後段で実行時に検証する。
+  allDeletions: unknown[];
+}
+
 /** 新しい送信経路用の読取専用API。現行の同期・最新化はまだ切り替えない。 */
-export async function readTrackedPushSnapshot(studentId: string): Promise<TrackedPushSnapshot> {
+export async function readTrackedPushSnapshot(studentId: string): Promise<DeletionAwarePushSnapshot> {
   if (typeof studentId !== "string" || !studentId.trim()) {
     throw new Error("送信対象の所有者を確認できません");
   }
@@ -125,19 +131,20 @@ export async function readTrackedPushSnapshot(studentId: string): Promise<Tracke
     tx.onabort = () => reject(tx.error ?? new Error("送信スナップショットの取得に失敗しました"));
   });
   const read = <T>(store: StoreName): Promise<T[]> => wrap(tx.objectStore(store).getAll());
-  // ルート行は参照・所有者照合用に全件、ログと未送信版は指定学生の索引から取得する。
+  // ルート行と全削除ログは全件、従来のログと未送信版は指定学生の索引から取得する。
   // 時刻・版・孤立記録による選別はここでは行わない。
-  const [subjects, learningItems, prerequisites, notes, tests, deletions, pendingUpdates] = await Promise.all([
+  const [subjects, learningItems, prerequisites, notes, tests, deletions, allDeletions, pendingUpdates] = await Promise.all([
     read<Subject>("subjects"),
     read<LearningItem>("learningItems"),
     read<Prerequisite>("prerequisites"),
     read<Note>("notes"),
     read<Test>("tests"),
     wrap(tx.objectStore("deletions").index("studentId").getAll(studentId)) as Promise<Deletion[]>,
+    read<unknown>("deletions"),
     wrap(tx.objectStore("pendingUpdates").index("studentId").getAll(studentId)) as Promise<PendingUpdate[]>,
     completed,
   ]);
-  return { subjects, learningItems, prerequisites, notes, tests, deletions, pendingUpdates };
+  return { subjects, learningItems, prerequisites, notes, tests, deletions, pendingUpdates, allDeletions };
 }
 
 /** 保存する（同じキーがあれば上書き）。key は keyPath がない入れ物だけで使う */
