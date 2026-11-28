@@ -446,7 +446,8 @@ export async function replaceStudentData(
         }
 
         for (const v of data[store]) {
-          os.put(structuredClone(v));
+          // 自分の旧行だけを削除済み。残存キー・unique索引の衝突は全体をabortする。
+          os.add(structuredClone(v));
         }
       };
     }
@@ -479,7 +480,11 @@ export async function replaceStudentData(
     apply();
   }
 
-  await done(tx);
+  // ConstraintError等はabort完了後に返す。リクエストエラーの既定のabortを妨げない。
+  await new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error("最新化の保存に失敗しました"));
+  });
   return applied;
 }
 
