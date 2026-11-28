@@ -499,6 +499,7 @@ describe("SYNC-14a：送信前の子データ検証", () => {
   function childSetup() {
     const { sync, fetchMock } = setup();
     const f = fixture();
+    let remoteParts: unknown[] = [], remoteWords: unknown[] = [];
     snapshot.learningItems = [new LearningItem({ itemId: "i1", studentId, subjectId: subject.subjectId, updatedAt: previousSync })];
     snapshot.notes = [f.note];
     snapshot.tests = [f.test];
@@ -508,9 +509,12 @@ describe("SYNC-14a：送信前の子データ検証", () => {
         return new Response(JSON.stringify([{ updated_at: updatedAt }]), { status: 200 });
       }
       if (path === "/note_part" && init?.method === "GET") {
-        return new Response("[]", { status: 200 });
+        return new Response(JSON.stringify(remoteParts), { status: 200 });
       }
-      if (init?.method === "POST" || init?.method === "DELETE") {
+      if (path === "/word" && init?.method === "GET") return new Response(JSON.stringify(remoteWords), { status: 200 });
+      if (init?.method === "POST") {
+        if (path === "/note_part") remoteParts = JSON.parse(String(init.body));
+        if (path === "/word") remoteWords = JSON.parse(String(init.body));
         return new Response(null, { status: 204 });
       }
       throw new Error("想定外の通信");
@@ -577,11 +581,12 @@ describe("SYNC-14a：送信前の子データ検証", () => {
     expect(del).not.toHaveBeenCalled();
     expect(acknowledgeDeletion).not.toHaveBeenCalled();
 
-    // 次回は削除後の端末データを取得し、保留していた削除だけを送る。
-    await sync.pushChanges();
-    expect(callsForTest()).toEqual(["POST", "DELETE"]);
+    // 次回は削除を検出するが、遠隔の安全性未証明なので送らず保持する。
+    await expect(sync.pushChanges()).rejects.toThrow("クラウド削除");
+    expect(callsForTest()).toEqual(["POST"]);
     expect(readPushSnapshot).toHaveBeenCalledTimes(2);
-    expect(acknowledgeDeletion).toHaveBeenCalledWith({ table: "test", key: "t1", studentId, at: updatedAt });
+    expect(acknowledgeDeletion).not.toHaveBeenCalled();
+    expect(snapshot.deletions).toEqual([{ table: "test", key: "t1", studentId, at: updatedAt }]);
     expect(del).not.toHaveBeenCalled();
   });
 
@@ -614,7 +619,8 @@ describe("SYNC-14b：送信前のルート参照検証", () => {
     });
     fetchMock.mockImplementation(async (url, init) => {
       if (new URL(url).pathname === "/note" && init?.method === "POST") return new Response(JSON.stringify([{ updated_at: updatedAt }]), { status: 200 });
-      if (init?.method === "POST" || init?.method === "DELETE") return new Response(null, { status: 204 });
+      if (new URL(url).pathname === "/note_part" && init?.method === "GET") return new Response("[]", { status: 200 });
+      if (init?.method === "POST") return new Response(null, { status: 204 });
       throw new Error("想定外の通信");
     });
     return { sync, fetchMock, f };
@@ -712,76 +718,44 @@ describe("SYNC-14c：削除ログの事前検証", () => {
     expect(put).not.toHaveBeenCalled();
     expect(meta.get(lastSyncKey)).toBe(previousSync);
   });
-  it("許可された5テーブルの削除を日時順・完全なキーで送る", async () => {
+  it.each([
+    ["subject", "s1"], ["learning_item", "i1"], ["prerequisite", "i1|i2"], ["note", "n1"], ["test", "t1"],
+  ])("%s の正常なログも遠隔安全性が未証明なら保留する", async (table, key) => {
     const { sync, fetchMock } = setup();
-    snapshot.subjects = [];
-    const logs: Deletion[] = [
-      { ...valid(), table: "test", key: "t_1", at: "2026-11-25T00:00:05.000Z" },
-      { ...valid(), table: "note", key: "n-1", at: "2026-11-25T00:00:04.000Z" },
-      { ...valid(), table: "prerequisite", key: "i1|i2", at: "2026-11-25T00:00:03.000Z" },
-      { ...valid(), table: "learning_item", key: "i1", at: "2026-11-25T00:00:02.000Z" },
-      { ...valid(), at: "2026-11-25T00:00:01.000Z" },
-    ];
-    snapshot.deletions = logs;
-    fetchMock.mockImplementation(async (_url, init) => {
-      if (init?.method !== "DELETE") throw new Error("想定外の通信");
-      return new Response(null, { status: 204 });
+    snapshot.deletions = [{ ...valid(), table, key, revision: "a".repeat(32) }];
+    const before = structuredClone(snapshot);
+    await expect(sync.pushChanges()).rejects.toThrow("クラウド削除");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(acknowledgeDeletion).not.toHaveBeenCalled();
+    expect(acknowledgePendingUpdate).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
+    expect(snapshot).toEqual(before);
+    expect(meta.get(lastSyncKey)).toBe(previousSync);
+  });
+  it("索引外の削除ログも通信前に拒否する", async () => {
+    const { sync, fetchMock } = setup();
+    vi.mocked(readTrackedPushSnapshot).mockResolvedValueOnce({ ...snapshot, pendingUpdates: [], allDeletions: [valid()] });
+    await expect(sync.pushChanges()).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(acknowledgeDeletion).not.toHaveBeenCalled();
+  });
+  it("別所有者の正常なログだけなら自分の更新を妨げない", async () => {
+    const { sync, fetchMock } = setup();
+    vi.mocked(readTrackedPushSnapshot).mockImplementationOnce(async sid => {
+      const captured = await readPushSnapshot(sid);
+      return { ...captured, allDeletions: [{ ...valid(), studentId: "other-student" }], pendingUpdates: fixturePending(captured) };
     });
     await sync.pushChanges();
-    expect(fetchMock.mock.calls.map(([url, init]) => [init?.method, new URL(url).pathname + new URL(url).search])).toEqual([
-      ["DELETE", "/subject?subject_id=eq.deleted-subject"],
-      ["DELETE", "/learning_item?item_id=eq.i1"],
-      ["DELETE", "/prerequisite?item_id=eq.i1&prereq_item_id=eq.i2"],
-      ["DELETE", "/note?note_id=eq.n-1"],
-      ["DELETE", "/test?test_id=eq.t_1"],
-    ]);
-    expect(vi.mocked(acknowledgeDeletion).mock.calls).toEqual([...logs].reverse().map(d => [d]));
-    expect(del).not.toHaveBeenCalled();
-    expect(meta.get(lastSyncKey)).not.toBe(previousSync);
-  });
-  it("正常な削除ログでもHTTP失敗時は保持して後続送信を止める", async () => {
-    const { sync, fetchMock } = setup();
-    snapshot.deletions = [valid(), { ...valid(), table: "test", key: "t2", at: updatedAt }];
-    fetchMock.mockResolvedValueOnce(new Response(null, { status: 503 }));
-    await expect(sync.pushChanges()).rejects.toBeInstanceOf(SyncError);
     expect(fetchMock).toHaveBeenCalledOnce();
-    expect(fetchMock.mock.calls[0][1]?.method).toBe("DELETE");
-    expect(del).not.toHaveBeenCalled();
     expect(acknowledgeDeletion).not.toHaveBeenCalled();
-    expect(put).not.toHaveBeenCalled();
-    expect(meta.get(lastSyncKey)).toBe(previousSync);
   });
-});
-
-// SYNC-07a: DELETE成功後のローカル消費が競合した場合は後続通信を止める。
-describe("SYNC-07a：削除ログの消費競合", () => {
-  it.each(["changed", "error"] as const)("消費結果が%sなら後続送信・同期日時更新を止める", async mode => {
+  it("削除ログがあれば最新化の受信・置換も開始しない", async () => {
     const { sync, fetchMock } = setup();
-    const first: Deletion = { table: "test", key: "t1", studentId, at: previousSync, revision: "a".repeat(32) };
-    const next: Deletion = { table: "test", key: "t2", studentId, at: updatedAt, revision: "b".repeat(32) };
-    snapshot.deletions = [first, next];
-    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
-    if (mode === "changed") vi.mocked(acknowledgeDeletion).mockResolvedValueOnce(false);
-    else vi.mocked(acknowledgeDeletion).mockRejectedValueOnce(new Error("保存失敗"));
-    await expect(sync.pushChanges()).rejects.toThrow(mode === "changed" ? "削除ログが変更" : "保存失敗");
-    expect(fetchMock).toHaveBeenCalledOnce();
-    expect(fetchMock.mock.calls[0][1]?.method).toBe("DELETE");
-    expect(acknowledgeDeletion).toHaveBeenCalledOnce();
-    expect(acknowledgeDeletion).toHaveBeenCalledWith(first);
-    expect(del).not.toHaveBeenCalled();
-    expect(put).not.toHaveBeenCalled();
-    expect(meta.get(lastSyncKey)).toBe(previousSync);
-  });
-  it("削除ログの競合時は最新化の受信・置換も開始しない", async () => {
-    const { sync, fetchMock } = setup();
-    const sent: Deletion = { table: "test", key: "t1", studentId, at: previousSync, revision: "a".repeat(32) };
-    snapshot.deletions = [sent];
-    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
-    vi.mocked(acknowledgeDeletion).mockResolvedValueOnce(false);
-    await expect(sync.pullAll()).rejects.toThrow("削除ログが変更");
-    expect(fetchMock).toHaveBeenCalledOnce();
-    expect(fetchMock.mock.calls[0][1]?.method).toBe("DELETE");
+    snapshot.deletions = [valid()];
+    await expect(sync.pullAll()).rejects.toThrow("クラウド削除");
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(replaceStudentData).not.toHaveBeenCalled();
+    expect(acknowledgeDeletion).not.toHaveBeenCalled();
     expect(put).not.toHaveBeenCalled();
     expect(meta.get(lastSyncKey)).toBe(previousSync);
   });

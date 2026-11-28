@@ -35,7 +35,7 @@ import type { TestType } from "../enums/TestType";
 import type { NeonAuthClient } from "../boundary/NeonAuthClient";
 import type { LearningItem as Item } from "../beans/LearningItem";
 import type { NoteConflict, NoteConflictListener } from "../interfaces/NoteConflictListener";
-import { del, get, put, replaceStudentData, acknowledgeDeletion, readPushSnapshot, readTrackedPushSnapshot, selectPendingPushCandidates, acknowledgePendingUpdate, type Deletion, type PendingUpdate } from "../dao/idb";
+import { del, get, put, replaceStudentData, readPushSnapshot, readTrackedPushSnapshot, selectPendingPushCandidates, prepareLocalPushPlan, acknowledgePendingUpdate, type Deletion, type PendingUpdate } from "../dao/idb";
 import { isPullStale } from "../lib/logic";
 import { AppError } from "./common";
 
@@ -797,7 +797,7 @@ export class SyncManager {
     await this.getLastSynced(sid);
     const started = now();
     const snapshot = await readTrackedPushSnapshot(sid);
-    const dels = prepareOutgoingDeletions(sid, snapshot.deletions);
+    prepareOutgoingDeletions(sid, snapshot.deletions);
     const candidates = selectPendingPushCandidates(sid, snapshot);
     const changedNotes = candidates.notes.map(c => c.row);
     const changedTests = candidates.tests.map(c => c.row);
@@ -819,13 +819,10 @@ export class SyncManager {
       }
     };
 
-    // 1) 削除を先に送る（同じIDで作り直した場合に、あとの追加が消されないように）
-    for (const { log: d, path } of dels) {
-      await this.request(sid,"DELETE", path);
-      // 通信中に同じキーが再登録されても、新しい削除ログは消さない。
-      if (!(await acknowledgeDeletion(d))) {
-        throw new SyncError("同期中に削除ログが変更されたため同期を中止しました。再送信してください");
-      }
+    // RLSで見えない子孫や同時更新をクライアントGETで証明できない。削除ログを消費しない。
+    const plan = prepareLocalPushPlan(sid, snapshot);
+    if (plan.status === "blocked") {
+      throw new SyncError("クラウド削除の安全性を確認できないため同期を保留しました。端末の変更は保持されています");
     }
     // 2) 親から順に送る（外部キーがあるので、科目 → 学習項目 → 前提項目・ノート・テスト の順）
     await this.upsert(sid,"subject", subjects.map(x => ({ subject_id: x.subjectId, subject_name: x.subjectName, created_at: x.createdAt })));
@@ -835,7 +832,7 @@ export class SyncManager {
     await this.upsert(sid,"prerequisite", prereqs.map(x => ({ item_id: x.itemId, prereq_item_id: x.prereqItemId })), "item_id,prereq_item_id");
     await acknowledge(candidates.prerequisites.map(c => c.pending));
 
-    // ノート：変わったノートは、部品と単語を丸ごと送り直す（消した部品は Neon からも消す）
+    // ノート：削除を伴わない場合だけ送信する。クラウドの部品・単語は消さない。
     // 11/24：別の端末で新しく保存されていたら、送らずに noteConflicts に入れる（UC-018 代替フロー(2)）
     const bases = await this.getBases(sid), found: string[] = [];
     let conflicts = await this.getConflicts(sid);
@@ -851,13 +848,14 @@ export class SyncManager {
     }
 
     for (const { row: note, pending } of candidates.notes) {
+      await this.checkNoteChildren(sid, note, false);
       // return=representation：保存したあとの行（Neon が入れた updated_at）を返してもらい、次に送るときのために覚えておく
       const base = bases[note.noteId];
       const [saved] = (base
         // 前回見た更新日時のときだけ書き換える。「確かめる」と「保存する」を1回の通信でするので、通信が増えず、その間に別の端末が保存するすき間もない
         ? await this.request(sid,"PATCH", `/note?note_id=eq.${enc(note.noteId)}&updated_at=eq.${enc(base)}`, { item_id: note.itemId, last_saved_at: note.lastSavedAt }, "return=representation")
-        // まだ一度も受け取っても送ってもいないノート（新しく作ったノートなど）は、確かめずに送る
-        : await this.request(sid,"POST", "/note", [{ note_id: note.noteId, item_id: note.itemId, last_saved_at: note.lastSavedAt }], "resolution=merge-duplicates,return=representation")) as Row[];
+        // 基準版のないノートはINSERTのみ。既存行との衝突時に上書きしない。
+        : await this.request(sid,"POST", "/note", [{ note_id: note.noteId, item_id: note.itemId, last_saved_at: note.lastSavedAt }], "return=representation")) as Row[];
       if (!saved) { // 1行も書き換わらなかった＝アカウントの更新日時が変わっていた（別の端末で保存された）
         if (!conflicts.includes(note.noteId)) { conflicts = [...conflicts, note.noteId]; await this.setConflicts(sid, conflicts); }
         found.push(note.noteId);
@@ -867,15 +865,8 @@ export class SyncManager {
       // 書式情報を含む部品データをそのまま送信する。
       // 同期に失敗した場合、書式を除外した再送信は行わない。
       await this.upsert(sid,"note_part", partRows);
-      const ids = note.parts.map(p => p.partId);
-      await this.request(sid,"DELETE", `/note_part?note_id=eq.${enc(note.noteId)}${ids.length ? `&part_id=not.in.(${ids.map(quote).join(",")})` : ""}`);
-      // 消した単語を Neon からも消す。11/21：前は部品1つごとに1回送っていたが、部品20個ずつまとめて1回で送るようにした
-      // （全部を1回にしないのは、URL が長くなりすぎてサーバーに断られないようにするため）
-      for (const group of chunk(note.parts, 20)) {
-        const wids = group.flatMap(p => p.words.map(w => w.wordId));
-        await this.request(sid,"DELETE", `/word?part_id=in.(${group.map(p => quote(p.partId)).join(",")})${wids.length ? `&word_id=not.in.(${wids.map(quote).join(",")})` : ""}`);
-      }
       await this.upsert(sid,"word", note.parts.flatMap(p => p.words.map(w => ({ word_id: w.wordId, part_id: p.partId, term: w.term, meaning: w.meaning }))));
+      await this.checkNoteChildren(sid, note, true);
       bases[note.noteId] = s(saved.updated_at); await this.setBases(sid, bases);
       if (conflicts.includes(note.noteId)) { conflicts = conflicts.filter(x => x !== note.noteId); await this.setConflicts(sid, conflicts); }
       await acknowledge([pending]);
@@ -924,6 +915,29 @@ export class SyncManager {
       "resolution=merge-duplicates,return=minimal"
     );
   }
+  /** P0: 見えている部品・単語の余分な行を検出し、削除の代わりに保留する。
+   * 書込後は見えているキーの欠落も拒否する。RLS越しの完全性・内容の送達証明ではない。
+   */
+  private async checkNoteChildren(sid: string, note: Note, complete: boolean): Promise<void> {
+    const check = (value: unknown, keys: Map<string, string>, key: string, parent: string): void => {
+      const fail = (): never => { throw new SyncError("クラウドのノート部品・単語の整合性を確認できないため同期を保留しました"); };
+      if (!Array.isArray(value)) return fail();
+      const seen = new Set<string>();
+      for (const row of value) {
+        if (!row || typeof row !== "object" || typeof row[key] !== "string" ||
+            row.student_id !== sid || !keys.has(row[key]) || keys.get(row[key]) !== row[parent] ||
+            seen.has(row[key])) return fail();
+        seen.add(row[key]);
+      }
+      if (complete && seen.size !== keys.size) return fail();
+    };
+    const parts = new Map(note.parts.map(p => [p.partId, note.noteId]));
+    check(await this.request(sid, "GET", "/note_part?select=part_id,note_id,student_id&note_id=eq." + enc(note.noteId)), parts, "part_id", "note_id");
+    for (const group of chunk(note.parts, 20)) {
+      const words = new Map(group.flatMap(p => p.words.map(w => [w.wordId, p.partId] as const)));
+      check(await this.request(sid, "GET", "/word?select=word_id,part_id,student_id&part_id=in.(" + group.map(p => quote(p.partId)).join(",") + ")"), words, "word_id", "part_id");
+    }
+  }
   /**
    * 同期対象の学生と認証情報を確認し、
    * Data APIへ通信する。
@@ -935,6 +949,8 @@ export class SyncManager {
     body?: unknown,
     prefer?: string
   ): Promise<unknown> {
+    // 安全なサーバー側削除条件が確立するまで、将来の呼出も含めDELETEを拒否。
+    if (method.toUpperCase() === "DELETE") throw new SyncError("クラウド削除は安全性確認まで保留されています");
     const session =
       await this.requireSyncSession(sid);
 
