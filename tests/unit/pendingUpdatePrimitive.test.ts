@@ -1,0 +1,131 @@
+// SYNC-07f-a1: fake-indexeddbのみ。実サービス・実データは使用しない。
+import "fake-indexeddb/auto";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { openDb, get, getAll, put, putTracked, acknowledgePendingUpdate, type PendingUpdate, type SyncedStore, type StoreName } from "../../src/dao/idb";
+
+const sid = "student-a", other = "student-b";
+const at = "2026-11-25T00:00:00.000Z";
+const subject = { subjectId: "s1", studentId: sid, subjectName: "合成科目", updatedAt: at };
+const cases: [SyncedStore, IDBValidKey, Record<string, unknown>][] = [
+  ["subjects", "s1", subject],
+  ["learningItems", "i1", { itemId: "i1", studentId: sid, subjectId: "s1", updatedAt: at }],
+  ["prerequisites", ["i1", "i2"], { itemId: "i1", prereqItemId: "i2", studentId: sid, updatedAt: at }],
+  ["notes", "n1", { noteId: "n1", studentId: sid, itemId: "i1", parts: [], updatedAt: at }],
+  ["tests", "t1", { testId: "t1", studentId: sid, itemId: "i1", questions: [], attempts: [], updatedAt: at }],
+];
+const stores: StoreName[] = ["subjects", "learningItems", "prerequisites", "notes", "tests", "pendingUpdates", "meta"];
+const recordKey = (entry: PendingUpdate) => [entry.studentId, entry.store, entry.key];
+const snapshot = () => Promise.all(stores.map(s => getAll(s)));
+
+beforeEach(async () => {
+  const db = await openDb();
+  const tx = db.transaction(stores, "readwrite");
+  const done = new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error("aborted"));
+  });
+  for (const name of stores) tx.objectStore(name).clear();
+  await done;
+});
+
+describe("SYNC-07f-a1：未送信管理の基礎", () => {
+  it("複合キーは衝突せず、所有者別に記録できる", async () => {
+    const a = await putTracked("prerequisites", { studentId: sid, itemId: "a-b", prereqItemId: "c" });
+    const b = await putTracked("prerequisites", { studentId: sid, itemId: "a", prereqItemId: "b-c" });
+    const c = await putTracked("subjects", { ...subject, studentId: other });
+    expect(a.key).toBe(JSON.stringify(["a-b", "c"]));
+    expect(b.key).not.toBe(a.key);
+    expect(recordKey(c)[0]).toBe(other);
+    expect(await getAll("pendingUpdates")).toHaveLength(3);
+  });
+  it("不正なストア・キー・所有者は変更を発生させない", async () => {
+    const before = await snapshot();
+    for (const [store, row] of [
+      ["subjects", { ...subject, subjectId: "" }],
+      ["subjects", { ...subject, studentId: " " }],
+      ["prerequisites", { studentId: sid, itemId: "a|b", prereqItemId: "c" }],
+      ["materials", subject], ["__proto__", subject], ["subjects", null],
+    ] as const) {
+      await expect(putTracked(store as SyncedStore, row)).rejects.toThrow();
+    }
+    expect(await snapshot()).toEqual(before);
+  });
+  it.each(cases)("%s の行と未送信版を1つのtxでコミットする", async (store, key, row) => {
+    const db = await openDb();
+    const original = db.transaction.bind(db);
+    const spy = vi.spyOn(db, "transaction");
+    let committed = false;
+    spy.mockImplementation((...args) => {
+      const tx = original(...args);
+      tx.addEventListener("complete", () => { committed = true; });
+      return tx;
+    });
+    let entry: PendingUpdate;
+    try {
+      entry = await putTracked(store, row);
+      expect(committed).toBe(true);
+      expect(spy).toHaveBeenCalledOnce();
+      expect(spy).toHaveBeenCalledWith([store, "pendingUpdates"], "readwrite");
+    } finally { spy.mockRestore(); }
+    expect(await get(store, key)).toEqual(row);
+    expect(entry).toEqual({ studentId: sid, store, key: JSON.stringify(key), revision: expect.stringMatching(/^[a-f0-9]{32}$/) });
+    expect(await get("pendingUpdates", recordKey(entry))).toEqual(entry);
+  });
+  it("同じ更新日時の編集でも新しい版を作る", async () => {
+    const first = await putTracked("subjects", subject);
+    const second = await putTracked("subjects", { ...subject, subjectName: "同時刻の編集" });
+    expect(second.revision).not.toBe(first.revision);
+    expect(await get("pendingUpdates", recordKey(first))).toEqual(second);
+    expect(await get("subjects", "s1")).toMatchObject({ updatedAt: at, subjectName: "同時刻の編集" });
+  });
+  it("時計が後退しても新しい版を作る", async () => {
+    const first = await putTracked("subjects", subject);
+    const second = await putTracked("subjects", { ...subject, updatedAt: "2020-01-01T00:00:00.000Z" });
+    expect(second.revision).not.toBe(first.revision);
+    expect(await get("pendingUpdates", recordKey(first))).toEqual(second);
+  });
+  it("同一主キーの別所有者・所有者不明の行を上書きしない", async () => {
+    await putTracked("subjects", { ...subject, studentId: other });
+    await put("subjects", { subjectId: "unknown" });
+    const before = await snapshot();
+    await expect(putTracked("subjects", subject)).rejects.toThrow("所有者が一致しません");
+    await expect(putTracked("subjects", { ...subject, subjectId: "unknown" })).rejects.toThrow("所有者が一致しません");
+    expect(await snapshot()).toEqual(before);
+  });
+  it("未送信版の書込後にabortすると元の行と版を保持する", async () => {
+    await putTracked("subjects", subject);
+    const before = await snapshot();
+    const original = IDBObjectStore.prototype.put;
+    const spy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function(this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
+      const req = original.call(this, value, key);
+      if (this.name === "pendingUpdates") req.addEventListener("success", () => this.transaction.abort(), { once: true });
+      return req;
+    });
+    try { await expect(putTracked("subjects", { ...subject, subjectName: "変更" })).rejects.toThrow(); }
+    finally { spy.mockRestore(); }
+    expect(await snapshot()).toEqual(before);
+  });
+  it("ノートのunique制約違反でも未送信記録を残さない", async () => {
+    await putTracked("notes", { noteId: "old", itemId: "i1", studentId: sid });
+    const before = await snapshot();
+    await expect(putTracked("notes", { noteId: "new", itemId: "i1", studentId: sid })).rejects.toMatchObject({ name: "ConstraintError" });
+    expect(await snapshot()).toEqual(before);
+  });
+  it("古い送信確認では新しい版を消費しない", async () => {
+    const first = await putTracked("subjects", subject);
+    const second = await putTracked("subjects", { ...subject, subjectName: "変更" });
+    const before = await snapshot();
+    expect(await acknowledgePendingUpdate(first)).toBe(false);
+    expect(await get("pendingUpdates", recordKey(first))).toEqual(second);
+    expect(await snapshot()).toEqual(before);
+  });
+  it("一致する版だけ消費し、他の行と版を保持する", async () => {
+    const sent = await putTracked("subjects", subject);
+    const unrelated = await putTracked("subjects", { ...subject, subjectId: "s2", studentId: other });
+    expect(await acknowledgePendingUpdate(sent)).toBe(true);
+    expect(await acknowledgePendingUpdate(sent)).toBe(false);
+    expect(await get("pendingUpdates", recordKey(sent))).toBeUndefined();
+    expect(await get("pendingUpdates", recordKey(unrelated))).toEqual(unrelated);
+    expect(await get("subjects", "s1")).toEqual(subject);
+  });
+});

@@ -15,9 +15,9 @@ import type { Subject } from "../beans/Subject";
 import type { Note } from "../beans/Note";
 // 前に使っていた "runndesu" という名前のデータベースは、services/db.ts の removeOldData() が消している
 export const DB_NAME = "runndesu-data";
-const DB_VERSION = 2; // 入れ物を足したり直したりしたら1つ上げる
+const DB_VERSION = 3; // SYNC-07f-a1: 未送信管理ストアの追加（開発ブランチのみ）
 
-export type StoreName = "subjects" | "learningItems" | "prerequisites" | "notes" | "tests" | "materials" | "materialContents" | "deletions" | "meta";
+export type StoreName = "subjects" | "learningItems" | "prerequisites" | "notes" | "tests" | "materials" | "materialContents" | "deletions" | "meta" | "pendingUpdates";
 
 let opening: Promise<IDBDatabase> | null = null;
 
@@ -43,6 +43,8 @@ export function openDb(): Promise<IDBDatabase> {
       make("materialContents"); // キーは資料ID、値は文字列か Blob
       make("deletions", { keyPath: ["table", "key"] }, [["studentId"]]);
       make("meta"); // キーは "lastSyncedAt:学生ID" など
+      // 既存行は変更しない。空の未送信記録は旧行の送達証明ではない。
+      make("pendingUpdates", { keyPath: ["studentId", "store", "key"] }, [["studentId"]]);
     };
     req.onsuccess = () => {
       const db = req.result;
@@ -495,6 +497,95 @@ export interface Deletion { table: string; key: string; studentId: string; at: s
 function deletionRevision(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)),
     b => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** SYNC-07f-a: ローカル保存の未送信版。旧行の同期済み証明には使わない。 */
+export interface PendingUpdate {
+  studentId: string;
+  store: SyncedStore;
+  key: string; // 実際のIndexedDBキーをJSON化（前提関係は配列）
+  revision: string;
+}
+
+const pendingKeyPaths: Record<SyncedStore, string | readonly string[]> = {
+  subjects: "subjectId", learningItems: "itemId", prerequisites: ["itemId", "prereqItemId"],
+  notes: "noteId", tests: "testId",
+};
+
+function pendingIdentity(store: SyncedStore, input: unknown): { studentId: string; rawKey: string | string[]; key: string } {
+  if (!Object.prototype.hasOwnProperty.call(pendingKeyPaths, store) || !input || typeof input !== "object") {
+    throw new Error("未送信記録の対象が不正です");
+  }
+  const row = input as Record<string, unknown>;
+  const studentId = row.studentId;
+  if (typeof studentId !== "string" || !studentId.trim()) throw new Error("保存対象の所有者を確認できません");
+  const path = pendingKeyPaths[store];
+  const ids = (typeof path === "string" ? [path] : path).map(p => row[p]);
+  if (!ids.every((id): id is string => typeof id === "string" && !!id && !/[^A-Za-z0-9_-]/.test(id))) {
+    throw new Error("保存対象のキーが不正です");
+  }
+  const rawKey = typeof path === "string" ? ids[0] : ids;
+  return { studentId, rawKey, key: JSON.stringify(rawKey) };
+}
+
+/** ローカル編集専用。受信行の保存には使わない。呼出経路の切替は後続工程。 */
+export async function putTracked(storeName: SyncedStore, input: unknown): Promise<PendingUpdate> {
+  const row = structuredClone(input);
+  const { studentId, rawKey, key } = pendingIdentity(storeName, row);
+  const entry: PendingUpdate = { studentId, store: storeName, key, revision: deletionRevision() };
+  const db = await openDb();
+  const tx = db.transaction([storeName, "pendingUpdates"], "readwrite");
+  let failure: unknown;
+  const committed = new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(failure ?? tx.error ?? new Error("未送信記録の保存に失敗しました"));
+  });
+  try {
+    const store = tx.objectStore(storeName);
+    const pending = tx.objectStore("pendingUpdates");
+    const old = store.get(rawKey);
+    old.onsuccess = () => {
+      try {
+        if (old.result !== undefined && old.result?.studentId !== studentId) {
+          throw new Error("保存対象の所有者が一致しません");
+        }
+        store.put(row);
+        pending.put(entry);
+      } catch (error) { failure = error; tx.abort(); }
+    };
+  } catch (error) { failure = error; tx.abort(); }
+  await committed;
+  return entry;
+}
+
+/** 送達確認は呼出側の責務。指定された版だけを消費する。まだ同期からは呼ばない。 */
+export async function acknowledgePendingUpdate(sent: PendingUpdate): Promise<boolean> {
+  const expected = structuredClone(sent);
+  const key = [expected.studentId, expected.store, expected.key];
+  const db = await openDb();
+  const tx = db.transaction("pendingUpdates", "readwrite");
+  let failure: unknown;
+  let matched = false;
+  const committed = new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(failure ?? tx.error ?? new Error("未送信記録の確認に失敗しました"));
+  });
+  try {
+    const pending = tx.objectStore("pendingUpdates");
+    const req = pending.get(key);
+    req.onsuccess = () => {
+      try {
+        const current = req.result as PendingUpdate | undefined;
+        if (current && current.studentId === expected.studentId && current.store === expected.store &&
+            current.key === expected.key && current.revision === expected.revision) {
+          pending.delete(key);
+          matched = true;
+        }
+      } catch (error) { failure = error; tx.abort(); }
+    };
+  } catch (error) { failure = error; tx.abort(); }
+  await committed;
+  return matched;
 }
 
 /** SYNC-07d-1: 単独のテスト・前提リンクの削除と削除ログ登録を同じtxで行う。 */
