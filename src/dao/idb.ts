@@ -631,6 +631,56 @@ export function selectPendingPushCandidates(studentId: string, snapshot: Tracked
   };
 }
 
+/** SYNC-07f-b2b1: 候補のローカル親子参照を検証する。クラウド送達の証明ではない。 */
+export function selectParentCheckedPushCandidates(studentId: string, snapshot: TrackedPushSnapshot): PendingPushCandidates {
+  const candidates = selectPendingPushCandidates(studentId, snapshot);
+  const fail = (detail: string): never => { throw new Error(`送信候補の親子関係を確認できません（${detail}）`); };
+  const validId = (id: unknown): id is string => typeof id === "string" && !!id && !/[^A-Za-z0-9_-]/.test(id);
+  // 所有者で先に絞らない。同じキーの別所有者や重複を見落とさないため。
+  const index = <R extends { studentId: string }>(rows: readonly R[], key: keyof R): Map<string, R[]> => {
+    const result = new Map<string, R[]>();
+    for (const row of rows) {
+      if (!row || typeof row !== "object") continue;
+      const id = row[key];
+      if (!validId(id)) continue;
+      const group = result.get(id);
+      if (group) group.push(row);
+      else result.set(id, [row]);
+    }
+    return result;
+  };
+  const subjects = index(snapshot.subjects, "subjectId");
+  const items = index(snapshot.learningItems, "itemId");
+  const requireParent = <R extends { studentId: string }>(parents: Map<string, R[]>, id: unknown, relation: string): R => {
+    if (!validId(id)) return fail(`${relation}: 主キー`);
+    const rows = parents.get(id);
+    if (!rows?.length) return fail(`${relation}: 親が存在しません`);
+    if (rows.length !== 1) return fail(`${relation}: 親の重複`);
+    if (rows[0].studentId !== studentId) return fail(`${relation}: 親の所有者`);
+    return rows[0];
+  };
+  const checkSubject = (item: LearningItem): void => {
+    requireParent(subjects, item.subjectId, "learning_item → subject");
+  };
+  const requireItem = (id: unknown, relation: string): LearningItem => {
+    const item = requireParent(items, id, relation);
+    checkSubject(item);
+    return item;
+  };
+  for (const { row } of candidates.learningItems) checkSubject(row);
+  for (const { row } of candidates.prerequisites) {
+    const item = requireItem(row.itemId, "prerequisite → item_id");
+    const prerequisite = requireItem(row.prereqItemId, "prerequisite → prereq_item_id");
+    if (item.itemId === prerequisite.itemId) return fail("前提関係の自己参照");
+    if (item.subjectId !== prerequisite.subjectId) return fail("前提関係の科目不一致");
+  }
+  for (const { row } of candidates.notes) requireItem(row.itemId, "note → learning_item");
+  for (const { row } of candidates.tests) requireItem(row.itemId, "test → learning_item");
+  // 未追跡の親は参照確認に使うだけで送信候補に追加しない。
+  // 削除ログ・入れ子・旧行の送達状態は後段で検証する。
+  return candidates;
+}
+
 // 削除ログのキーはpendingUpdatesのJSONキーとは別形式。直接対応するログだけを照合する。
 const deletionTables: Record<SyncedStore, string> = {
   subjects: "subject", learningItems: "learning_item", prerequisites: "prerequisite",
