@@ -17,7 +17,7 @@ import {
   del,
   get,
   getAllBy,
-  put,
+  putTracked,
   deleteSyncedLeaf,
   deleteTestBatch,
   editStoredTest,
@@ -42,7 +42,7 @@ export class TestDAO {
   /** テストを問題ごと保存する */
   async insert(test: Test): Promise<void> {
     const t = now();
-    await put("tests", new Test({
+    await putTracked("tests", new Test({
       ...test, createdAt: test.createdAt || t, updatedAt: t, questionCount: test.questions.length,
       questions: test.questions.map(q => new Question({ ...q, studentId: test.studentId, testId: test.testId, updatedAt: t })),
       attempts: [],

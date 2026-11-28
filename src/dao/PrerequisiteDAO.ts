@@ -13,7 +13,7 @@ import {
   del,
   getAll,
   getAllBy,
-  put,
+  putTracked,
   deleteSyncedLeaf,
   editPrerequisites,
   type PrerequisiteEdit,
@@ -34,7 +34,7 @@ export class PrerequisiteDAO {
   }
   /** 前提項目を追加する */
   async insert(p: Prerequisite): Promise<void> {
-    await put("prerequisites", new Prerequisite({ ...p, updatedAt: now() }));
+    await putTracked("prerequisites", new Prerequisite({ ...p, updatedAt: now() }));
   }
   /** 前提項目を外す */
   async delete(itemId: string, prereqItemId: string): Promise<void> {
