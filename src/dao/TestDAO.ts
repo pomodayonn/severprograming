@@ -19,6 +19,7 @@ import {
   getAllBy,
   put,
   deleteSyncedLeaf,
+  deleteTestBatch,
   editStoredTest,
 } from "./idb";
 
@@ -144,6 +145,10 @@ export class TestDAO {
   /** テストを1つ、問題・受験・解答ごと消す（11/23）。Neon では test を消すと question・attempt・answer も一緒に消える */
   async delete(testId: string): Promise<void> {
     await deleteSyncedLeaf("tests", testId);
+  }
+  /** 選択された全テストと削除ログを同じtxで処理する。欠落時はfalse。 */
+  async deleteMany(testIds: readonly string[]): Promise<boolean> {
+    return deleteTestBatch(testIds);
   }
   /** 学習項目を消したときに、テストフォルダを中のテストごと消す（Neon では学習項目と一緒に消える） */
   async deleteTestFolder(itemId: string): Promise<void> {

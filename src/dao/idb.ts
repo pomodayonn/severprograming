@@ -542,6 +542,76 @@ export async function deleteSyncedLeaf(
   await committed;
 }
 
+/** SYNC-07d-3: 選択されたテスト全件の削除とログ登録を同じtxで行う。
+ * 対象が1件でも存在しない場合は何も変更せずfalseを返す。
+ */
+export async function deleteTestBatch(testIds: readonly string[]): Promise<boolean> {
+  const ids = [...new Set(testIds)];
+  if (!ids.length) throw new Error("消すテストを選んでください");
+  if (ids.some(id => typeof id !== "string" || !id || /[^A-Za-z0-9_-]/.test(id))) {
+    throw new Error("削除対象のキーが不正です");
+  }
+  const db = await openDb();
+  const tx = db.transaction(["tests", "deletions"], "readwrite");
+  const tests = tx.objectStore("tests");
+  const logs = tx.objectStore("deletions");
+  let failure: unknown;
+  let applied = false;
+  const committed = new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(failure ?? tx.error ?? new Error("テストの削除に失敗しました"));
+  });
+  try {
+    const rows = ids.map(id => tests.get(id));
+    const previous = ids.map(id => logs.get(["test", id]));
+    const reads = [...rows, ...previous];
+    let remaining = reads.length;
+    const checked = () => {
+      if (--remaining !== 0) return;
+      try {
+        const selected = rows.map(req => req.result as Test | undefined);
+        if (selected.some(row => !row)) return;
+        const owner = selected[0]!.studentId;
+        if (typeof owner !== "string" || !owner.trim()) throw new Error("削除対象の所有者を確認できません");
+        const requireOwner = (row: { studentId: string }, relation: string) => {
+          if (row.studentId !== owner) throw new Error("削除対象の所有者が一致しません（" + relation + "）");
+        };
+        const requireParent = (actual: string, expected: string, relation: string) => {
+          if (!expected || actual !== expected) throw new Error("削除対象の参照先が一致しません（" + relation + "）");
+        };
+        for (const row of selected) {
+          const t = row!;
+          requireOwner(t, "test");
+          const questions = new Set(t.questions.map(q => q.questionId));
+          for (const q of t.questions) {
+            requireOwner(q, "question"); requireParent(q.testId, t.testId, "question → test");
+          }
+          for (const a of t.attempts) {
+            requireOwner(a, "attempt"); requireParent(a.testId, t.testId, "attempt → test");
+            for (const x of a.answers) {
+              requireOwner(x, "answer"); requireParent(x.attemptId, a.attemptId, "answer → attempt");
+              if (!x.questionId || !questions.has(x.questionId)) throw new Error("削除対象の参照先が一致しません（answer → question）");
+            }
+          }
+        }
+        for (const req of previous) {
+          const log = req.result as Deletion | undefined;
+          if (log) requireOwner(log, "deletions");
+        }
+        // 全対象の検証とログ生成が終わってから書込要求を発行する。
+        const at = new Date().toISOString();
+        const entries: Deletion[] = ids.map(key => ({ table: "test", key, studentId: owner, at, revision: deletionRevision() }));
+        for (const id of ids) tests.delete(id);
+        for (const entry of entries) logs.put(entry);
+        applied = true;
+      } catch (error) { failure = error; tx.abort(); }
+    };
+    for (const req of reads) req.onsuccess = checked;
+  } catch (error) { failure = error; tx.abort(); }
+  await committed;
+  return applied;
+}
+
 /** SYNC-07d-2a: 学習項目と関連行・資料本体・削除ログをまとめて削除する。 */
 export async function deleteLearningItemTree(itemId: string): Promise<void> {
   await deleteLocalTree("learningItems", itemId);

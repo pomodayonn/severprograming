@@ -5,12 +5,15 @@ import { TestManager } from "../../src/managers/TestManager";
 import type { TestDAO } from "../../src/dao/TestDAO";
 import { Test } from "../../src/beans/Test";
 
-/** findById と delete だけを持つ、メモリの中の TestDAO */
+/** 一括削除の契約を持つ、メモリの中の TestDAO */
 function fakeDao(ids: string[]) {
   const store = new Map(ids.map(id => [id, new Test({ testId: id })]));
   const dao = {
-    findById: async (id: string) => store.get(id) ?? null,
-    delete: async (id: string) => { store.delete(id); },
+    deleteMany: async (selected: readonly string[]) => {
+      if (selected.some(id => !store.has(id))) return false;
+      for (const id of selected) store.delete(id);
+      return true;
+    },
   };
   return { store, manager: new TestManager(dao as unknown as TestDAO, null as never, null) };
 }

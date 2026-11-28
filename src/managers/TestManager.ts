@@ -131,8 +131,7 @@ export class TestManager {
   /** テストを消す（G011 の「削除」、11/23）。中の問題・受験・解答も一緒に消える。まとめて消しても、Neon に送るのは最後に1回 */
   async deleteTests(testIds: readonly string[]): Promise<void> {
     if (!testIds.length) throw new TestError("消すテストを選んでください");
-    for (const id of testIds) await this.getTest(id); // 1つでもなければ「テストが見つかりません」（どれも消さない）
-    for (const id of testIds) await this.testDAO.delete(id);
+    if (!await this.testDAO.deleteMany(testIds)) throw new TestError("テストが見つかりません");
     await this.sync();
   }
 
