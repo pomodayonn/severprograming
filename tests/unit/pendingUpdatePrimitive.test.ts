@@ -65,7 +65,7 @@ describe("SYNC-07f-a1：未送信管理の基礎", () => {
       entry = await putTracked(store, row);
       expect(committed).toBe(true);
       expect(spy).toHaveBeenCalledOnce();
-      expect(spy).toHaveBeenCalledWith([store, "pendingUpdates"], "readwrite");
+      expect(spy).toHaveBeenCalledWith([store, "pendingUpdates", "deletions"], "readwrite");
     } finally { spy.mockRestore(); }
     expect(await get(store, key)).toEqual(row);
     expect(entry).toEqual({ studentId: sid, store, key: JSON.stringify(key), revision: expect.stringMatching(/^[a-f0-9]{32}$/) });

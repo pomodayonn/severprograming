@@ -528,13 +528,27 @@ function pendingIdentity(store: SyncedStore, input: unknown): { studentId: strin
   return { studentId, rawKey, key: JSON.stringify(rawKey) };
 }
 
-/** ローカル編集専用。受信行の保存には使わない。呼出経路の切替は後続工程。 */
+// 削除ログのキーはpendingUpdatesのJSONキーとは別形式。直接対応するログだけを照合する。
+const deletionTables: Record<SyncedStore, string> = {
+  subjects: "subject", learningItems: "learning_item", prerequisites: "prerequisite",
+  notes: "note", tests: "test",
+};
+function directDeletionKey(store: SyncedStore, rawKey: string | string[]): [string, string] {
+  return [deletionTables[store], Array.isArray(rawKey) ? rawKey.join("|") : rawKey];
+}
+function requireDeletionOwner(previous: Deletion | undefined, studentId: string): void {
+  if (previous !== undefined && previous?.studentId !== studentId) {
+    throw new Error("削除ログの所有者が一致しません");
+  }
+}
+
+/** ローカル編集専用。受信行の保存には使わない。 */
 export async function putTracked(storeName: SyncedStore, input: unknown): Promise<PendingUpdate> {
   const row = structuredClone(input);
   const { studentId, rawKey, key } = pendingIdentity(storeName, row);
   const entry: PendingUpdate = { studentId, store: storeName, key, revision: deletionRevision() };
   const db = await openDb();
-  const tx = db.transaction([storeName, "pendingUpdates"], "readwrite");
+  const tx = db.transaction([storeName, "pendingUpdates", "deletions"], "readwrite");
   let failure: unknown;
   const committed = new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve();
@@ -543,12 +557,16 @@ export async function putTracked(storeName: SyncedStore, input: unknown): Promis
   try {
     const store = tx.objectStore(storeName);
     const pending = tx.objectStore("pendingUpdates");
+    // 同一txで先にログを読み、後続の行読込が完了してから照合する。
+    const logReq = tx.objectStore("deletions").get(directDeletionKey(storeName, rawKey));
     const old = store.get(rawKey);
     old.onsuccess = () => {
       try {
         if (old.result !== undefined && old.result?.studentId !== studentId) {
           throw new Error("保存対象の所有者が一致しません");
         }
+        requireDeletionOwner(logReq.result as Deletion | undefined, studentId);
+        // 同じ所有者のログは送達確認まで保持し、保存した行を新版として記録する。
         store.put(row);
         pending.put(entry);
       } catch (error) { failure = error; tx.abort(); }
@@ -1004,7 +1022,7 @@ export async function editStoredTest<T>(
   const db = await openDb();
 
   const tx = db.transaction(
-    ["tests", "pendingUpdates"],
+    ["tests", "pendingUpdates", "deletions"],
     "readwrite"
   );
 
@@ -1014,6 +1032,7 @@ export async function editStoredTest<T>(
   let failure: unknown;
   let result!: T;
 
+  const logReq = tx.objectStore("deletions").get(directDeletionKey("tests", testId));
   const req = store.get(testId);
 
   req.onsuccess = () => {
@@ -1026,6 +1045,7 @@ export async function editStoredTest<T>(
 
       // コールバックが元の行を変更する場合も、元の所有者・キーを比較する。
       const before = pendingIdentity("tests", row);
+      requireDeletionOwner(logReq.result as Deletion | undefined, before.studentId);
       const updated = edit(row);
       const saved = structuredClone(updated.test);
       const identity = pendingIdentity("tests", saved);
