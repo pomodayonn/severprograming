@@ -909,6 +909,8 @@ export async function editPrerequisites(
 
   let failure: unknown;
 
+  // 同じreadwrite txで先に削除ログを読む。後続のitem/link読込までに結果が確定する。
+  const logReq = deletions.getAll();
   const itemReq = items.getAll();
 
   itemReq.onsuccess = () => {
@@ -924,6 +926,14 @@ export async function editPrerequisites(
           linkReq.result as Prerequisite[]
         );
 
+        const previousLogs = new Map((logReq.result as Deletion[]).map(d =>
+          [JSON.stringify([d.table, d.key]), d] as const));
+        const requireLogOwner = (l: Link, studentId: string) => {
+          const previous = previousLogs.get(JSON.stringify(["prerequisite", `${l.itemId}|${l.prereqItemId}`]));
+          if (previous && previous.studentId !== studentId) {
+            throw new Error("削除ログの所有者が一致しません");
+          }
+        };
         const t = new Date().toISOString();
 
         for (const l of changes.remove) {
@@ -931,6 +941,7 @@ export async function editPrerequisites(
           if (!owners.has(identity.key) || owners.get(identity.key) !== identity.studentId) {
             throw new Error("削除対象の前提関係の所有者が一致しません");
           }
+          requireLogOwner(l, identity.studentId);
           links.delete(identity.rawKey);
           // 削除ログへの移行も同じtxで行う。
           pending.delete([identity.studentId, "prerequisites", identity.key]);
@@ -955,6 +966,8 @@ export async function editPrerequisites(
           if (owners.has(identity.key) && owners.get(identity.key) !== identity.studentId) {
             throw new Error("追加対象の前提関係の所有者が一致しません");
           }
+          requireLogOwner(l, identity.studentId);
+          // 同一所有者の旧削除ログは送達確認まで保持する。再追加は別の新版にする。
           links.put(row);
           pending.put({ studentId: identity.studentId, store: "prerequisites", key: identity.key,
             revision: deletionRevision() } satisfies PendingUpdate);
