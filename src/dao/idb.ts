@@ -107,6 +107,39 @@ export async function readPushSnapshot(studentId: string): Promise<PushSnapshot>
   return { subjects, learningItems, prerequisites, notes, tests, deletions };
 }
 
+/** SYNC-07f-b1: 送信候補と未送信版を同じスナップショットで取得する。 */
+export interface TrackedPushSnapshot extends PushSnapshot {
+  pendingUpdates: PendingUpdate[];
+}
+
+/** 新しい送信経路用の読取専用API。現行の同期・最新化はまだ切り替えない。 */
+export async function readTrackedPushSnapshot(studentId: string): Promise<TrackedPushSnapshot> {
+  if (typeof studentId !== "string" || !studentId.trim()) {
+    throw new Error("送信対象の所有者を確認できません");
+  }
+  const db = await openDb();
+  const stores: StoreName[] = ["subjects", "learningItems", "prerequisites", "notes", "tests", "deletions", "pendingUpdates"];
+  const tx = db.transaction(stores, "readonly");
+  const completed = new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error("送信スナップショットの取得に失敗しました"));
+  });
+  const read = <T>(store: StoreName): Promise<T[]> => wrap(tx.objectStore(store).getAll());
+  // ルート行は参照・所有者照合用に全件、ログと未送信版は指定学生の索引から取得する。
+  // 時刻・版・孤立記録による選別はここでは行わない。
+  const [subjects, learningItems, prerequisites, notes, tests, deletions, pendingUpdates] = await Promise.all([
+    read<Subject>("subjects"),
+    read<LearningItem>("learningItems"),
+    read<Prerequisite>("prerequisites"),
+    read<Note>("notes"),
+    read<Test>("tests"),
+    wrap(tx.objectStore("deletions").index("studentId").getAll(studentId)) as Promise<Deletion[]>,
+    wrap(tx.objectStore("pendingUpdates").index("studentId").getAll(studentId)) as Promise<PendingUpdate[]>,
+    completed,
+  ]);
+  return { subjects, learningItems, prerequisites, notes, tests, deletions, pendingUpdates };
+}
+
 /** 保存する（同じキーがあれば上書き）。key は keyPath がない入れ物だけで使う */
 export async function put(store: StoreName, value: unknown, key?: IDBValidKey): Promise<void> {
   const db = await openDb(); const tx = db.transaction(store, "readwrite");
