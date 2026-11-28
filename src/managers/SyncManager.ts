@@ -35,7 +35,7 @@ import type { TestType } from "../enums/TestType";
 import type { NeonAuthClient } from "../boundary/NeonAuthClient";
 import type { LearningItem as Item } from "../beans/LearningItem";
 import type { NoteConflict, NoteConflictListener } from "../interfaces/NoteConflictListener";
-import { del, get, put, replaceStudentData, acknowledgeDeletion, readPushSnapshot, type Deletion } from "../dao/idb";
+import { del, get, put, replaceStudentData, acknowledgeDeletion, readPushSnapshot, readTrackedPushSnapshot, selectPendingPushCandidates, acknowledgePendingUpdate, type Deletion, type PendingUpdate } from "../dao/idb";
 import { isPullStale } from "../lib/logic";
 import { AppError } from "./common";
 
@@ -793,25 +793,31 @@ export class SyncManager {
     private async push(sid: string): Promise<void> {
     await this.requireSyncSession(sid);
 
-    const since =
-      await this.getLastSynced(sid);
-
+    // 時刻は表示・従来metaとの互換用だけに保持し、候補の抽出には使わない。
+    await this.getLastSynced(sid);
     const started = now();
-    const newer = <T extends { updatedAt: string; studentId: string }>(rows: T[]) => rows.filter(r => r.studentId === sid && (!since || r.updatedAt > since));
-
-    // 6ストアを同じreadonlyトランザクションで取得する。
-    // 検証と送信に同じスナップショットを使い、通信中には読み直さない。
-    const snapshot = await readPushSnapshot(sid);
+    const snapshot = await readTrackedPushSnapshot(sid);
     const dels = prepareOutgoingDeletions(sid, snapshot.deletions);
-    const changedNotes = newer(snapshot.notes);
-    const changedTests = newer(snapshot.tests);
+    const candidates = selectPendingPushCandidates(sid, snapshot);
+    const changedNotes = candidates.notes.map(c => c.row);
+    const changedTests = candidates.tests.map(c => c.row);
     validateOutgoingChildren(sid, changedNotes, changedTests);
 
-    // 未変更の親も参照検証に使う。送信は従来どおり変更分だけ。
-    const subjects = newer(snapshot.subjects);
-    const items = newer(snapshot.learningItems);
-    const prereqs = newer(snapshot.prerequisites);
+    // 未追跡行は親の照合には利用するが、旧行の送達済み判定や自動再送はしない。
+    const subjects = candidates.subjects.map(c => c.row);
+    const items = candidates.learningItems.map(c => c.row);
+    const prereqs = candidates.prerequisites.map(c => c.row);
     validateOutgoingRoots(sid, snapshot.subjects, snapshot.learningItems, items, prereqs, changedNotes, changedTests);
+    const acknowledge = async (entries: readonly PendingUpdate[]): Promise<void> => {
+      if (!entries.length) return;
+      await this.requireSyncSession(sid);
+      for (const entry of entries) {
+        // 送信開始時に取得した版だけを消費する。通信中の編集・削除は別の版として残る。
+        if (!(await acknowledgePendingUpdate(entry))) {
+          throw new SyncError("同期中に未送信記録が変更されたため同期を中止しました。再送信してください");
+        }
+      }
+    };
 
     // 1) 削除を先に送る（同じIDで作り直した場合に、あとの追加が消されないように）
     for (const { log: d, path } of dels) {
@@ -823,8 +829,11 @@ export class SyncManager {
     }
     // 2) 親から順に送る（外部キーがあるので、科目 → 学習項目 → 前提項目・ノート・テスト の順）
     await this.upsert(sid,"subject", subjects.map(x => ({ subject_id: x.subjectId, subject_name: x.subjectName, created_at: x.createdAt })));
+    await acknowledge(candidates.subjects.map(c => c.pending));
     await this.upsert(sid,"learning_item", items.map(x => ({ item_id: x.itemId, subject_id: x.subjectId, item_name: x.itemName, created_at: x.createdAt })));
+    await acknowledge(candidates.learningItems.map(c => c.pending));
     await this.upsert(sid,"prerequisite", prereqs.map(x => ({ item_id: x.itemId, prereq_item_id: x.prereqItemId })), "item_id,prereq_item_id");
+    await acknowledge(candidates.prerequisites.map(c => c.pending));
 
     // ノート：変わったノートは、部品と単語を丸ごと送り直す（消した部品は Neon からも消す）
     // 11/24：別の端末で新しく保存されていたら、送らずに noteConflicts に入れる（UC-018 代替フロー(2)）
@@ -841,7 +850,7 @@ export class SyncManager {
       );
     }
 
-    for (const note of changedNotes) {
+    for (const { row: note, pending } of candidates.notes) {
       // return=representation：保存したあとの行（Neon が入れた updated_at）を返してもらい、次に送るときのために覚えておく
       const base = bases[note.noteId];
       const [saved] = (base
@@ -869,18 +878,21 @@ export class SyncManager {
       await this.upsert(sid,"word", note.parts.flatMap(p => p.words.map(w => ({ word_id: w.wordId, part_id: p.partId, term: w.term, meaning: w.meaning }))));
       bases[note.noteId] = s(saved.updated_at); await this.setBases(sid, bases);
       if (conflicts.includes(note.noteId)) { conflicts = conflicts.filter(x => x !== note.noteId); await this.setConflicts(sid, conflicts); }
+      await acknowledge([pending]);
     }
     await this.notify(found); // 11/24：見つかったらすぐ画面に知らせる（残りのテストなどは、このあと続けて送る）
     // テスト：変わったテストは、問題・受験・解答を丸ごと送り直す
-    for (const t of changedTests) {
+    for (const { row: t, pending } of candidates.tests) {
       await this.upsert(sid,"test", [{ test_id: t.testId, item_id: t.itemId, test_type: t.testType, question_count: Math.max(1, t.questions.length), created_at: t.createdAt, last_taken_at: t.lastTakenAt }]);
       await this.upsert(sid,"question", t.questions.map(q => ({ question_id: q.questionId, test_id: t.testId, number: q.number, question_text: q.questionText, model_answer: q.modelAnswer, explanation: q.explanation })));
       await this.upsert(sid,"attempt", t.attempts.map(a => ({ attempt_id: a.attemptId, test_id: t.testId, attempt_no: a.attemptNo, taken_at: a.takenAt })));
       await this.upsert(sid,"answer", t.attempts.flatMap(a => a.answers.map(x => ({ answer_id: x.answerId, attempt_id: a.attemptId, question_id: x.questionId, student_answer: x.studentAnswer, correct: x.correct, answered_at: x.answeredAt }))));
+      await acknowledge([pending]);
     }
         // 同期完了時にもアカウントを確認する。
     await this.requireSyncSession(sid);
-    await this.setLastSynced(sid, started); // 送っている間に変わったものは次回送る
+    if (found.length) throw new SyncError("未解決のノート競合があるため同期を完了できません。端末の変更は保持されています");
+    await this.setLastSynced(sid, started); // 表示用。未送信候補は版で管理する。
   }
 
     /** 現在の学生のデータを受け取る */

@@ -34,6 +34,9 @@ import type { NeonAuthClient } from "../../src/boundary/NeonAuthClient";
 import {
   get,
   readPushSnapshot,
+  readTrackedPushSnapshot,
+  acknowledgePendingUpdate,
+  type PendingUpdate,
   type PushSnapshot,
   put,
   del,
@@ -42,9 +45,12 @@ import {
   type Deletion,
 } from "../../src/dao/idb";
 
-vi.mock("../../src/dao/idb", () => ({
+vi.mock("../../src/dao/idb", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/dao/idb")>(),
   get: vi.fn(),
   readPushSnapshot: vi.fn(),
+  readTrackedPushSnapshot: vi.fn(),
+  acknowledgePendingUpdate: vi.fn(),
   put: vi.fn(),
   del: vi.fn(),
   replaceStudentData: vi.fn(),
@@ -71,6 +77,21 @@ const subject = new Subject({
 
 const meta = new Map<string, unknown>();
 let snapshot: PushSnapshot;
+// 既存の回帰ケースで「変更あり」と記述された合成行を未送信版に対応させる。
+// 日時比較は旧テストのフィクスチャ生成専用。製品コードは使用しない。
+let explicitPending: PendingUpdate[] | undefined;
+function fixturePending(captured: PushSnapshot): PendingUpdate[] {
+  const keys = { subjects: ["subjectId"], learningItems: ["itemId"], prerequisites: ["itemId", "prereqItemId"], notes: ["noteId"], tests: ["testId"] } as const;
+  const entries: PendingUpdate[] = [];
+  for (const store of Object.keys(keys) as (keyof typeof keys)[]) {
+    for (const row of captured[store]) {
+      if (row.studentId !== studentId || row.updatedAt <= String(meta.get(lastSyncKey) ?? "")) continue;
+      const ids = keys[store].map(k => (row as unknown as Record<string, unknown>)[k]);
+      entries.push({ studentId, store, key: JSON.stringify(ids.length === 1 ? ids[0] : ids), revision: "a".repeat(32) });
+    }
+  }
+  return entries;
+}
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -94,6 +115,18 @@ beforeEach(() => {
 
   snapshot = { subjects: [subject], learningItems: [], prerequisites: [], notes: [], tests: [], deletions: [] };
   vi.mocked(readPushSnapshot).mockImplementation(async () => structuredClone(snapshot));
+  explicitPending = undefined;
+  vi.mocked(readTrackedPushSnapshot).mockImplementation(async sid => {
+    const captured = await readPushSnapshot(sid);
+    return { ...captured, allDeletions: captured.deletions, pendingUpdates: structuredClone(explicitPending ?? fixturePending(captured)) };
+  });
+  vi.mocked(acknowledgePendingUpdate).mockImplementation(async entry => {
+    if (explicitPending === undefined) return true;
+    const index = explicitPending.findIndex(p => p.studentId === entry.studentId && p.store === entry.store && p.key === entry.key && p.revision === entry.revision);
+    if (index < 0) return false;
+    explicitPending.splice(index, 1);
+    return true;
+  });
   vi.mocked(del).mockResolvedValue(undefined);
   vi.mocked(acknowledgeDeletion).mockResolvedValue(true);
 
@@ -769,6 +802,59 @@ describe("SYNC-07b：送信スナップショットの失敗", () => {
     expect(del).not.toHaveBeenCalled();
     expect(put).not.toHaveBeenCalled();
     expect(replaceStudentData).not.toHaveBeenCalled();
+    expect(meta.get(lastSyncKey)).toBe(previousSync);
+  });
+});
+
+// P0-2: 明示した版だけを送信・消費する。旧テストの日時ベースのfixture生成を使わない。
+describe("P0-2：実送信と未送信版の接続", () => {
+  const entry = (revision = "a".repeat(32)): PendingUpdate => ({ studentId, store: "subjects", key: '"subject-1"', revision });
+  it.each([previousSync, "2020-01-01T00:00:00.000Z"])("同時刻・時計後退 %s でも明示版を送る", async date => {
+    const { sync, fetchMock } = setup();
+    snapshot.subjects = [new Subject({ ...subject, updatedAt: date })];
+    const sent = entry(); explicitPending = [sent];
+    await sync.pushChanges();
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(acknowledgePendingUpdate).toHaveBeenCalledWith(sent);
+    expect(explicitPending).toEqual([]);
+  });
+  it("日時が新しくても未追跡の旧行は送らない", async () => {
+    const { sync, fetchMock } = setup(); explicitPending = [];
+    await sync.pushChanges();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(acknowledgePendingUpdate).not.toHaveBeenCalled();
+  });
+  it("HTTP失敗時は版を保持し、再試行成功後だけ消費する", async () => {
+    const { sync, fetchMock } = setup(); const sent = entry(); explicitPending = [sent];
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    await expect(sync.pushChanges()).rejects.toThrow();
+    expect(explicitPending).toEqual([sent]);
+    expect(acknowledgePendingUpdate).not.toHaveBeenCalled();
+    await sync.pushChanges(); expect(explicitPending).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+  it("通信中の再編集で版が変われば新版を消費しない", async () => {
+    const { sync, fetchMock } = setup(); const sent = entry(), newer = entry("b".repeat(32)); explicitPending = [sent];
+    fetchMock.mockImplementationOnce(async () => {
+      explicitPending = [newer];
+      return new Response(null, { status: 204 });
+    });
+    await expect(sync.pushChanges()).rejects.toThrow("未送信記録が変更");
+    expect(acknowledgePendingUpdate).toHaveBeenCalledWith(sent);
+    expect(explicitPending).toEqual([newer]);
+    expect(meta.get(lastSyncKey)).toBe(previousSync);
+  });
+  it("孤立した版は通信前に拒否する", async () => {
+    const { sync, fetchMock } = setup(); explicitPending = [{ ...entry(), key: '"missing"' }];
+    await expect(sync.pushChanges()).rejects.toThrow("未送信候補");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(acknowledgePendingUpdate).not.toHaveBeenCalled();
+  });
+  it("HTTP成功後でも版の消費失敗は同期完了にしない", async () => {
+    const { sync } = setup(); const sent = entry(); explicitPending = [sent];
+    vi.mocked(acknowledgePendingUpdate).mockRejectedValueOnce(new Error("保存失敗"));
+    await expect(sync.pushChanges()).rejects.toThrow("保存失敗");
+    expect(explicitPending).toEqual([sent]);
     expect(meta.get(lastSyncKey)).toBe(previousSync);
   });
 });

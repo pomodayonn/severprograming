@@ -27,13 +27,18 @@ import type { NeonAuthClient } from "../../src/boundary/NeonAuthClient";
 import {
   get,
   readPushSnapshot,
+  readTrackedPushSnapshot,
+  acknowledgePendingUpdate,
   put,
 } from "../../src/dao/idb";
 
 // IndexedDB の代替処理
-vi.mock("../../src/dao/idb", () => ({
+vi.mock("../../src/dao/idb", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/dao/idb")>(),
   get: vi.fn(),
   readPushSnapshot: vi.fn(),
+  readTrackedPushSnapshot: vi.fn(),
+  acknowledgePendingUpdate: vi.fn(),
   put: vi.fn(),
   del: vi.fn(),
   replaceStudentData: vi.fn(),
@@ -112,6 +117,11 @@ beforeEach(() => {
     prerequisites: [], tests: [], deletions: [],
   });
   vi.mocked(put).mockResolvedValue(undefined);
+  vi.mocked(readTrackedPushSnapshot).mockImplementation(async sid => {
+    const captured = await readPushSnapshot(sid);
+    return { ...captured, allDeletions: captured.deletions, pendingUpdates: [{ studentId, store: "notes", key: JSON.stringify(note.noteId), revision: "a".repeat(32) }] };
+  });
+  vi.mocked(acknowledgePendingUpdate).mockResolvedValue(true);
 });
 
 afterEach(() => {
@@ -259,6 +269,8 @@ describe("SYNC-03：ノートの書式情報を保護する", () => {
       ])
     );
 
+    expect(acknowledgePendingUpdate).not.toHaveBeenCalled();
+
     // 部品保存に失敗した場合は削除も行わない。
     expect(
       calls.some(
@@ -289,6 +301,7 @@ describe("SYNC-03：ノートの書式情報を保護する", () => {
 
     expect(partIndex).toBeGreaterThanOrEqual(0);
     expect(deleteIndex).toBeGreaterThan(partIndex);
+    expect(acknowledgePendingUpdate).toHaveBeenCalledWith({ studentId, store: "notes", key: JSON.stringify(note.noteId), revision: "a".repeat(32) });
 
     expect(calls[partIndex].body).toEqual(
       expect.arrayContaining([
