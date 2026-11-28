@@ -751,6 +751,50 @@ export function validatePushDeletionLogs(studentId: string, snapshot: DeletionAw
 function directDeletionKey(store: SyncedStore, rawKey: string | string[]): [string, string] {
   return [deletionTables[store], Array.isArray(rawKey) ? rawKey.join("|") : rawKey];
 }
+/** SYNC-07f-b2b2c: ローカルの直接キー照合。削除・再作成の許可ではない。 */
+export interface PushDeletionCollision {
+  log: Deletion;
+  localState: "absent" | "tracked" | "untracked";
+}
+
+/** 自分の削除ログを本体の有無と未送信版で分類する。所有者衝突は全体を拒否する。 */
+export function classifyPushDeletionCollisions(studentId: string, snapshot: DeletionAwarePushSnapshot): PushDeletionCollision[] {
+  const fail = (detail: string): never => { throw new Error(`削除ログと本体の整合性を確認できません（${detail}）`); };
+  const validId = (id: unknown): id is string => typeof id === "string" && !!id && !/[^A-Za-z0-9_-]/.test(id);
+  const logs = validatePushDeletionLogs(studentId, snapshot);
+  const candidates = selectParentCheckedPushCandidates(studentId, snapshot);
+  const identity = (d: Deletion): string => JSON.stringify([d.table, d.key]);
+  const byKey = new Map([...logs.own, ...logs.foreign].map(d => [identity(d), d]));
+  const matched = new Set<string>();
+  const states = new Map<string, PushDeletionCollision["localState"]>();
+  for (const store of Object.keys(pendingKeyPaths) as SyncedStore[]) {
+    const pending = new Set(candidates[store].map(c => c.pending.key));
+    const path = pendingKeyPaths[store];
+    const rows: readonly unknown[] = snapshot[store];
+    if (!Array.isArray(rows)) return fail("本体一覧");
+    for (const value of rows) {
+      if (!value || typeof value !== "object") continue;
+      const row = value as Record<string, unknown>;
+      const ids = (typeof path === "string" ? [path] : path).map(p => row[p]);
+      if (!ids.every(validId)) continue;
+      const rawKey = typeof path === "string" ? ids[0] : ids;
+      const key = JSON.stringify(directDeletionKey(store, rawKey));
+      const log = byKey.get(key);
+      if (!log) continue;
+      // 全所有者の行を照合し、別所有者や所有者不明の本体を隠さない。
+      if (row.studentId !== log.studentId) return fail("本体の所有者");
+      if (matched.has(key)) return fail("本体の重複");
+      matched.add(key);
+      if (log.studentId === studentId) {
+        states.set(key, pending.has(JSON.stringify(rawKey)) ? "tracked" : "untracked");
+      }
+    }
+  }
+  // absentは端末に同一キーがないだけ。trackedも再作成の意図・順序・送達を証明しない。
+  // 親子への削除波及・遠隔データ・旧ログの扱いは後段で判断する。いずれも削除許可ではない。
+  return logs.own.map(log => ({ log, localState: states.get(identity(log)) ?? "absent" }));
+}
+
 function requireDeletionOwner(previous: Deletion | undefined, studentId: string): void {
   if (previous !== undefined && previous?.studentId !== studentId) {
     throw new Error("削除ログの所有者が一致しません");
