@@ -795,6 +795,84 @@ export function classifyPushDeletionCollisions(studentId: string, snapshot: Dele
   return logs.own.map(log => ({ log, localState: states.get(identity(log)) ?? "absent" }));
 }
 
+/** SYNC-07f-b2b2d: ローカルで確認できる削除波及。遠隔の削除許可ではない。 */
+export interface PushDeletionDescendant {
+  store: Exclude<SyncedStore, "subjects">;
+  key: string; // pendingUpdatesと同じJSONキー
+  localState: "tracked" | "untracked";
+}
+export interface PushAncestorCollision extends PushDeletionCollision {
+  descendants: PushDeletionDescendant[];
+}
+
+/** 科目・学習項目の削除ログから、現存する子孫を全所有者の行で照合する。 */
+export function classifyPushAncestorCollisions(studentId: string, snapshot: DeletionAwarePushSnapshot): PushAncestorCollision[] {
+  const fail = (detail: string): never => { throw new Error(`祖先の削除ログと本体の整合性を確認できません（${detail}）`); };
+  const direct = classifyPushDeletionCollisions(studentId, snapshot);
+  const logs = validatePushDeletionLogs(studentId, snapshot);
+  const identity = (d: Deletion): string => JSON.stringify([d.table, d.key]);
+  const parents = [...logs.own, ...logs.foreign].filter(d => d.table === "subject" || d.table === "learning_item");
+  const byKey = new Map(parents.map(d => [identity(d), d]));
+  const result = new Map<string, PushAncestorCollision>();
+  for (const c of direct) {
+    if (byKey.has(identity(c.log))) result.set(identity(c.log), { ...c, descendants: [] });
+  }
+  const pending = new Set(snapshot.pendingUpdates.map(p => JSON.stringify([p.store, p.key])));
+  const validId = (v: unknown): v is string => typeof v === "string" && !!v && !/[^A-Za-z0-9_-]/.test(v);
+  const objectRow = (v: unknown): Record<string, unknown> | undefined => v && typeof v === "object" ? v as Record<string, unknown> : undefined;
+  const keyOf = (store: SyncedStore, row: Record<string, unknown>): string | undefined => {
+    const path = pendingKeyPaths[store];
+    const ids = (typeof path === "string" ? [path] : path).map(p => row[p]);
+    return ids.every(validId) ? JSON.stringify(typeof path === "string" ? ids[0] : ids) : undefined;
+  };
+  const stores = ["learningItems", "prerequisites", "notes", "tests"] as const;
+  const counts = new Map<string, number>();
+  for (const store of stores) for (const value of snapshot[store]) {
+    const row = objectRow(value), key = row && keyOf(store, row);
+    if (key === undefined) continue;
+    const id = JSON.stringify([store, key]);
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  const record = (store: PushDeletionDescendant["store"], row: Record<string, unknown>, ancestors: readonly Deletion[]): void => {
+    if (!ancestors.length) return;
+    const key = keyOf(store, row);
+    if (key === undefined) return fail("子孫の主キー");
+    const id = JSON.stringify([store, key]);
+    if (counts.get(id) !== 1) return fail("子孫の重複");
+    for (const d of new Map(ancestors.map(log => [identity(log), log])).values()) {
+      if (row.studentId !== d.studentId) return fail("子孫の所有者");
+      result.get(identity(d))?.descendants.push({ store, key, localState: pending.has(id) ? "tracked" : "untracked" });
+    }
+  };
+  const lookup = (table: string, id: unknown): Deletion | undefined => validId(id) ? byKey.get(JSON.stringify([table, id])) : undefined;
+  const subjectByItem = new Map<string, Deletion>();
+  for (const value of snapshot.learningItems) {
+    const row = objectRow(value);
+    if (!row) continue;
+    const parent = lookup("subject", row.subjectId);
+    if (!parent) continue;
+    record("learningItems", row, [parent]);
+    // recordで主キー・所有者・重複確認済み。
+    if (validId(row.itemId)) subjectByItem.set(row.itemId, parent);
+  }
+  for (const store of ["prerequisites", "notes", "tests"] as const) for (const value of snapshot[store]) {
+    const row = objectRow(value);
+    if (!row) continue;
+    const ancestors: Deletion[] = [];
+    const refs = store === "prerequisites" ? [row.itemId, row.prereqItemId] : [row.itemId];
+    for (const ref of refs) {
+      const item = lookup("learning_item", ref);
+      const subject = validId(ref) ? subjectByItem.get(ref) : undefined;
+      if (item) ancestors.push(item);
+      if (subject) ancestors.push(subject);
+    }
+    record(store, row, ancestors);
+  }
+  // 中間行が欠損した先の科目、遠隔にのみある子孫、入れ子はここでは証明できない。
+  // 空のdescendantsも安全なCASCADEを意味しない。ログ・本体・版は変更しない。
+  return [...result.values()];
+}
+
 function requireDeletionOwner(previous: Deletion | undefined, studentId: string): void {
   if (previous !== undefined && previous?.studentId !== studentId) {
     throw new Error("削除ログの所有者が一致しません");
