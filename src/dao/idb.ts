@@ -873,6 +873,94 @@ export function classifyPushAncestorCollisions(studentId: string, snapshot: Dele
   return [...result.values()];
 }
 
+/** SYNC-07f-b2c: ローカル送信候補の入れ子の形式・所有者・参照・キー衝突を検証する。 */
+function validateTrackedPushChildren(studentId: string, snapshot: DeletionAwarePushSnapshot, candidates: PendingPushCandidates): void {
+  const fail = (detail: string): never => { throw new Error(`送信候補の入れ子を確認できません（${detail}）`); };
+  const validId = (v: unknown): v is string => typeof v === "string" && !!v && !/[^A-Za-z0-9_-]/.test(v);
+  const object = (v: unknown): Record<string, unknown> | undefined => v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : undefined;
+  const rows = (v: unknown): unknown[] => Array.isArray(v) ? v : [];
+  const counts = new Map<string, number>();
+  const identity = (table: string, id: string) => JSON.stringify([table, id]);
+  const count = (table: string, key: string, value: unknown): void => {
+    const id = object(value)?.[key];
+    if (!validId(id)) return;
+    const k = identity(table, id);
+    counts.set(k, (counts.get(k) ?? 0) + 1);
+  };
+  // 候補以外・別所有者の行にある同一キーも数える。無関係な旧行の修復はしない。
+  for (const note of snapshot.notes) for (const part of rows(object(note)?.parts)) {
+    count("note_part", "partId", part);
+    for (const word of rows(object(part)?.words)) count("word", "wordId", word);
+  }
+  for (const test of snapshot.tests) {
+    for (const question of rows(object(test)?.questions)) count("question", "questionId", question);
+    for (const attempt of rows(object(test)?.attempts)) {
+      count("attempt", "attemptId", attempt);
+      for (const answer of rows(object(attempt)?.answers)) count("answer", "answerId", answer);
+    }
+  }
+  const array = (value: unknown, table: string): unknown[] => Array.isArray(value) ? value : fail(`${table}: 一覧`);
+  const check = (value: unknown, table: string, key: string, parentKey: string, parentId: string): { row: Record<string, unknown>; id: string } => {
+    const row = object(value);
+    if (!row) return fail(`${table}: 形式`);
+    const id = row[key];
+    if (!validId(id)) return fail(`${table}: 主キー`);
+    if (row.studentId !== studentId) return fail(`${table}: 所有者`);
+    if (row[parentKey] !== parentId) return fail(`${table}: 親子関係`);
+    if (counts.get(identity(table, id)) !== 1) return fail(`${table}: 重複`);
+    return { row, id };
+  };
+  for (const { row: note } of candidates.notes) for (const value of array(note.parts, "note_part")) {
+    const part = check(value, "note_part", "partId", "noteId", note.noteId);
+    for (const word of array(part.row.words, "word")) check(word, "word", "wordId", "partId", part.id);
+  }
+  for (const { row: test } of candidates.tests) {
+    const questions = new Set<string>();
+    for (const value of array(test.questions, "question")) questions.add(check(value, "question", "questionId", "testId", test.testId).id);
+    for (const value of array(test.attempts, "attempt")) {
+      const attempt = check(value, "attempt", "attemptId", "testId", test.testId);
+      for (const value of array(attempt.row.answers, "answer")) {
+        const answer = check(value, "answer", "answerId", "attemptId", attempt.id).row;
+        if (!validId(answer.questionId) || !questions.has(answer.questionId)) return fail("answer: 問題参照");
+      }
+    }
+  }
+}
+
+/** 削除の保留理由。遠隔の整合性・所有者・CASCADEの証明は別工程。 */
+export interface BlockedPushDeletion extends PushDeletionCollision {
+  descendants: PushDeletionDescendant[];
+  reasons: ("remote-proof-required" | "legacy-revision" | "local-body" | "local-descendants")[];
+}
+export type LocalPushPlan =
+  | { status: "blocked"; deletions: BlockedPushDeletion[] }
+  | { status: "local-only"; candidates: PendingPushCandidates };
+
+/** 読取済みsnapshotからローカル計画を構築する。どちらの結果もHTTP送信・ackを許可しない。 */
+export function prepareLocalPushPlan(studentId: string, snapshot: DeletionAwarePushSnapshot): LocalPushPlan {
+  const direct = classifyPushDeletionCollisions(studentId, snapshot);
+  const ancestors = classifyPushAncestorCollisions(studentId, snapshot);
+  const candidates = selectParentCheckedPushCandidates(studentId, snapshot);
+  validateTrackedPushChildren(studentId, snapshot, candidates);
+  const identity = (d: Deletion) => JSON.stringify([d.table, d.key]);
+  const byKey = new Map(ancestors.map(c => [identity(c.log), c.descendants]));
+  if (direct.length) {
+    // ローカルに本体・子孫がなくても遠隔に残っている可能性がある。葉ログも所有者の遠隔確認が必要。
+    // 不確かな削除を含む計画は部分的な更新送信にも渡さない。ログと版を保持する。
+    const deletions = direct.map(c => {
+      const descendants = byKey.get(identity(c.log)) ?? [];
+      const reasons: BlockedPushDeletion["reasons"] = ["remote-proof-required"];
+      if (c.log.revision === undefined) reasons.push("legacy-revision");
+      if (c.localState !== "absent") reasons.push("local-body");
+      if (descendants.length) reasons.push("local-descendants");
+      return { ...c, descendants, reasons };
+    });
+    return { status: "blocked", deletions };
+  }
+  // 未追跡の親の遠隔送達、旧行・別所有者pending・一般循環・遠隔の入れ子は未証明。
+  return { status: "local-only", candidates };
+}
+
 function requireDeletionOwner(previous: Deletion | undefined, studentId: string): void {
   if (previous !== undefined && previous?.studentId !== studentId) {
     throw new Error("削除ログの所有者が一致しません");
