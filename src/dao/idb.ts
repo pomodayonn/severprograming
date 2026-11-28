@@ -693,6 +693,61 @@ const deletionTables: Record<SyncedStore, string> = {
   subjects: "subject", learningItems: "learning_item", prerequisites: "prerequisite",
   notes: "note", tests: "test",
 };
+/** SYNC-07f-b2b2b: 形式検証済みログ。削除許可を表すものではない。 */
+export interface ValidatedPushDeletionLogs {
+  own: Deletion[];
+  foreign: Deletion[];
+}
+
+/** 全ログと指定学生の索引結果を照合する純粋関数。不明なログは補正せず全体を保留する。 */
+export function validatePushDeletionLogs(studentId: string, snapshot: DeletionAwarePushSnapshot): ValidatedPushDeletionLogs {
+  const fail = (detail: string): never => { throw new Error(`削除ログの整合性を確認できません（${detail}）`); };
+  const validId = (id: unknown): id is string => typeof id === "string" && !!id && !/[^A-Za-z0-9_-]/.test(id);
+  const validOwner = (id: unknown): id is string => typeof id === "string" && !!id.trim();
+  if (!validOwner(studentId)) return fail("指定学生の所有者");
+  if (!Array.isArray(snapshot.allDeletions) || !Array.isArray(snapshot.deletions)) return fail("ログ一覧");
+  const allowedTables = new Set(Object.values(deletionTables));
+  const parse = (value: unknown): Deletion => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return fail("形式");
+    const d = value as Record<string, unknown>;
+    if (!validOwner(d.studentId)) return fail("所有者");
+    if (typeof d.table !== "string" || !allowedTables.has(d.table)) return fail("テーブル名");
+    if (typeof d.key !== "string") return fail("主キー");
+    if (d.table === "prerequisite") {
+      const ids = d.key.split("|");
+      if (ids.length !== 2 || !ids.every(validId)) return fail("複合キー");
+    } else if (!validId(d.key)) return fail("主キー");
+    if (typeof d.at !== "string" || !Number.isFinite(Date.parse(d.at)) || new Date(d.at).toISOString() !== d.at) return fail("削除日時");
+    // revision欠落は旧ログとして区別し、ここでは形式上許容する。送信可否は後段で判定する。
+    if (d.revision !== undefined && (typeof d.revision !== "string" || d.revision.length !== 32 || /[^a-f0-9]/.test(d.revision))) return fail("削除ログの版");
+    return structuredClone(value) as Deletion;
+  };
+  const identity = (d: Deletion): string => JSON.stringify([d.table, d.key]);
+  const all = new Map<string, Deletion>();
+  const own = new Map<string, Deletion>();
+  const foreign: Deletion[] = [];
+  // 所有者で除外する前に全ログを検証する。別所有者の正常ログも衝突確認用に保持する。
+  for (const value of snapshot.allDeletions) {
+    const d = parse(value), key = identity(d);
+    if (all.has(key)) return fail("全ログの重複");
+    all.set(key, d);
+    if (d.studentId === studentId) own.set(key, d);
+    else foreign.push(d);
+  }
+  const indexed = new Set<string>();
+  for (const value of snapshot.deletions) {
+    const d = parse(value), key = identity(d);
+    if (d.studentId !== studentId) return fail("索引ログの所有者");
+    if (indexed.has(key)) return fail("索引ログの重複");
+    indexed.add(key);
+    const expected = own.get(key);
+    // 順序ではなく識別子と同期に使用する全フィールドを比較する。
+    if (!expected || expected.at !== d.at || expected.revision !== d.revision) return fail("全ログと索引ログの不一致");
+  }
+  if (indexed.size !== own.size) return fail("全ログと索引ログの不一致");
+  return { own: [...own.values()], foreign };
+}
+
 function directDeletionKey(store: SyncedStore, rawKey: string | string[]): [string, string] {
   return [deletionTables[store], Array.isArray(rawKey) ? rawKey.join("|") : rawKey];
 }
