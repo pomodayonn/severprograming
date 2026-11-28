@@ -83,6 +83,7 @@ describe("P0：未送信記録を残したまま端末を置換・消去しな�
   it("無関係な正常別所有者の記録は置換・消去で変更しない", async () => {
     const otherPending = { ...pending(other), key: '"other-subject"' };
     const otherLog = log(other);
+    await put("meta", await readPushSnapshot(sid), `verifiedSnapshot:${sid}`);
     await put("subjects", { ...subject, studentId: other, subjectId: "other-subject" });
     await put("pendingUpdates", otherPending);
     await put("deletions", otherLog);
@@ -93,11 +94,11 @@ describe("P0：未送信記録を残したまま端末を置換・消去しな�
     expect(await get("subjects", "other-subject")).toBeDefined();
     expect(await get("subjects", "s1")).toBeUndefined();
   });
-  it("合成テストで一致する版を消費した後は通常の置換ができる", async () => {
+  it("版の消費だけでは未追跡旧行の送達を証明できない", async () => {
     const version = await putTracked("subjects", subject);
     expect(await acknowledgePendingUpdate(version)).toBe(true);
-    expect(await replaceStudentData(sid, incoming(), { [metaKey]: "new" }, await readPushSnapshot(sid))).toBe(true);
-    expect(await get("subjects", "s1")).toEqual(incoming().subjects[0]);
+    await assertReplaceBlocked(await readPushSnapshot(sid));
+    await assertClearBlocked();
   });
   it("先行する未送信書込txを後続置換と端末消去が見落とさない", async () => {
     const before = await readPushSnapshot(sid);
@@ -108,5 +109,57 @@ describe("P0：未送信記録を残したまま端末を置換・消去しな�
     expect(await replaced).toBe(false);
     await assertClearBlocked();
     expect(await get("subjects", "s1")).toEqual(subject);
+  });
+});
+
+describe("P0：送達不明の旧行と受信済み基準の保護", () => {
+  const proofKey = `verifiedSnapshot:${sid}`;
+  const same = (): Record<SyncedStore, unknown[]> => ({
+    subjects: [subject], learningItems: [{ itemId: "i1", studentId: sid, subjectId: "s1" }], prerequisites: [], notes: [], tests: [],
+  });
+  it("未追跡の旧行は基準なしの置換・端末消去からも保護する", async () => {
+    await assertReplaceBlocked();
+    await assertClearBlocked();
+    expect(await get("meta", proofKey)).toBeUndefined();
+  });
+  it("内容一致とUTC表記差なら基準を作り、その後の正常な最新化を許可する", async () => {
+    const data = same();
+    data.subjects = [{ ...subject, createdAt: "2026-11-25T00:00:00+00:00", updatedAt: "2026-11-26T00:00:00Z" }];
+    expect(await replaceStudentData(sid, data, {}, await readPushSnapshot(sid))).toBe(true);
+    expect(await get("meta", proofKey)).toEqual(data);
+    expect(await replaceStudentData(sid, incoming(), {}, await readPushSnapshot(sid))).toBe(true);
+    expect(await get("subjects", "s1")).toEqual(incoming().subjects[0]);
+    await clearStudentData(sid);
+    expect(await get("meta", proofKey)).toBeUndefined();
+  });
+  it("受信に存在しない旧行は同じ更新日時でも保護する", async () => {
+    const data = same(); data.learningItems = [];
+    const before = await snapshot();
+    expect(await replaceStudentData(sid, data, {}, await readPushSnapshot(sid))).toBe(false);
+    expect(await snapshot()).toEqual(before);
+  });
+  it("基準取得後の旧形式の直接編集も最新化・消去で失わない", async () => {
+    expect(await replaceStudentData(sid, same())).toBe(true);
+    await put("subjects", { ...subject, subjectName: "基準後の編集" });
+    await assertReplaceBlocked(await readPushSnapshot(sid));
+    await assertClearBlocked();
+  });
+  it("端末にだけある入れ子の本文を時刻一致で消さない", async () => {
+    const note = { noteId: "n1", itemId: "i1", studentId: sid, updatedAt: at, parts: [{ partId: "p1", text: "保持する本文" }] };
+    await put("notes", note);
+    const data = same(); data.notes = [{ ...note, parts: [] }];
+    const before = await snapshot();
+    expect(await replaceStudentData(sid, data, {}, await readPushSnapshot(sid))).toBe(false);
+    expect(await snapshot()).toEqual(before);
+  });
+  it("端末から戻した競合ノートを受信済み基準に記録しない", async () => {
+    const data = same();
+    const note = { noteId: "n1", itemId: "i1", studentId: sid, parts: [] };
+    data.notes = [note];
+    // 先に通常受信したノートを、競合保持で受信済みと誤認しない。
+    expect(await replaceStudentData(sid, data)).toBe(true);
+    expect(await replaceStudentData(sid, data, { [`noteConflicts:${sid}`]: ["n1"] })).toBe(true);
+    expect(await get("meta", proofKey)).toMatchObject({ notes: [] });
+    await assertClearBlocked();
   });
 });

@@ -350,8 +350,7 @@ export async function clearStudentData(
     tx.oncomplete = () => resolve();
     tx.onabort = () => reject(tx.error ?? new Error("端末データの削除に失敗しました"));
   });
-  checkUnresolvedSync(tx, studentId, allowed => {
-    if (!allowed) return;
+  const apply = () => {
     applied = true;
     // 学習項目を消す前に、その学生の項目IDを取得する。
     const itemReq = tx.objectStore("learningItems")
@@ -405,9 +404,13 @@ export async function clearStudentData(
     meta.delete(`lastPulledAt:${studentId}`);
     meta.delete(`noteBases:${studentId}`);
     meta.delete(`noteConflicts:${studentId}`);
+    meta.delete(`verifiedSnapshot:${studentId}`);
+  };
+  checkUnresolvedSync(tx, studentId, allowed => {
+    if (allowed) checkVerifiedHistory(tx, studentId, Object.keys(pendingKeyPaths) as SyncedStore[], undefined, ok => { if (ok) apply(); });
   });
   await committed;
-  if (!applied) throw new Error("未送信記録または所有者不明の記録が残っているため、端末データを保持しました");
+  if (!applied) throw new Error("未送信記録または送達を確認できないデータが残っているため、端末データを保持しました");
 }
 
 /** P0: 所有者索引で見えない異常記録も確認し、同じtx内で破壊的な端末操作を保留する。 */
@@ -434,7 +437,7 @@ export type SyncedStore = "subjects" | "learningItems" | "prerequisites" | "note
  * IndexedDBから取得する配列・プレーンオブジェクト・プリミティブを対象とする。
  * 想定外のオブジェクト形式は同一扱いせず、安全側に倒す。
  */
-function sameStoredValue(a: unknown, b: unknown): boolean {
+function sameStoredValue(a: unknown, b: unknown, comparePayload = false): boolean {
   if (Object.is(a, b)) return true;
   if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return false;
   if (Array.isArray(a) !== Array.isArray(b)) return false;
@@ -447,7 +450,47 @@ function sameStoredValue(a: unknown, b: unknown): boolean {
   const right = b as Record<string, unknown>;
   const keys = Object.keys(left);
   return keys.length === Object.keys(right).length && keys.every(k =>
-    Object.prototype.hasOwnProperty.call(right, k) && sameStoredValue(left[k], right[k]));
+    Object.prototype.hasOwnProperty.call(right, k) && (
+      (comparePayload && sameServerField(k, left[k], right[k])) || sameStoredValue(left[k], right[k], comparePayload)
+    ));
+}
+
+/** サーバーが生成する更新時刻と、同じUTC時刻の表記差だけを内容照合で除外する。 */
+function sameServerField(key: string, a: unknown, b: unknown): boolean {
+  if (typeof a !== "string" || typeof b !== "string") return false;
+  if (key === "updatedAt") return true;
+  if (!["createdAt", "lastSavedAt", "lastTakenAt", "takenAt", "answeredAt"].includes(key)) return false;
+  const utc = (v: string): string | undefined => {
+    const m = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(?:Z|\+00:00)$/.exec(v);
+    return m && Number.isFinite(Date.parse(v)) ? m[1] + "." + (m[2] ?? "").replace(/0+$/, "") : undefined;
+  };
+  const left = utc(a), right = utc(b);
+  return left !== undefined && left === right;
+}
+
+/** P0: 未送信記録が空でも旧行を送達済みとみなさない。前回受信した値または今回の受信内容と照合する。 */
+function checkVerifiedHistory(tx: IDBTransaction, studentId: string, stores: readonly SyncedStore[], incoming: Partial<Record<SyncedStore, unknown[]>> | undefined, checked: (allowed: boolean) => void): void {
+  const baseline = tx.objectStore("meta").get(`verifiedSnapshot:${studentId}`);
+  const current = stores.map(store => ({ store, request: tx.objectStore(store).index("studentId").getAll(studentId) }));
+  let remaining = current.length + 1;
+  const complete = () => {
+    if (--remaining !== 0) return;
+    let allowed = false;
+    try {
+      const proof = baseline.result as Partial<Record<SyncedStore, unknown[]>> | undefined;
+      allowed = current.every(({ store, request }) => {
+        const previous = proof?.[store];
+        const received = incoming?.[store];
+        if (previous !== undefined && !Array.isArray(previous)) return false;
+        return request.result.every((row: unknown) =>
+          (previous ?? []).some(v => sameStoredValue(row, v)) ||
+          (received ?? []).some(v => sameStoredValue(row, v, true)));
+      });
+    } catch { /* 不明な旧データの形式は送達証明に使わない。 */ }
+    checked(allowed);
+  };
+  baseline.onsuccess = complete;
+  for (const { request } of current) request.onsuccess = complete;
 }
 
 /**
@@ -465,7 +508,21 @@ export async function replaceStudentData(
   meta: Record<string, unknown> = {},
   expected?: PushSnapshot
 ): Promise<boolean> {
+  // 呼出側の変更が照合と書込みの間に入らないよう、受信値を固定する。
+  data = structuredClone(data);
+  meta = structuredClone(meta);
+  expected = structuredClone(expected);
   const stores = Object.keys(data) as SyncedStore[];
+  const verified: Partial<Record<SyncedStore, unknown[]>> = {};
+  const conflicts = meta[`noteConflicts:${studentId}`];
+  if (conflicts !== undefined && (!Array.isArray(conflicts) || !conflicts.every(id => typeof id === "string"))) return false;
+  const conflicted = new Set<string>((conflicts as string[] | undefined) ?? []);
+  for (const store of stores) {
+    if (!Object.prototype.hasOwnProperty.call(pendingKeyPaths, store) || !Array.isArray(data[store])) return false;
+    if (data[store].some(row => !row || typeof row !== "object" || (row as Record<string, unknown>).studentId !== studentId)) return false;
+    // 競合で端末から戻したノートを遠隔送達の証拠にしない。
+    verified[store] = store === "notes" ? data[store].filter(row => !conflicted.has((row as Note).noteId)) : data[store];
+  }
 
   const db = await openDb();
 
@@ -528,13 +585,15 @@ export async function replaceStudentData(
     for (const [k, v] of Object.entries(meta)) {
       ms.put(v, k);
     }
+    // 受信データと送達確認用の値を同じtxで保存する。旧行から勝手に基準を作らない。
+    ms.put(verified, `verifiedSnapshot:${studentId}`);
     applied = true;
   };
 
   if (expected) {
     // 全照合を終えるまで書き込み要求を発行しない。
     // 比較と置換を同じreadwrite txに入れて、比較直後の編集との競合も防ぐ。
-    let remaining = stores.length + 1;
+    let remaining = stores.length + 2;
     let matches = true;
     const checked = (ok: boolean) => {
       matches = matches && ok;
@@ -546,9 +605,12 @@ export async function replaceStudentData(
       req.onsuccess = () => checked(sameStoredValue(before, req.result));
     }
     checkUnresolvedSync(tx, studentId, checked);
+    checkVerifiedHistory(tx, studentId, stores, verified, checked);
   } else {
-    // expectedなしの呼出でも未送信の本体・削除記録を失わない。
-    checkUnresolvedSync(tx, studentId, allowed => { if (allowed) apply(); });
+    // expectedなしでも送達を確認できない旧行は上書き・削除しない。
+    checkUnresolvedSync(tx, studentId, allowed => {
+      if (allowed) checkVerifiedHistory(tx, studentId, stores, verified, ok => { if (ok) apply(); });
+    });
   }
 
   // ConstraintError等はabort完了後に返す。リクエストエラーの既定のabortを妨げない。

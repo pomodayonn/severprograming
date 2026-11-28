@@ -67,7 +67,11 @@ export class AccountManager {
     if (clearLocal && s) {
       const sent = (await this.syncManager?.sendAll()) ?? false;
       if (!sent && !force) return "unsent";
-      await clearStudentData(s.studentId);
+      // 別アカウントへ切り替わっていたらforceでも消去しない。
+      if ((await this.authClient.getSession())?.studentId !== s.studentId) return "unsent";
+      // forceでもDAOの送達保護は迂回しない。失敗時は消去もログアウトも完了扱いにしない。
+      try { await clearStudentData(s.studentId); }
+      catch { return "unsent"; }
     }
     if (s) await this.syncManager?.forgetPull(s.studentId).catch(() => {}); // 11/23：次のログインでは必ず受け取り直す
     await this.authClient.signOut();

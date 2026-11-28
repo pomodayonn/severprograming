@@ -34,6 +34,8 @@ beforeEach(async () => {
   await put("learningItems", item);
   await put("notes", note);
   await put("meta", "old", metaKey);
+  // この既存回帰試験の初期行は合成の受信済みデータとして登録する。
+  await put("meta", await readPushSnapshot(sid), `verifiedSnapshot:${sid}`);
 });
 
 async function expectRejected(before: Awaited<ReturnType<typeof readPushSnapshot>>) {
