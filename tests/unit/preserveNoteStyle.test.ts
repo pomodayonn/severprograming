@@ -117,11 +117,16 @@ beforeEach(() => {
     prerequisites: [], tests: [], deletions: [],
   });
   vi.mocked(put).mockResolvedValue(undefined);
+  let pending = true;
   vi.mocked(readTrackedPushSnapshot).mockImplementation(async sid => {
     const captured = await readPushSnapshot(sid);
-    return { ...captured, allDeletions: captured.deletions, pendingUpdates: [{ studentId, store: "notes", key: JSON.stringify(note.noteId), revision: "a".repeat(32) }] };
+    return { ...captured, allDeletions: captured.deletions, pendingUpdates: pending ? [{ studentId, store: "notes", key: JSON.stringify(note.noteId), revision: "a".repeat(32) }] : [] };
   });
-  vi.mocked(acknowledgePendingUpdate).mockResolvedValue(true);
+  vi.mocked(acknowledgePendingUpdate).mockImplementation(async entry => {
+    if (!pending || entry.studentId !== studentId || entry.store !== "notes" || entry.key !== JSON.stringify(note.noteId) || entry.revision !== "a".repeat(32)) return false;
+    pending = false;
+    return true;
+  });
 });
 
 afterEach(() => {

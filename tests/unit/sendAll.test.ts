@@ -14,7 +14,7 @@ import { SyncManager } from "../../src/managers/SyncManager";
 import { AccountManager } from "../../src/managers/AccountManager";
 import { Student } from "../../src/beans/Student";
 import type { NeonAuthClient } from "../../src/boundary/NeonAuthClient";
-import { get, clearStudentData } from "../../src/dao/idb";
+import { get, clearStudentData, readTrackedPushSnapshot, type DeletionAwarePushSnapshot } from "../../src/dao/idb";
 
 // IndexedDB の読み取りと削除をテスト用の処理に置き換える。
 vi.mock("../../src/dao/idb", async importOriginal => {
@@ -25,6 +25,7 @@ vi.mock("../../src/dao/idb", async importOriginal => {
     ...original,
     get: vi.fn(),
     clearStudentData: vi.fn(),
+    readTrackedPushSnapshot: vi.fn(),
   };
 });
 
@@ -60,7 +61,11 @@ function setup(enabled = true) {
   return { auth, sync, push, account };
 }
 
+const emptySnapshot = (): DeletionAwarePushSnapshot => ({ subjects: [], learningItems: [], prerequisites: [], notes: [], tests: [], deletions: [], allDeletions: [], pendingUpdates: [] });
+
 beforeEach(() => {
+  vi.mocked(readTrackedPushSnapshot).mockReset();
+  vi.mocked(readTrackedPushSnapshot).mockResolvedValue(emptySnapshot());
   vi.mocked(get).mockReset();
   vi.mocked(get).mockResolvedValue([]);
 
@@ -94,6 +99,48 @@ describe("sendAll：同期結果の確認", () => {
       "meta",
       "noteConflicts:student-1"
     );
+  });
+
+  it("要求元の学生が異なれば送信しない", async () => {
+    const { sync, push } = setup();
+    expect(await sync.sendAll("student-2")).toBe(false);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("送信中に新しい未送信版が残れば同期確認済みにしない", async () => {
+    const { sync, push } = setup();
+    vi.mocked(readTrackedPushSnapshot).mockResolvedValueOnce({ ...emptySnapshot(), pendingUpdates: [{ studentId: "student-1", store: "subjects", key: JSON.stringify("s1"), revision: "a".repeat(32) }] });
+    expect(await sync.sendAll()).toBe(false);
+    expect(push).toHaveBeenCalledWith("student-1");
+    expect(readTrackedPushSnapshot).toHaveBeenCalledWith("student-1");
+  });
+
+  it("送信後に削除ログが追加されれば同期確認済みにしない", async () => {
+    const { sync } = setup();
+    const log = { studentId: "student-1", table: "subject", key: "s1", at: "2026-11-29T00:00:00.000Z", revision: "a".repeat(32) };
+    vi.mocked(readTrackedPushSnapshot).mockResolvedValueOnce({ ...emptySnapshot(), deletions: [log], allDeletions: [log] });
+    expect(await sync.sendAll()).toBe(false);
+  });
+
+  it("索引外の不整合ログが残る場合も同期確認済みにしない", async () => {
+    const { sync } = setup();
+    const log = { studentId: "student-1", table: "subject", key: "s1", at: "2026-11-29T00:00:00.000Z" };
+    vi.mocked(readTrackedPushSnapshot).mockResolvedValueOnce({ ...emptySnapshot(), allDeletions: [log] });
+    expect(await sync.sendAll()).toBe(false);
+  });
+
+  it("残存記録の読取失敗を同期成功にしない", async () => {
+    const { sync } = setup();
+    vi.mocked(readTrackedPushSnapshot).mockRejectedValueOnce(new Error("読取失敗"));
+    expect(await sync.sendAll()).toBe(false);
+  });
+
+  it("未送信版が残れば通常の端末消去を止める", async () => {
+    const { account, auth } = setup();
+    vi.mocked(readTrackedPushSnapshot).mockResolvedValueOnce({ ...emptySnapshot(), pendingUpdates: [{ studentId: "student-1", store: "subjects", key: JSON.stringify("s1"), revision: "a".repeat(32) }] });
+    expect(await account.logout(true, false)).toBe("unsent");
+    expect(clearStudentData).not.toHaveBeenCalled();
+    expect(auth.signOut).not.toHaveBeenCalled();
   });
 
   it("通信に失敗したら false を返す", async () => {

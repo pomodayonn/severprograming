@@ -604,13 +604,13 @@ export class SyncManager {
    * ・未解決のノートの競合が残っている
    * ・同期中にアカウントが変更された
    */
-  async sendAll(): Promise<boolean> {
+  async sendAll(expectedStudentId?: string): Promise<boolean> {
     if (!this.enabled) return false;
 
     try {
       // 同期対象の学生を確認する。
       const student = await this.authClient.getSession();
-      if (!student) return false;
+      if (!student || (expectedStudentId !== undefined && student.studentId !== expectedStudentId)) return false;
 
       // 端末に保存されている変更をアカウントへ送る。
       await this.pushChanges(student.studentId);
@@ -618,6 +618,12 @@ export class SyncManager {
       // 未解決の競合が残っている場合は削除を許可しない。
       const conflicts = await this.getConflicts(student.studentId);
       if (conflicts.length > 0) return false;
+
+      // 送信中に追加された未送信版・削除ログを成功扱いにしない。
+      // 読み取りのみ。遠隔削除や既存ログの消費は行わない。
+      const remaining = await readTrackedPushSnapshot(student.studentId);
+      if (remaining.pendingUpdates.length > 0 || remaining.deletions.length > 0 ||
+          prepareLocalPushPlan(student.studentId, remaining).status === "blocked") return false;
 
       // 同期前後でログイン中の学生が変わっていないか確認する。
       const current = await this.authClient.getSession();

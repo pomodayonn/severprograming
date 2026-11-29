@@ -19,7 +19,7 @@ export class AccountError extends AppError {}
 /** SyncManager のうち AccountManager が使う部分（ログインで受け取る・ログアウトの前に送る） */
 export interface PullOnLogin {
   readonly enabled: boolean;
-  pullAll(): Promise<void>; pullIfStale(): Promise<void>; forgetPull(studentId: string): Promise<void>; sendAll(): Promise<boolean>;
+  pullAll(): Promise<void>; pullIfStale(): Promise<void>; forgetPull(studentId: string): Promise<void>; sendAll(expectedStudentId?: string): Promise<boolean>;
 }
 
 /** logout() の結果。done＝ログアウトした、unsent＝アカウントに送れていない変更があるので、消さずに止めた */
@@ -65,7 +65,7 @@ export class AccountManager {
   async logout(clearLocal = false, force = false): Promise<LogoutResult> {
     const s = await this.authClient.getSession();
     if (clearLocal && s) {
-      const sent = (await this.syncManager?.sendAll()) ?? false;
+      const sent = (await this.syncManager?.sendAll(s.studentId)) ?? false;
       if (!sent && !force) return "unsent";
       // 別アカウントへ切り替わっていたらforceでも消去しない。
       if ((await this.authClient.getSession())?.studentId !== s.studentId) return "unsent";
