@@ -96,15 +96,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const canRefresh = controller.syncManager.enabled; // .env に Neon の設定がないとき（端末だけで動かすとき）はボタンを出さない
 
   /** 科目・テスト・資料を Manager から読み直す（Controller → G003:loadSubjects）。追加・保存などのあとに呼ぶ */
-  const reload = useCallback(async () => {
-    const a = aRef.current; if (!a) return;
+  const readLatest = useCallback(async (): Promise<boolean> => {
+    const a = aRef.current; if (!a) return false;
     const n = ++seq.current;
     const r = await controller.handleRequest("G003", "loadSubjects", { studentId: a.studentId });
-    if (r.error) { toast(r.error); if (n === seq.current) setLoaded(true); return; } // 失敗しても「読み込み中」のままにしない
+    // 古い成功だけでなく古い失敗通知も採用しない。同じIDでの再ログインも別の画面状態として扱う。
+    if (n !== seq.current || aRef.current !== a) return false;
+    if (r.error) { toast(r.error); setLoaded(true); return false; }
     const d = r.data as StudentData | undefined;
-    if (!d || n !== seq.current || aRef.current?.studentId !== a.studentId) return; // 古い結果・ほかの学生の結果は出さない
-    setDb(d); setLoaded(true);
+    if (!d) { setLoaded(true); return false; }
+    setDb(d); setLoaded(true); return true;
   }, []);
+  const reload = useCallback(async () => { await readLatest(); }, [readLatest]);
   const open = useCallback((a: Student) => {
     aRef.current = a; setAccount(a); setDb(EMPTY); setLoaded(false); setDrafts({}); setT({}); nav({ s: "G003" });
     void reload();
@@ -141,7 +144,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     itemId: string
   ): Promise<NoteSaveOutcome> => {
     const dr = dRef.current[itemId];
-    const sid = aRef.current?.studentId;
+    const owner = aRef.current;
+    const sid = owner?.studentId;
 
     if (!dr || !sid) return "failed";
 
@@ -155,6 +159,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
     );
 
+    if (aRef.current !== owner) return "failed";
+
     // 端末への保存に失敗した場合は下書きを残す。
     if (r.error) {
       toast(r.error);
@@ -166,6 +172,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       | undefined;
 
     await reload();
+
+    if (aRef.current !== owner) return "failed";
 
     // 保存中に追加された下書きは消さない。
     setDrafts(p => {
@@ -222,13 +230,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   /** 保存していないノートがあれば確認する（D04）。移ってよければ true */
   const guard = useCallback(async () => {
-    const ids = Object.keys(dRef.current); if (!ids.length) return true;
+    const owner = aRef.current, before = dRef.current;
+    const ids = Object.keys(before); if (!ids.length) return true;
     const v = await ask("保存していない変更があります", [{ label: "保存して移る", value: "save", primary: true }, { label: "保存せずに移る", value: "drop" }, { label: "キャンセル", value: "cancel" }]);
-    if (v === "cancel") return false;
-        if (v === "save") {
+    if (v === "cancel" || aRef.current !== owner) return false;
+    if (dRef.current !== before) { toast("確認中に下書きが変更されました。もう一度操作してください。"); return false; }
+    if (v === "save") {
       const results = await Promise.all(ids.map(save));
 
-      if (results.includes("failed")) {
+      if (aRef.current !== owner || results.includes("failed")) {
         return false;
       }
 
@@ -238,7 +248,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         toast("端末に保存しました。同期処理も完了しました。");
       }
     } else {
-      setDrafts({});
+      // 確認後に追加・編集された下書きは破棄しない。
+      setDrafts(p => {
+        const next = { ...p };
+        for (const id of ids) if (next[id] === before[id]) delete next[id];
+        return next;
+      });
     }
     return true;
   }, [ask, save]);
@@ -248,7 +263,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }), []);
   const setTmp = useCallback((p: Record<string, unknown>) => setT(t => ({ ...t, ...p })), []);
   // ログアウトは Controller → AccountManager → NeonAuthClient の順に呼ぶ
-  const go = useCallback(async (r: Route) => { if (await guard()) nav(r); }, [guard, nav]);
+  const go = useCallback(async (r: Route) => { const owner = aRef.current, from = rRef.current; if (await guard() && aRef.current === owner && rRef.current === from) nav(r); }, [guard, nav]);
   /**
    * ヘッダーの「ログアウト」（11/21：この端末のデータも消せるようにした）
    * 1. 保存していないノートがあれば確認（guard）
@@ -256,19 +271,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
    * 3. 消すときに、アカウントに送れていない変更があれば、もう一度確認してから消す
    */
   const logout = useCallback(async () => {
-    if (!(await guard())) return;
+    const owner = aRef.current;
+    if (!owner || !(await guard()) || aRef.current !== owner) return;
     const v = await ask("ログアウトします。この端末に保存したデータも消しますか（学校のPCなど、ほかの人も使う端末なら消すのがおすすめです。資料と文字起こしはこの端末にしかないので、消すと戻せません）",
       [{ label: "消さずにログアウト", value: "keep", primary: true }, { label: "この端末のデータも消してログアウト", value: "clear", danger: true }, { label: "キャンセル", value: "cancel" }]);
-    if (v === "cancel") return;
+    if (v === "cancel" || aRef.current !== owner) return;
     const s = rRef.current.s;
     let r = await controller.handleRequest(s, "logoutButton", { clearLocal: v === "clear" });
+    if (aRef.current !== owner) return;
     if ((r.data as { unsent?: boolean } | undefined)?.unsent) {
-      const w = await ask("まだアカウントに送れていない変更があります（オフラインだったときなど）。消すと、その変更は戻せません。消してログアウトしますか",
-        [{ label: "消してログアウト", value: "force", danger: true }, { label: "やめる", value: "cancel" }]);
-      if (w !== "force") return;
+      const w = await ask("同期を確認できない変更があります。端末の消去を再試行しますか（保護対象のデータは強制指定でも消去されません）",
+        [{ label: "消去を再試行", value: "force", danger: true }, { label: "やめる", value: "cancel" }]);
+      if (w !== "force" || aRef.current !== owner) return;
       r = await controller.handleRequest(s, "logoutButton", { clearLocal: true, force: true });
     }
+    if (aRef.current !== owner) return;
     if (r.error) { toast(r.error); return; }
+    if ((r.data as { unsent?: boolean } | undefined)?.unsent) {
+      toast("未送信データを保護したため消去・ログアウトを中止しました。端末のデータを残すログアウトを選べます。");
+      return;
+    }
     if (v === "clear") toast("端末のデータを削除してログアウトしました");
     close();
   }, [guard, ask, close]);
@@ -278,31 +300,34 @@ export function AppProvider({ children }: { children: ReactNode }) {
    * 別の端末で変えた分をすぐ見たいときに押す。保存していないノートがあれば、先に確認する（guard）
    */
     const refresh = useCallback(async () => {
-    if (syncBusy.current) return;
+    const owner = aRef.current;
+    if (!owner || syncBusy.current) return;
 
     syncBusy.current = true;
     setRefreshing(true);
 
     try {
-      if (!(await guard())) return;
+      if (!(await guard()) || aRef.current !== owner) return;
 
       const r = await controller.handleRequest(
         rRef.current.s,
         "refreshButton"
       );
 
+      if (aRef.current !== owner) return;
       if (r.error) {
         toast(r.error);
         return;
       }
 
-      await reload();
-      toast("クラウドから更新しました");
+      const loaded = await readLatest();
+      if (aRef.current !== owner) return;
+      toast(loaded ? "クラウドから更新しました" : "同期後の画面表示を確認できませんでした。再度最新化してください。");
     } finally {
       syncBusy.current = false;
       setRefreshing(false);
     }
-  }, [guard, reload]);
+  }, [guard, readLatest]);
 
     /** 端末に保存済みのデータについて同期を再試行する */
   const retrySync = useCallback(async () => {

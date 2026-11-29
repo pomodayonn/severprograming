@@ -21,7 +21,7 @@ import { parseRich, stringifyRich } from "../lib/rich";
 export interface NoteSyncer extends ChangePusher {
   keepMineNote(noteId: string): Promise<void>;
   takeRemoteNote(noteId: string): Promise<Note | null>;
-  sendAll(): Promise<boolean>;
+  sendAll(expectedStudentId?: string): Promise<boolean>;
 }
 
 /** ノートの端末保存結果とクラウド同期の確認結果 */
@@ -166,7 +166,7 @@ export class NoteManager implements SuggestionApplier {
 
     try {
       syncConfirmed =
-        (await this.syncManager?.sendAll()) ?? false;
+        (await this.syncManager?.sendAll(studentId)) ?? false;
     } catch {
       syncConfirmed = false;
     }
