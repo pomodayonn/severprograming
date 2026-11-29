@@ -7,7 +7,7 @@
 // どのボタンも Controller → TestManager → TestDAO → 端末に保存（→ Neon）の順に進む
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Redirect, useApp } from "../state/app";
-import { shuffle } from "../lib/logic";
+import { wordChoices } from "../lib/wordTest";
 import { questionsOf } from "../lib/select";
 import { controller } from "../controller/Controller";
 import { TestType } from "../enums/TestType";
@@ -33,7 +33,8 @@ export function TestAnswer() {
   const box = useRef<HTMLTextAreaElement>(null);
   const [idx, setIdx] = useState(0), [ans, setAns] = useState<string[]>(() => qs.map(() => "")), [kb, setKb] = useState(essay);
   const pool = useMemo(() => qs.map(q => q.modelAnswer), [qs]);
-  const choices = useMemo(() => essay ? [] : shuffle([pool[idx], ...shuffle([...new Set(pool.filter((_, i) => i !== idx))]).slice(0, 3)]), [essay, idx, pool]); // eslint-disable-line
+  const graded = test?.testType === TestType.MEANING_TO_TERM;
+  const choices = useMemo(() => essay ? [] : wordChoices(pool, idx, graded), [essay, idx, pool, graded]);
   // キーボード：Enter＝次の問題（記述・入力欄の中では Ctrl＋Enter）、1〜4＝選択肢を選ぶ、← →＝前・次の問題
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

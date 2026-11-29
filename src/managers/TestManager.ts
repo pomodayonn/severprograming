@@ -24,6 +24,7 @@ import type { Word } from "../beans/Word";
 import { explain as aiExplain, makeEssay, regenerateQuestion as aiRegenerate } from "../services/ai";
 import { AppError, SEND_LIMIT, newId, pushQuietly, type ChangePusher } from "./common";
 import { clampQuestionCount, isCorrect, shuffle } from "../lib/logic";
+import { wordQuestions } from "../lib/wordTest";
 
 /** 画面に出す文を持ったエラー */
 export class TestError extends AppError {}
@@ -63,17 +64,19 @@ export class TestManager {
    */
   async createWordTest(itemId: string, studentId: string, type: TestType.MEANING_TO_TERM | TestType.TERM_TO_MEANING, count: number, partIds?: string[]): Promise<{ test: Test; shortage: number }> {
     const words = await this.noteManager.getWords(itemId, partIds);
-    if (!words.length) throw new TestError("範囲に単語枠がない（または空）ため、先にノートで単語枠を作ってください");
-    const n = clampQuestionCount(count), picked = shuffle(words).slice(0, n);
+    if (!studentId || words.some(w => w?.studentId !== studentId)) throw new TestError("単語の所有者を確認できません。テストを作成できません");
+    const candidates = wordQuestions(words, type);
+    if (!candidates.length) throw new TestError("出題できる単語がありません。用語と意味の入力、同じ問題に異なる答えがないかを確認してください");
+    const n = clampQuestionCount(count), picked = shuffle(candidates).slice(0, n);
     const testId = newId();
     const questions = picked.map((w, i) => new Question({
       questionId: newId(), testId, studentId, number: i + 1,
-      questionText: type === TestType.MEANING_TO_TERM ? w.meaning : w.term,
-      modelAnswer: type === TestType.MEANING_TO_TERM ? w.term : w.meaning,
+      questionText: w.questionText,
+      modelAnswer: w.modelAnswer,
     }));
     const test = new Test({ testId, studentId, itemId, testType: type, questionCount: questions.length, createdAt: now(), questions });
     await this.testDAO.insert(test); await this.sync();
-    return { test: (await this.testDAO.findById(testId))!, shortage: Math.max(0, n - words.length) };
+    return { test: (await this.testDAO.findById(testId))!, shortage: Math.max(0, n - candidates.length) };
   }
 
   /** AIで指定された問題数の記述テストを作る */
