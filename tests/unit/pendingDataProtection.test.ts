@@ -163,3 +163,20 @@ describe("P0：送達不明の旧行と受信済み基準の保護", () => {
     await assertClearBlocked();
   });
 });
+
+
+describe("図形の互換表現と旧データ保護", () => {
+  it.each([
+    { shape: null, text: "ellipse", allowed: true },
+    { shape: "ellipse", text: "ellipse", allowed: true },
+    { shape: null, text: "rect", allowed: false },
+    { shape: "ellipse", text: "保持する本文", allowed: false },
+  ])("受信図形 $shape / $text の同一性 $allowed", async ({ shape, text, allowed }) => {
+    const part = { partId: "p1", partType: "SHAPE", shape: "ellipse", text: "" };
+    const note = { noteId: "n1", itemId: "i1", studentId: sid, parts: [part] };
+    await put("notes", note);
+    const data = { subjects: [subject], learningItems: [{ itemId: "i1", studentId: sid, subjectId: "s1" }], prerequisites: [], notes: [{ ...note, parts: [{ ...part, shape, text }] }], tests: [] };
+    expect(await replaceStudentData(sid, data, {}, await readPushSnapshot(sid))).toBe(allowed);
+    if (!allowed) expect(await get("notes", "n1")).toEqual(note);
+  });
+});

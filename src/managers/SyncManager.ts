@@ -41,6 +41,14 @@ import { AppError } from "./common";
 
 type Row = Record<string, unknown>;
 export class SyncError extends AppError {}
+// shape列の欠落が明示された場合だけ互換送信を許す。一般400・認証・通信失敗とは区別。
+class MissingNoteShapeColumn extends SyncError {}
+function isMissingNoteShapeColumn(value: unknown, method: string): boolean {
+  if (!value || typeof value !== "object") return false;
+  const { code, message } = value as Row;
+  return (code === "42703" && message === "column note_part.shape does not exist") ||
+    (method === "POST" && code === "PGRST204" && message === "Could not find the 'shape' column of 'note_part' in the schema cache");
+}
 
 /**
  * SYNC-13：
@@ -793,11 +801,13 @@ export class SyncManager {
     // 部品を含むノートを送信する前に、
     // 必要なカラムがクラウド側に存在することを確認する。
     // 確認できなければノートの更新処理を開始しない。
+    let shapeAvailable = true;
     if (changedNotes.some(note => note.parts.length > 0)) {
-      await this.request(sid,
-        "GET",
-        "/note_part?select=shape,style&limit=1"
-      );
+      shapeAvailable = await this.probeNoteShape(sid);
+      if (!shapeAvailable && changedNotes.some(note => note.parts.some(p =>
+        p.partType === PartType.SHAPE && !["", "rect", "ellipse"].includes(p.text)))) {
+        throw new SyncError("図形の既存テキストを保持するため同期を保留しました");
+      }
     }
 
     for (const { row: note, pending } of candidates.notes) {
@@ -814,10 +824,22 @@ export class SyncManager {
         found.push(note.noteId);
         continue;
       }
-      const partRows = note.parts.map(p => ({ part_id: p.partId, note_id: note.noteId, part_type: p.partType, frame_type: p.frameType, shape: p.partType === PartType.SHAPE ? NotePart.shapeOf(p) : null, x: Math.round(p.x), y: Math.round(p.y), width: Math.max(1, Math.round(p.width)), height: Math.max(1, Math.round(p.height)), color: p.color, text: p.text, heading_level: p.headingLevel, style: p.style ?? "" }));
-      // 書式情報を含む部品データをそのまま送信する。
-      // 同期に失敗した場合、書式を除外した再送信は行わない。
-      await this.upsert(sid,"note_part", partRows);
+      const partRows = note.parts.map(p => ({ part_id: p.partId, note_id: note.noteId, part_type: p.partType, frame_type: p.frameType, shape: p.partType === PartType.SHAPE ? NotePart.shapeOf(p) : null, x: Math.round(p.x), y: Math.round(p.y), width: Math.max(1, Math.round(p.width)), height: Math.max(1, Math.round(p.height)), color: p.color, text: p.partType === PartType.SHAPE && ["", "rect", "ellipse"].includes(p.text) ? NotePart.shapeOf(p) : p.text, heading_level: p.headingLevel, style: p.style ?? "" }));
+      // shapeだけが明示的に欠落した場合のみtextで代替。styleは必ず保持する。
+      const withoutShape = () => partRows.map(({ shape, ...row }) => {
+        if (row.part_type === PartType.SHAPE && row.text !== shape)
+          throw new SyncError("図形の既存テキストを保持するため同期を保留しました");
+        return row;
+      });
+      try {
+        await this.upsert(sid,"note_part", shapeAvailable ? partRows : withoutShape());
+      } catch (e) {
+        if (!shapeAvailable || !(e instanceof MissingNoteShapeColumn)) throw e;
+        // POSTで列欠落を返した場合も、再確認でshapeだけが欠落するときに限り一度再送。
+        if (await this.probeNoteShape(sid)) throw e;
+        shapeAvailable = false;
+        await this.upsert(sid,"note_part", withoutShape());
+      }
       await this.upsert(sid,"word", note.parts.flatMap(p => p.words.map(w => ({ word_id: w.wordId, part_id: p.partId, term: w.term, meaning: w.meaning }))));
       await this.checkNoteChildren(sid, note, true);
       bases[note.noteId] = s(saved.updated_at); await this.setBases(sid, bases);
@@ -852,7 +874,17 @@ export class SyncManager {
       )
     ) as Row[];
   }
-   /** 所有者を固定してデータを追加・更新する */
+   private async probeNoteShape(sid: string): Promise<boolean> {
+    try {
+      await this.request(sid, "GET", "/note_part?select=shape,style&limit=1");
+      return true;
+    } catch (e) {
+      if (!(e instanceof MissingNoteShapeColumn)) throw e;
+      await this.request(sid, "GET", "/note_part?select=style&limit=1");
+      return false;
+    }
+  }
+  /** 所有者を固定してデータを追加・更新する */
   private async upsert(
     sid: string,
     table: string,
@@ -967,6 +999,14 @@ export class SyncManager {
     }
 
     if (!res.ok) {
+      if (res.status === 400 && (
+        (method === "GET" && path === "/note_part?select=shape,style&limit=1") ||
+        (method === "POST" && path === "/note_part")
+      )) {
+        let error: unknown;
+        try { error = await res.json(); } catch { /* 不明な応答は通常の同期エラー */ }
+        if (isMissingNoteShapeColumn(error, method)) throw new MissingNoteShapeColumn("図形カラムが見つかりません（400）");
+      }
       throw new SyncError(
         `同期に失敗しました（${res.status}）`
       );

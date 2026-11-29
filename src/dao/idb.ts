@@ -448,10 +448,20 @@ function sameStoredValue(a: unknown, b: unknown, comparePayload = false): boolea
   }
   const left = a as Record<string, unknown>;
   const right = b as Record<string, unknown>;
+  // 受信内容照合だけで、図形のshape/textの互換表現を同一視する。
+  // 任意の本文や異なる形は除外しない。厳密な端末版照合は変更しない。
+  const shapeKind = (p: Record<string, unknown>): string | undefined => {
+    if (p.partType !== "SHAPE" || typeof p.partId !== "string" ||
+        ![null, "rect", "ellipse"].includes(p.shape as null | string) ||
+        !["", "rect", "ellipse"].includes(p.text as string)) return undefined;
+    return p.shape === "rect" || p.shape === "ellipse" ? p.shape : p.text === "ellipse" ? "ellipse" : "rect";
+  };
+  const kind = comparePayload ? shapeKind(left) : undefined;
+  const sameShape = kind !== undefined && kind === shapeKind(right);
   const keys = Object.keys(left);
   return keys.length === Object.keys(right).length && keys.every(k =>
     Object.prototype.hasOwnProperty.call(right, k) && (
-      (comparePayload && sameServerField(k, left[k], right[k])) || sameStoredValue(left[k], right[k], comparePayload)
+      (sameShape && (k === "shape" || k === "text")) || (comparePayload && sameServerField(k, left[k], right[k])) || sameStoredValue(left[k], right[k], comparePayload)
     ));
 }
 

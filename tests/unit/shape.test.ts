@@ -13,9 +13,16 @@ describe("shapeOf：図形の形を読む", () => {
 });
 
 describe("shapePatch：図形の形を変える", () => {
-  it("丸に変える値", () => expect(NotePart.shapePatch("ellipse")).toEqual({ shape: "ellipse" }));
+  it("丸に変える値", () => expect(NotePart.shapePatch("ellipse")).toEqual({ shape: "ellipse", text: "ellipse" }));
   it("変えたあと shapeOf で読むと同じ形", () => {
     const p = new NotePart({ ...shape("rect"), ...NotePart.shapePatch("ellipse") });
     expect(NotePart.shapeOf(p)).toBe("ellipse");
   });
 });
+
+
+it("shape列なしでも丸を保持し、shape列があれば優先する", () => {
+  expect(NotePart.shapeOf(new NotePart({ ...NotePart.shapePatch("ellipse"), shape: null }))).toBe("ellipse");
+  expect(NotePart.shapeOf(new NotePart({ shape: "rect", text: "ellipse" }))).toBe("rect");
+});
+it("四角への変更も両方に反映する", () => expect(NotePart.shapePatch("rect")).toEqual({ shape: "rect", text: "rect" }));
