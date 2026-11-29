@@ -110,11 +110,11 @@ export type RequestParams = {
   "G009:submit": { testId: string; answers: string[]; basis: Test };
   "G010:explain": QuestionOf;
   "G010:getAttempts": { testId: string };
-  "G010:editQuestion": QuestionOf & { question: string; modelAnswer: string };
-  "G010:regenerateQuestion": QuestionOf & { extra: string };
-  "G010:editAnswer": QuestionOf & { attemptId: string; answer: string };
-  "G010:editExplanation": QuestionOf & { explanation: string };
-  "G010:regenerateExplanation": QuestionOf & { extra: string };
+  "G010:editQuestion": QuestionOf & { question: string; modelAnswer: string; basis?: string };
+  "G010:regenerateQuestion": QuestionOf & { extra: string; basis?: string };
+  "G010:editAnswer": QuestionOf & { attemptId: string; answer: string; basis?: string };
+  "G010:editExplanation": QuestionOf & { explanation: string; basis?: string };
+  "G010:regenerateExplanation": QuestionOf & { extra: string; basis?: string };
   "G011:deleteTest": { testIds: string[] };
 } & {
   // ログアウトはヘッダーのボタンなので、どの画面からでも。clearLocal：この端末のデータも消すか、force：送れていない変更があっても消すか
@@ -288,27 +288,27 @@ export class Controller {
           return { data: await this.testManager.getAttempts(p("G010:getAttempts").testId) };
         // ---- G010 テストを直す ----
         case "G010:editQuestion": { // 問題と模範解答を手で直す（記述テストだけ）
-          const { testId, questionId, question, modelAnswer } = p("G010:editQuestion");
-          await this.testManager.editQuestion(testId, questionId, question, modelAnswer);
+          const { testId, questionId, question, modelAnswer, basis } = p("G010:editQuestion");
+          await this.testManager.editQuestion(testId, questionId, question, modelAnswer, basis);
           return {};
         }
         case "G010:regenerateQuestion": { // 問題と模範解答をAIで作り直す（記述テストだけ・1回分）。extra は追加の指示。作り直した問題を返す
-          const { testId, questionId, extra: ins } = p("G010:regenerateQuestion");
-          return { data: await this.testManager.regenerateQuestion(testId, questionId, ins) };
+          const { testId, questionId, extra: ins, basis } = p("G010:regenerateQuestion");
+          return { data: await this.testManager.regenerateQuestion(testId, questionId, ins, basis) };
         }
         case "G010:editAnswer": { // 自分の解答を直す（「意味→用語」以外）。attemptId はどの回の受験か
-          const { testId, attemptId, questionId, answer } = p("G010:editAnswer");
-          await this.testManager.editAnswer(testId, attemptId, questionId, answer);
+          const { testId, attemptId, questionId, answer, basis } = p("G010:editAnswer");
+          await this.testManager.editAnswer(testId, attemptId, questionId, answer, basis);
           return {};
         }
         case "G010:editExplanation": { // 解説を手で直す
-          const { testId, questionId, explanation } = p("G010:editExplanation");
-          await this.testManager.editExplanation(testId, questionId, explanation);
+          const { testId, questionId, explanation, basis } = p("G010:editExplanation");
+          await this.testManager.editExplanation(testId, questionId, explanation, basis);
           return {};
         }
         case "G010:regenerateExplanation": { // 解説をAIで作り直す（1回分）。extra は追加の指示。作り直した解説を返す
-          const { testId, questionId, extra: ins } = p("G010:regenerateExplanation");
-          return { data: await this.testManager.regenerateExplanation(testId, questionId, ins) };
+          const { testId, questionId, extra: ins, basis } = p("G010:regenerateExplanation");
+          return { data: await this.testManager.regenerateExplanation(testId, questionId, ins, basis) };
         }
         // ---- G011 テスト一覧 ----
         case "G011:deleteTest": { // 削除（11/23）。選んだテストを、問題・受験・解答ごと消す（まとめて消すときは複数）

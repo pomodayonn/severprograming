@@ -13,8 +13,8 @@ const qs = [new Question({ questionId: "q1" }), new Question({ questionId: "q2" 
 const row = (id: string, item: string, created: string, opt: { taken?: string; ok?: boolean[]; type?: TestType } = {}) => ({
   i: new LearningItem({ itemName: item }),
   t: new Test({
-    testId: id, createdAt: created, lastTakenAt: opt.taken ?? null, testType: opt.type ?? TestType.MEANING_TO_TERM, questions: qs,
-    attempts: opt.ok ? [new Attempt({ attemptNo: 1, answers: opt.ok.map((c, k) => new Answer({ questionId: `q${k + 1}`, correct: c })) })] : [],
+    testId: id, createdAt: created, lastTakenAt: opt.taken ?? null, testType: opt.type ?? TestType.MEANING_TO_TERM, studentId: "sid", questionCount: qs.length, questions: qs.map((q,k) => new Question({ ...q, studentId: "sid", testId: id, number: k + 1 })),
+    attempts: opt.ok ? [new Attempt({ attemptId: "a1", studentId: "sid", testId: id, attemptNo: 1, answers: opt.ok.map((c, k) => new Answer({ answerId: `ans${k+1}`, studentId: "sid", attemptId: "a1", questionId: `q${k + 1}`, correct: c })) })] : [],
   }),
 });
 const rows = [

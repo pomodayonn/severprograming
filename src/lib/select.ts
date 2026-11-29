@@ -17,6 +17,7 @@ import type { Attempt } from "../beans/Attempt";
 import type { Answer } from "../beans/Answer";
 import type { Material } from "../beans/Material";
 import { TestType } from "../enums/TestType";
+import { historyScore } from "./testHistory";
 
 const NO_PARTS: readonly NotePart[] = [];
 
@@ -49,7 +50,7 @@ export const answerOf = (attempt: Attempt | undefined, questionId: string): Answ
 export function lastScore(test: Test): { ok: number; total: number; attemptNo: number } | null {
   if (test.testType !== TestType.MEANING_TO_TERM || !test.attempts.length) return null;
   const all = attemptsOf(test), last = all[all.length - 1];
-  return { ok: last.answers.filter(a => a.correct).length, total: test.questions.length, attemptNo: last.attemptNo };
+  return historyScore(test, last);
 }
 
 /** 名前に検索の言葉が入っているか（全角半角・大文字小文字は区別しない） */

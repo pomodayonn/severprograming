@@ -63,10 +63,10 @@ describe("answerOf：その受験の、その問題への解答", () => {
 });
 
 describe("lastScore：テスト一覧に出す前回の点数", () => {
-  const qs = [new Question({ questionId: "q1" }), new Question({ questionId: "q2" }), new Question({ questionId: "q3" })];
-  const att = (no: number, ok: boolean[]) => new Attempt({ attemptNo: no, answers: ok.map((c, i) => new Answer({ questionId: `q${i + 1}`, correct: c })) });
+  const qs = [1,2,3].map(n => new Question({ questionId: `q${n}`, number: n, studentId: "sid", testId: "tid" }));
+  const att = (no: number, ok: boolean[]) => new Attempt({ attemptId: `a${no}`, testId: "tid", studentId: "sid", attemptNo: no, answers: ok.map((c, i) => new Answer({ answerId: `ans${no}-${i}`, studentId: "sid", attemptId: `a${no}`, questionId: `q${i + 1}`, correct: c })) });
   it("いちばん新しい回の正解数を数える", () => {
-    const t = new Test({ testType: TestType.MEANING_TO_TERM, questions: qs, attempts: [att(2, [true, true, false]), att(1, [false, false, false])] });
+    const t = new Test({ testId: "tid", studentId: "sid", questionCount: qs.length, testType: TestType.MEANING_TO_TERM, questions: qs, attempts: [att(2, [true, true, false]), att(1, [false, false, false])] });
     expect(lastScore(t)).toEqual({ ok: 2, total: 3, attemptNo: 2 });
   });
   it("まだ解いていなければ null", () => expect(lastScore(new Test({ testType: TestType.MEANING_TO_TERM, questions: qs }))).toBeNull());
