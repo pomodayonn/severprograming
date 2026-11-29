@@ -107,7 +107,7 @@ export type RequestParams = {
   "G007:approve": { studentId: string; itemId: string; parts: readonly NotePart[]; suggestions: Suggestion[] };
   "G008:createWordTest": { studentId: string; itemId: string; testType: TestType.MEANING_TO_TERM | TestType.TERM_TO_MEANING; count: number; partIds?: string[] };
   "G008:createEssayTest": { studentId: string; itemId: string; text: string; count: number };
-  "G009:submit": { testId: string; answers: string[] };
+  "G009:submit": { testId: string; answers: string[]; basis: Test };
   "G010:explain": QuestionOf;
   "G010:getAttempts": { testId: string };
   "G010:editQuestion": QuestionOf & { question: string; modelAnswer: string };
@@ -275,8 +275,9 @@ export class Controller {
         }
         // ---- G009 テスト解答 ----
         case "G009:submit": { // 解答：初回も解き直しも、新しい受験として保存して採点する
-          const { testId, answers } = p("G009:submit");
-          return { data: await this.testManager.submitAnswers(testId, answers) }; // 保存した受験（Attempt）
+          const { testId, answers, basis } = p("G009:submit");
+          if (!basis || basis.testId !== testId) throw new AppError("出題時の問題情報がありません。テストを開き直してください");
+          return { data: await this.testManager.submitAnswers(testId, answers, basis) }; // 保存した受験（Attempt）
         }
         // ---- G010 テスト結果 ----
         case "G010:explain": { // 解説（AI）。すでにあれば保存してある解説を返す
