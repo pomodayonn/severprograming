@@ -549,6 +549,24 @@ describe("SYNC-14a：送信前の子データ検証", () => {
     expect(meta.get(lastSyncKey)).toBe(previousSync);
   });
 
+  const invalidTests: [string, string, (f: Fixture) => void][] = [
+    ["問題数の不一致", "test.question_count の不一致", f => { f.test.questionCount = 2; }],
+    ["空の問題集合", "test.question_count の不一致", f => { f.test.questions = []; f.test.questionCount = 0; }],
+    ["問題番号重複", "question.number の不整合", f => { f.test.questionCount = 2; f.test.questions.push(new Question({ ...f.question, questionId: "q2" })); }],
+    ["問題ID重複", "question.question_id の不整合", f => { f.test.questionCount = 2; f.test.questions.push(new Question({ ...f.question, number: 2 })); }],
+    ["受験番号重複", "attempt.attempt_no の不整合", f => { f.test.attempts.push(new Attempt({ ...f.attempt, attemptId: "r2" })); }],
+    ["解答行欠落", "answer の解答数不一致", f => { f.attempt.answers = []; }],
+    ["同じ問題の解答重複", "answer の問題重複", f => { f.attempt.answers.push(new Answer({ ...f.answer, answerId: "a2" })); }],
+  ];
+  it.each(invalidTests)("%s のテストはHTTP通信・未送信版の消費前に拒否する", async (_label, message, change) => {
+    const { sync, fetchMock, f } = childSetup();
+    change(f);
+    await expect(sync.pushChanges()).rejects.toThrow(message);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(acknowledgePendingUpdate).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
+    expect(meta.get(lastSyncKey)).toBe(previousSync);
+  });
   it("正常なノート・テストの子データは送信できる", async () => {
     const { sync, fetchMock } = childSetup();
     await sync.pushChanges();
@@ -612,7 +630,7 @@ describe("SYNC-14b：送信前のルート参照検証", () => {
     const prior = new LearningItem({ itemId: "i2", studentId, subjectId: parent.subjectId, updatedAt: previousSync });
     const link = new Prerequisite({ itemId: "i1", prereqItemId: "i2", studentId, updatedAt });
     const note = new Note({ noteId: "n1", itemId: "i1", studentId, updatedAt, lastSavedAt: updatedAt });
-    const test = new Test({ testId: "t1", itemId: "i1", studentId, updatedAt, createdAt: updatedAt, questions: [new Question({ questionId: "q1", testId: "t1", studentId, number: 1 })] });
+    const test = new Test({ testId: "t1", itemId: "i1", studentId, updatedAt, createdAt: updatedAt, questionCount: 1, questions: [new Question({ questionId: "q1", testId: "t1", studentId, number: 1 })] });
     const f = { parent, other, item, prior, link, note, test };
     Object.assign(snapshot, {
       subjects: [parent, other], learningItems: [item, prior], prerequisites: [link], notes: [note], tests: [test],
