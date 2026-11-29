@@ -41,6 +41,7 @@ interface Ctx {
   subjects: Subject[]; items: LearningItem[]; prerequisites: Prerequisite[]; notes: Note[]; tests: Test[]; materials: Material[];
   loaded: boolean; reload: () => Promise<void>;
   route: Route; nav: (r: Route) => void;
+  isCurrentView: (r: Route, a: Student | null) => boolean;
   drafts: Record<string, NotePart[]>; setDraft: (itemId: string, parts: NotePart[] | null) => void;
   tmp: Record<string, unknown>; setTmp: (p: Record<string, unknown>) => void;
   enter: (a: Student) => void;
@@ -84,7 +85,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     window.addEventListener("beforeunload", warn); return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
   const aRef = useRef(account); aRef.current = account;
-  const rRef = useRef(route); rRef.current = route; // ログアウトのとき、いまの画面IDを Controller に渡す
+  const rRef = useRef(route); // 遷移予約時に最新の画面を記録する。
+  const nav = useCallback((r: Route) => { rRef.current = r; setRoute(r); }, []);
+  const isCurrentView = useCallback((r: Route, a: Student | null) => rRef.current === r && aRef.current === a, []);
   const [refreshing, setRefreshing] = useState(false);
   const [retrying, setRetrying] = useState(false);
 
@@ -103,10 +106,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setDb(d); setLoaded(true);
   }, []);
   const open = useCallback((a: Student) => {
-    aRef.current = a; setAccount(a); setDb(EMPTY); setLoaded(false); setDrafts({}); setRoute({ s: "G003" });
+    aRef.current = a; setAccount(a); setDb(EMPTY); setLoaded(false); setDrafts({}); nav({ s: "G003" });
     void reload();
-  }, [reload]);
-  const close = useCallback(() => { aRef.current = null; setAccount(null); setDb(EMPTY); setLoaded(false); setDrafts({}); setRoute({ s: "G001" }); }, []); // 端末のデータは消さない
+  }, [reload, nav]);
+  const close = useCallback(() => { aRef.current = null; setAccount(null); setDb(EMPTY); setLoaded(false); setDrafts({}); nav({ s: "G001" }); }, [nav]); // 端末のデータは消さない
   useEffect(() => { // 前回ログインしたまま（Google から戻ってきたときも）なら、その学生のデータを開く
     void removeOldData(); // 前の保存場所に残っているデータを消す（もう使わない）
     let live = true;
@@ -239,14 +242,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
     return true;
   }, [ask, save]);
-  const nav = useCallback((r: Route) => setRoute(r), []);
   const setDraft = useCallback((id: string, n: NotePart[] | null) => setDrafts(p => {
     if (!n && !(id in p)) return p; // 変化なしなら作り直さない
     const c = { ...p }; if (n) c[id] = n; else delete c[id]; return c;
   }), []);
   const setTmp = useCallback((p: Record<string, unknown>) => setT(t => ({ ...t, ...p })), []);
   // ログアウトは Controller → AccountManager → NeonAuthClient の順に呼ぶ
-  const go = useCallback(async (r: Route) => { if (await guard()) setRoute(r); }, [guard]);
+  const go = useCallback(async (r: Route) => { if (await guard()) nav(r); }, [guard, nav]);
   /**
    * ヘッダーの「ログアウト」（11/21：この端末のデータも消せるようにした）
    * 1. 保存していないノートがあれば確認（guard）
@@ -347,13 +349,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // 関数はすべて同じものを使い回すので、memo した部品は subjects・materials などが変わったときだけ描き直る
     const value = useMemo<Ctx>(() => ({
     account, ready, ...db, loaded, reload,
-    route, nav, drafts, setDraft, tmp, setTmp,
+    route, nav, isCurrentView, drafts, setDraft, tmp, setTmp,
     enter: open, ask, askName, guard, save,
     go, logout, canRefresh, refreshing, refresh,
     retrying, retrySync,
   }), [
     account, ready, db, loaded, reload,
-    route, nav, drafts, setDraft, tmp, setTmp,
+    route, nav, isCurrentView, drafts, setDraft, tmp, setTmp,
     open, ask, askName, guard, save,
     go, logout, canRefresh, refreshing, refresh,
     retrying, retrySync,

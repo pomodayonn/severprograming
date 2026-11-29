@@ -5,6 +5,7 @@ import { openDb, get, getAll, editStoredTest, type PendingUpdate, type StoreName
 import { TestDAO } from "../../src/dao/TestDAO";
 import { PrerequisiteDAO } from "../../src/dao/PrerequisiteDAO";
 import { Test } from "../../src/beans/Test";
+import { TestType } from "../../src/enums/TestType";
 import { Question } from "../../src/beans/Question";
 import { Attempt } from "../../src/beans/Attempt";
 import { Answer } from "../../src/beans/Answer";
@@ -21,7 +22,7 @@ const testPending = () => get<PendingUpdate>("pendingUpdates", testKey);
 const oldLink = { itemId: "i1", prereqItemId: "i2" };
 const newLink = { itemId: "i1", prereqItemId: "i3" };
 const seedLink = (owner = sid) => links.insert(new Prerequisite({ ...oldLink, studentId: owner }));
-const seedTest = () => dao.insert(new Test({ testId: "t1", studentId: sid, itemId: "i1",
+const seedTest = () => dao.insert(new Test({ testId: "t1", studentId: sid, itemId: "i1", testType: TestType.ESSAY,
   questions: [new Question({ questionId: "q1", number: 1, questionText: "問題", modelAnswer: "解答" })] }));
 
 beforeEach(async () => {

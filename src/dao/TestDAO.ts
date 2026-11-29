@@ -13,6 +13,7 @@ import { Question } from "../beans/Question";
 import { Attempt } from "../beans/Attempt";
 import { Answer } from "../beans/Answer";
 import { now } from "../beans/DateTime";
+import { TestType } from "../enums/TestType";
 import {
   get,
   getAllBy,
@@ -43,6 +44,16 @@ function requireAiQuestionBasis(current: Test, expected: Test, questionId: strin
       a.number !== b.number || a.questionText !== b.questionText || a.modelAnswer !== b.modelAnswer ||
       a.explanation !== b.explanation || a.updatedAt !== b.updatedAt) return reject();
   return b;
+}
+
+/** 編集対象が一意であり同じ所有者・テストに属するかを保存tx内で検証する。 */
+function requireQuestion(test: Test, questionId: string): Question {
+  const found = test.questions.filter(q => q.questionId === questionId);
+  if (!questionId || !test.studentId || found.length !== 1 ||
+      found[0].studentId !== test.studentId || found[0].testId !== test.testId) {
+    throw new Error("編集する問題を確認できません。テストを開き直してください");
+  }
+  return found[0];
 }
 
 export class TestDAO {
@@ -114,7 +125,11 @@ export class TestDAO {
   }
   /** 解説を保存する（作ったとき・直したとき） */
   async updateExplanation(testId: string, questionId: string, explanation: string): Promise<void> {
-    await this.change(testId, (test, t) => { test.questions = test.questions.map(q => q.questionId === questionId ? new Question({ ...q, explanation, updatedAt: t }) : q); });
+    if (typeof explanation !== "string") throw new Error("解説の形式が正しくありません");
+    await this.change(testId, (test, t) => {
+      const target = requireQuestion(test, questionId);
+      test.questions = test.questions.map(q => q === target ? new Question({ ...q, explanation, updatedAt: t }) : q);
+    });
   }
     /**
    * 直した問題文と模範解答を保存する。
@@ -126,9 +141,14 @@ export class TestDAO {
     questionText: string,
     modelAnswer: string
   ): Promise<void> {
+    if (typeof questionText !== "string" || typeof modelAnswer !== "string" || !questionText.trim() || !modelAnswer.trim()) {
+      throw new Error("問題文と模範解答を入力してください");
+    }
     await this.change(testId, (test, t) => {
+      if (test.testType !== TestType.ESSAY) throw new Error("単語テストの問題は、ノートの単語枠で直してください");
+      const target = requireQuestion(test, questionId);
       test.questions = test.questions.map(q => {
-        if (q.questionId !== questionId) {
+        if (q !== target) {
           return q;
         }
 
@@ -170,9 +190,24 @@ export class TestDAO {
 
   /** 直した自分の解答を保存する */
   async updateAnswer(testId: string, attemptId: string, questionId: string, studentAnswer: string): Promise<void> {
+    if (typeof studentAnswer !== "string") throw new Error("解答の形式が正しくありません");
     await this.change(testId, (test, t) => {
-      test.attempts = test.attempts.map(a => a.attemptId !== attemptId ? a : new Attempt({
-        ...a, updatedAt: t, answers: a.answers.map(x => x.questionId === questionId ? new Answer({ ...x, studentAnswer, updatedAt: t }) : x),
+      if (test.testType !== TestType.ESSAY && test.testType !== TestType.TERM_TO_MEANING) {
+        throw new Error("このテストの解答は編集できません");
+      }
+      requireQuestion(test, questionId);
+      const attempts = test.attempts.filter(a => a.attemptId === attemptId);
+      const a = attempts[0];
+      if (!attemptId || attempts.length !== 1 || a.studentId !== test.studentId || a.testId !== test.testId) {
+        throw new Error("編集する受験を確認できません。テストを開き直してください");
+      }
+      const answers = a.answers.filter(x => x.questionId === questionId);
+      const target = answers[0];
+      if (answers.length !== 1 || !target.answerId || target.studentId !== test.studentId || target.attemptId !== a.attemptId) {
+        throw new Error("編集する解答を確認できません。テストを開き直してください");
+      }
+      test.attempts = test.attempts.map(x => x !== a ? x : new Attempt({
+        ...a, updatedAt: t, answers: a.answers.map(y => y === target ? new Answer({ ...y, studentAnswer, updatedAt: t }) : y),
       }));
     });
   }
