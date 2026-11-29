@@ -27,13 +27,18 @@ import type { NeonAuthClient } from "../../src/boundary/NeonAuthClient";
 import {
   get,
   readPushSnapshot,
+  readTrackedPushSnapshot,
+  acknowledgePendingUpdate,
   put,
 } from "../../src/dao/idb";
 
 // IndexedDB の代替処理
-vi.mock("../../src/dao/idb", () => ({
+vi.mock("../../src/dao/idb", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/dao/idb")>(),
   get: vi.fn(),
   readPushSnapshot: vi.fn(),
+  readTrackedPushSnapshot: vi.fn(),
+  acknowledgePendingUpdate: vi.fn(),
   put: vi.fn(),
   del: vi.fn(),
   replaceStudentData: vi.fn(),
@@ -112,6 +117,11 @@ beforeEach(() => {
     prerequisites: [], tests: [], deletions: [],
   });
   vi.mocked(put).mockResolvedValue(undefined);
+  vi.mocked(readTrackedPushSnapshot).mockImplementation(async sid => {
+    const captured = await readPushSnapshot(sid);
+    return { ...captured, allDeletions: captured.deletions, pendingUpdates: [{ studentId, store: "notes", key: JSON.stringify(note.noteId), revision: "a".repeat(32) }] };
+  });
+  vi.mocked(acknowledgePendingUpdate).mockResolvedValue(true);
 });
 
 afterEach(() => {
@@ -152,7 +162,11 @@ function setup() {
   const failures = {
     schema: false,
     partSave: false,
+    extraPart: false,
+    extraWord: false,
+    missingAfterSave: false,
   };
+  let remoteParts: unknown[] = [];
 
   const fetchMock = vi.fn(
     async (url: string, init?: RequestInit) => {
@@ -176,6 +190,15 @@ function setup() {
         });
       }
 
+      if (method === "GET" && parsed.pathname === "/note_part") {
+        const rows = failures.extraPart ? [{ part_id: "extra", note_id: note.noteId, student_id: studentId }] : remoteParts;
+        return new Response(JSON.stringify(rows), { status: 200 });
+      }
+      if (method === "GET" && parsed.pathname === "/word") {
+        const rows = failures.extraWord ? [{ word_id: "extra", part_id: "part-1", student_id: studentId }] : [];
+        return new Response(JSON.stringify(rows), { status: 200 });
+      }
+
       // ノート本体の保存
       if (method === "POST" && path === "/note") {
         return new Response(
@@ -186,20 +209,10 @@ function setup() {
 
       // ノート部品の保存
       if (method === "POST" && path === "/note_part") {
+        if (!failures.partSave && !failures.missingAfterSave) remoteParts = body;
         return new Response(null, {
           status: failures.partSave ? 400 : 204,
         });
-      }
-
-      // 不要なノート部品・単語の削除
-      if (
-        method === "DELETE" &&
-        (
-          path.startsWith("/note_part?") ||
-          path.startsWith("/word?")
-        )
-      ) {
-        return new Response(null, { status: 204 });
       }
 
       // 想定外の通信は成功扱いにしない。
@@ -259,6 +272,8 @@ describe("SYNC-03：ノートの書式情報を保護する", () => {
       ])
     );
 
+    expect(acknowledgePendingUpdate).not.toHaveBeenCalled();
+
     // 部品保存に失敗した場合は削除も行わない。
     expect(
       calls.some(
@@ -272,7 +287,7 @@ describe("SYNC-03：ノートの書式情報を保護する", () => {
       .toBe(previousSync);
   });
 
-  it("書式と図形を保持して部品保存後に削除する", async () => {
+  it("書式と図形を保持しDELETEを発行しない", async () => {
     const { sync, calls } = setup();
 
     expect(await sync.sendAll()).toBe(true);
@@ -288,7 +303,9 @@ describe("SYNC-03：ノートの書式情報を保護する", () => {
     );
 
     expect(partIndex).toBeGreaterThanOrEqual(0);
-    expect(deleteIndex).toBeGreaterThan(partIndex);
+    expect(deleteIndex).toBe(-1);
+    expect(calls.some(c => c.method === "DELETE")).toBe(false);
+    expect(acknowledgePendingUpdate).toHaveBeenCalledWith({ studentId, store: "notes", key: JSON.stringify(note.noteId), revision: "a".repeat(32) });
 
     expect(calls[partIndex].body).toEqual(
       expect.arrayContaining([
@@ -350,5 +367,25 @@ describe("SYNC-03：ノートの書式情報を保護する", () => {
       expect.any(String),
       lastSyncKey
     );
+  });
+});
+
+describe("P0：ノートの遠隔削除を保留", () => {
+  it.each(["extraPart", "extraWord"] as const)("遠隔に%sがあればノート書込前に保留する", async key => {
+    const { sync, calls, failures } = setup();
+    failures[key] = true;
+    expect(await sync.sendAll()).toBe(false);
+    expect(calls.every(c => c.method === "GET")).toBe(true);
+    expect(acknowledgePendingUpdate).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
+  });
+  it("書込後に部品が見えない場合は版を消費しない", async () => {
+    const { sync, calls, failures } = setup();
+    failures.missingAfterSave = true;
+    expect(await sync.sendAll()).toBe(false);
+    expect(calls.some(c => c.method === "POST")).toBe(true);
+    expect(calls.some(c => c.method === "DELETE")).toBe(false);
+    expect(acknowledgePendingUpdate).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
   });
 });

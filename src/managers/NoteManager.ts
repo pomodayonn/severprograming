@@ -10,7 +10,7 @@ import { now } from "../beans/DateTime";
 import { FT } from "../lib/logic";
 import { textToWords } from "../lib/words";
 import type { NoteDAO } from "../dao/NoteDAO";
-import { newId, pushQuietly, type ChangePusher } from "./common";
+import { AppError, newId, pushQuietly, type ChangePusher } from "./common";
 import type { SuggestionApplier } from "./AiSummaryManager";
 import { parseRich, stringifyRich } from "../lib/rich";
 
@@ -69,11 +69,16 @@ export class NoteManager implements SuggestionApplier {
    * 解決したあとのノートを返す
    */
   async resolveConflict(itemId: string, studentId: string, choice: ConflictChoice): Promise<Note> {
-    const note = await this.getNote(itemId, studentId);
+    const note = await this.noteDAO.findByItem(itemId);
+    if (!note || note.studentId !== studentId) throw new AppError("解決対象のノートを確認できません");
     if (!this.syncManager) return note;
     if (choice === "mine") {
       await this.syncManager.keepMineNote(note.noteId);
-      return this.saveNote(note);
+      // SyncManagerが版を更新済み。通信前の古いBeanをsaveし直さない。
+      await this.sync();
+      const latest = await this.noteDAO.findByItem(itemId);
+      if (!latest || latest.studentId !== studentId || latest.noteId !== note.noteId) throw new AppError("競合解決後のノートを確認できません");
+      return latest;
     }
     return (await this.syncManager.takeRemoteNote(note.noteId)) ?? note;
   }

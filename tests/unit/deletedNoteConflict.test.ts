@@ -30,6 +30,8 @@ import {
   del,
   replaceStudentData,
   readPushSnapshot,
+  readTrackedPushSnapshot,
+  commitNoteConflictResolution,
 } from "../../src/dao/idb";
 
 vi.mock("../../src/dao/idb", () => ({
@@ -40,6 +42,8 @@ vi.mock("../../src/dao/idb", () => ({
   getAllBy: vi.fn(),
   replaceStudentData: vi.fn(),
   readPushSnapshot: vi.fn(),
+  readTrackedPushSnapshot: vi.fn(),
+  commitNoteConflictResolution: vi.fn(),
 }));
 
 const studentId = "student-1";
@@ -87,6 +91,8 @@ beforeEach(() => {
   vi.mocked(readPushSnapshot).mockResolvedValue({
     subjects: [], learningItems: [], prerequisites: [], notes: [localNote], tests: [], deletions: [],
   });
+  vi.mocked(readTrackedPushSnapshot).mockImplementation(async sid => ({ ...await readPushSnapshot(sid), pendingUpdates: [], allDeletions: [] }));
+  vi.mocked(commitNoteConflictResolution).mockResolvedValue(true);
 });
 
 afterEach(() => {
@@ -730,5 +736,34 @@ describe("SYNC-07c：最新化中の端末データ保護", () => {
     expect(sync.pushChanges).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(replaceStudentData).not.toHaveBeenCalled();
+  });
+});
+
+describe("P0：競合解決は端末の条件付き反映を経由する", () => {
+  it("端末選択はraw putではなく取得した状態を渡す", async () => {
+    const { sync } = setup();
+    await sync.keepMineNote(noteId);
+    expect(commitNoteConflictResolution).toHaveBeenCalledWith(studentId, expect.objectContaining({ notes: [localNote] }), { [noteId]: oldVersion }, [noteId], noteId, remoteVersion);
+    expect(put).not.toHaveBeenCalled();
+  });
+  it("遠隔選択は取得後の版も確認し、条件付き反映だけを使う", async () => {
+    const { sync, fetchMock } = setup();
+    const result = await sync.takeRemoteNote(noteId);
+    expect(result).toMatchObject({ noteId, studentId, itemId, updatedAt: remoteVersion });
+    expect(fetchMock.mock.calls.filter(([url]) => new URL(url).pathname === "/note")).toHaveLength(2);
+    expect(commitNoteConflictResolution).toHaveBeenCalledWith(studentId, expect.any(Object), { [noteId]: oldVersion }, [noteId], noteId, remoteVersion, result);
+    expect(put).not.toHaveBeenCalled();
+  });
+  it.each(["mine", "theirs"] as const)("%s 選択で端末の条件が変われば失敗する", async choice => {
+    const { sync } = setup();
+    vi.mocked(commitNoteConflictResolution).mockResolvedValueOnce(false);
+    await expect(choice === "mine" ? sync.keepMineNote(noteId) : sync.takeRemoteNote(noteId)).rejects.toThrow("端末の状態が変わった");
+    expect(put).not.toHaveBeenCalled();
+  });
+  it("競合情報がなければ通信前に拒否する", async () => {
+    const { sync, fetchMock } = setup(true, false);
+    await expect(sync.takeRemoteNote(noteId)).rejects.toThrow("競合情報");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(commitNoteConflictResolution).not.toHaveBeenCalled();
   });
 });

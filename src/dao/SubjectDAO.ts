@@ -8,7 +8,7 @@
 // 保存すると updatedAt（更新日時）が新しくなり、SyncManager がそれを見て Neon（クラウド）に送る
 import { Subject } from "../beans/Subject";
 import { now } from "../beans/DateTime";
-import { get, getAllBy, put, deleteSubjectTree } from "./idb";
+import { get, getAllBy, putTracked, deleteSubjectTree } from "./idb";
 
 export class SubjectDAO {
   /** その学生の科目を、作った順に返す */
@@ -19,12 +19,12 @@ export class SubjectDAO {
   /** 科目を追加する */
   async insert(subject: Subject): Promise<void> {
     const t = now();
-    await put("subjects", new Subject({ ...subject, createdAt: subject.createdAt || t, updatedAt: t }));
+    await putTracked("subjects", new Subject({ ...subject, createdAt: subject.createdAt || t, updatedAt: t }));
   }
   /** 科目名を変える */
   async updateName(subjectId: string, name: string): Promise<void> {
     const s = await get<Subject>("subjects", subjectId); if (!s) return;
-    await put("subjects", new Subject({ ...s, subjectName: name, updatedAt: now() })); // 11/23：ほかの保存と同じく beans で
+    await putTracked("subjects", new Subject({ ...s, subjectName: name, updatedAt: now() })); // 11/23：ほかの保存と同じく beans で
   }
   /** 科目と全学習項目・関連行・資料本体・削除ログを同一txで処理する。 */
   async delete(subjectId: string): Promise<void> {

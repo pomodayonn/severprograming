@@ -25,6 +25,8 @@ beforeEach(async () => {
   await put("materialContents", "資料を保持", "legacy");
   await put("deletions", { table: "test", key: "other-test", studentId: other, at: "2026-11-25T00:00:00.000Z" });
   await put("meta", "old", metaKey);
+  // この既存回帰試験の初期行は合成の受信済みデータとして登録する。
+  await put("meta", await readPushSnapshot(sid), `verifiedSnapshot:${sid}`);
 });
 
 async function assertConflict(data: Record<SyncedStore, unknown[]>, guarded = true) {
@@ -90,6 +92,7 @@ describe("SYNC-07e：受信時のキー衝突保護", () => {
     await put("subjects", unrelated);
     await put("notes", { noteId: "old-note", itemId: "i1", studentId: sid, parts: [] });
     const expected = await readPushSnapshot(sid);
+    await put("meta", { ...expected, subjects: expected.subjects.filter(row => row.studentId === sid) }, `verifiedSnapshot:${sid}`);
     const data: Record<SyncedStore, unknown[]> = incoming();
     data.learningItems.push({ itemId: "i1", studentId: sid, subjectId: "s1" });
     data.notes.push({ noteId: "new-note", itemId: "i1", studentId: sid, parts: [] });

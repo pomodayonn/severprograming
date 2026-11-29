@@ -14,10 +14,9 @@ import { Attempt } from "../beans/Attempt";
 import { Answer } from "../beans/Answer";
 import { now } from "../beans/DateTime";
 import {
-  del,
   get,
   getAllBy,
-  put,
+  putTracked,
   deleteSyncedLeaf,
   deleteTestBatch,
   editStoredTest,
@@ -42,7 +41,7 @@ export class TestDAO {
   /** テストを問題ごと保存する */
   async insert(test: Test): Promise<void> {
     const t = now();
-    await put("tests", new Test({
+    await putTracked("tests", new Test({
       ...test, createdAt: test.createdAt || t, updatedAt: t, questionCount: test.questions.length,
       questions: test.questions.map(q => new Question({ ...q, studentId: test.studentId, testId: test.testId, updatedAt: t })),
       attempts: [],
@@ -149,10 +148,6 @@ export class TestDAO {
   /** 選択された全テストと削除ログを同じtxで処理する。欠落時はfalse。 */
   async deleteMany(testIds: readonly string[]): Promise<boolean> {
     return deleteTestBatch(testIds);
-  }
-  /** 学習項目を消したときに、テストフォルダを中のテストごと消す（Neon では学習項目と一緒に消える） */
-  async deleteTestFolder(itemId: string): Promise<void> {
-    for (const t of await getAllBy<Test>("tests", "itemId", itemId)) await del("tests", t.testId);
   }
 
   /** テストの読み込み・変更・保存を一括処理する */

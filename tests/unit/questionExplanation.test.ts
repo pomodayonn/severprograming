@@ -29,9 +29,7 @@ import {
 vi.mock("../../src/dao/idb", () => ({
   get: vi.fn(),
   put: vi.fn(),
-  del: vi.fn(),
   getAllBy: vi.fn(),
-  recordDeletion: vi.fn(),
   editStoredTest: vi.fn(),
 }));
 

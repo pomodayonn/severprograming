@@ -73,6 +73,8 @@ beforeEach(async () => {
       studentId: studentB,
     })
   );
+  // 合成受信済み行を用い、資料所有者の既存回帰試験の前提を維持する。
+  await put("meta", { learningItems: [await get("learningItems", itemA)] }, `verifiedSnapshot:${studentA}`);
 });
 
 function material(

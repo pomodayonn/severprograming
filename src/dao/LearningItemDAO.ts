@@ -8,7 +8,7 @@
 // 保存すると updatedAt（更新日時）が新しくなり、SyncManager がそれを見て Neon（クラウド）に送る
 import { LearningItem } from "../beans/LearningItem";
 import { now } from "../beans/DateTime";
-import { get, getAllBy, put, deleteLearningItemTree } from "./idb";
+import { get, getAllBy, putTracked, deleteLearningItemTree } from "./idb";
 
 export class LearningItemDAO {
   /** その科目の学習項目を、作った順に返す */
@@ -23,12 +23,12 @@ export class LearningItemDAO {
   /** 学習項目を追加する */
   async insert(item: LearningItem): Promise<void> {
     const t = now();
-    await put("learningItems", new LearningItem({ ...item, createdAt: item.createdAt || t, updatedAt: t }));
+    await putTracked("learningItems", new LearningItem({ ...item, createdAt: item.createdAt || t, updatedAt: t }));
   }
   /** 学習項目名を変える */
   async updateName(itemId: string, name: string): Promise<void> {
     const i = await get<LearningItem>("learningItems", itemId); if (!i) return;
-    await put("learningItems", new LearningItem({ ...i, itemName: name, updatedAt: now() })); // 11/23：ほかの保存と同じく beans で
+    await putTracked("learningItems", new LearningItem({ ...i, itemName: name, updatedAt: now() })); // 11/23：ほかの保存と同じく beans で
   }
   /** 学習項目・関連行・資料本体・削除記録を同一トランザクションで処理する。 */
   async delete(itemId: string): Promise<void> {

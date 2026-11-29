@@ -200,3 +200,19 @@ describe("ログアウト：端末データの保護", () => {
   });
 
 });
+
+describe("P0：端末消去の保護結果", () => {
+  it.each([false, true])("DAOが送達を証明できない場合はforce=%sでもログアウトを止める", async force => {
+    const { account, auth } = setup();
+    vi.mocked(clearStudentData).mockRejectedValueOnce(new Error("端末データを保持しました"));
+    expect(await account.logout(true, force)).toBe("unsent");
+    expect(auth.signOut).not.toHaveBeenCalled();
+  });
+  it("同期中にアカウントが変わればforceでも消去しない", async () => {
+    const { account, auth } = setup();
+    auth.getSession.mockResolvedValueOnce(student).mockResolvedValue(new Student({ studentId: "student-2" }));
+    expect(await account.logout(true, true)).toBe("unsent");
+    expect(clearStudentData).not.toHaveBeenCalled();
+    expect(auth.signOut).not.toHaveBeenCalled();
+  });
+});
