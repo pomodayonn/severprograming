@@ -394,6 +394,8 @@ export class SyncManager {
   lastSyncedAt: string | null = null;
   private running: Promise<void> | null = null;
   private resolvingNote = false;
+  private pulling = false;
+  private receiving = false;
   /** ノートの食い違いを知らせる相手（11/24。画面が Controller を通して渡す） */
   private conflictListener: NoteConflictListener | null = null;
 
@@ -406,8 +408,15 @@ export class SyncManager {
    * ログインしたときに、科目・学習項目・前提項目・ノート・テストをアカウントから受け取り、端末に保存する（AccountManager から呼ぶ）。
    * 端末にまだ送っていない変更があれば、先に送ってから受け取る（端末の変更が消えないように）
    */
-  async pullAll(): Promise<void> {
+  async pullAll(expectedStudentId?: string): Promise<void> {
     if (!this.enabled) return;
+    if (this.pulling || this.resolvingNote) throw new SyncError("最新化または競合解決中のため最新化を保留しました");
+    this.pulling = true;
+    try { await this.pull(expectedStudentId); }
+    finally { this.receiving = false; this.pulling = false; }
+  }
+
+  private async pull(expectedStudentId?: string): Promise<void> {
         const student = await this.authClient.getSession();
 
     if (!student?.studentId) {
@@ -417,9 +426,17 @@ export class SyncManager {
     }
 
     const sid = student.studentId;
+    if (expectedStudentId !== undefined && sid !== expectedStudentId) {
+      throw new SyncError("同期中にログイン状態が変更されたため最新化を中止しました");
+    }
     // 送信中の編集も保護するため、先行送信より前の端末データを覚える。
     const before = await readPushSnapshot(sid);
     await this.pushChanges(student.studentId);
+
+    // 受信開始後は新しい送信を受け付けず、既に待機中の送信があれば最新化を保留する。
+    // 端末への保存自体は妨げず、未送信版と既存の置換ガードで保護する。
+    this.receiving = true;
+    if (this.running) throw new SyncError("別の送信が進行中のため最新化を保留しました。再度最新化してください");
 
     const current = await this.authClient.getSession();
 
@@ -536,7 +553,7 @@ export class SyncManager {
     if (!this.enabled) return;
     const student = await this.authClient.getSession(); if (!student) return;
     const last = await get<string>("meta", `lastPulledAt:${student.studentId}`);
-    if (isPullStale(last, Date.now())) await this.pullAll();
+    if (isPullStale(last, Date.now())) await this.pullAll(student.studentId);
   }
 
   /** 前回受け取った時刻を忘れる（ログアウトのとき）。次にログインしたら、30分以内でも必ず受け取り直す（11/23） */
@@ -554,6 +571,7 @@ export class SyncManager {
     if (!this.enabled) return;
 
     if (this.resolvingNote) throw new SyncError("ノートの競合解決中のため同期を保留しました");
+    if (this.receiving) throw new SyncError("最新化中のため送信を保留しました。端末の変更は保持されています");
 
     // 待ち行列に入った時点の学生IDを保持する。
     const requested = expectedStudentId
@@ -718,7 +736,7 @@ export class SyncManager {
   }
 
   private async withNoteResolution<T>(run: () => Promise<T>): Promise<T> {
-    if (this.running || this.resolvingNote) throw new SyncError("同期または競合解決中のためノートを保持しました");
+    if (this.running || this.resolvingNote || this.pulling) throw new SyncError("同期または競合解決中のためノートを保持しました");
     this.resolvingNote = true;
     try { return await run(); }
     finally { this.resolvingNote = false; }

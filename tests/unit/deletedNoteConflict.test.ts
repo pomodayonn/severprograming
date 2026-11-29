@@ -767,3 +767,76 @@ describe("P0：競合解決は端末の条件付き反映を経由する", () =>
     expect(commitNoteConflictResolution).not.toHaveBeenCalled();
   });
 });
+
+// 同一SyncManager内での競合を検証する。別端末・別タブの排他ではない。
+describe("最新化と送信・競合解決の排他", () => {
+  it("先行送信中の二重最新化を拒否し、失敗後は再試行できる", async () => {
+    const { sync, fetchMock } = setup(true, true);
+    let release!: () => void, signal!: () => void;
+    const started = new Promise<void>(resolve => { signal = resolve; });
+    vi.mocked(sync.pushChanges).mockImplementationOnce(() => new Promise<void>(resolve => { release = resolve; signal(); }));
+    const first = sync.pullAll();
+    await started;
+    try {
+      await expect(sync.pullAll()).rejects.toThrow("最新化");
+      await expect(sync.keepMineNote(noteId)).rejects.toThrow("同期または競合解決中");
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(commitNoteConflictResolution).not.toHaveBeenCalled();
+    } finally { release(); await first; }
+    await sync.pullAll();
+    expect(replaceStudentData).toHaveBeenCalledTimes(2);
+  });
+  it("受信中は新規送信と競合解決を拒否し、受信完了後は解除する", async () => {
+    const { sync, fetchMock } = setup(true, true);
+    let release!: (response: Response) => void, signal!: () => void;
+    const started = new Promise<void>(resolve => { signal = resolve; });
+    const original = fetchMock.getMockImplementation()!;
+    let deferredResponse!: Response;
+    fetchMock.mockImplementationOnce(async (url, init) => {
+      deferredResponse = await original(url, init);
+      return new Promise<Response>(resolve => { release = resolve; signal(); });
+    });
+    const pull = sync.pullAll();
+    await started;
+    // 先行送信のモックだけを外し、製品コードの送信ガードを直接確認する。
+    vi.mocked(sync.pushChanges).mockRestore();
+    try {
+      await expect(sync.pushChanges(studentId)).rejects.toThrow("最新化中");
+      await expect(sync.takeRemoteNote(noteId)).rejects.toThrow("同期または競合解決中");
+      expect(replaceStudentData).not.toHaveBeenCalled();
+      expect(commitNoteConflictResolution).not.toHaveBeenCalled();
+    } finally {
+      release(deferredResponse);
+      await pull;
+    }
+    vi.spyOn(sync, "pushChanges").mockResolvedValue(undefined);
+    await sync.pullAll();
+    expect(replaceStudentData).toHaveBeenCalledTimes(2);
+  });
+  it("送信失敗後は最新化を再試行できる", async () => {
+    const { sync } = setup(true, true);
+    vi.mocked(sync.pushChanges).mockRejectedValueOnce(new Error("送信失敗"));
+    await expect(sync.pullAll()).rejects.toThrow("送信失敗");
+    expect(replaceStudentData).not.toHaveBeenCalled();
+    await sync.pullAll();
+    expect(replaceStudentData).toHaveBeenCalledOnce();
+  });
+  it("受信失敗後は最新化を再試行できる", async () => {
+    const { sync, fetchMock } = setup(true, true);
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    await expect(sync.pullAll()).rejects.toThrow("同期に失敗");
+    expect(replaceStudentData).not.toHaveBeenCalled();
+    await sync.pullAll();
+    expect(replaceStudentData).toHaveBeenCalledOnce();
+  });
+  it("期限確認中にアカウントが切り替わったら別学生を最新化しない", async () => {
+    const { sync, auth, fetchMock } = setup(true, true);
+    auth.getSession.mockResolvedValueOnce(student).mockResolvedValueOnce(new Student({ studentId: "other" }));
+    await expect(sync.pullIfStale()).rejects.toThrow("ログイン状態が変更");
+    expect(sync.pushChanges).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(replaceStudentData).not.toHaveBeenCalled();
+    await sync.pullAll();
+    expect(replaceStudentData).toHaveBeenCalledOnce();
+  });
+});
