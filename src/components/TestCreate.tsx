@@ -37,7 +37,7 @@ export function TestCreate() {
       const r = await controller.handleRequest("G008", "createWordTest", { studentId: account?.studentId ?? "", itemId: item.itemId, testType: kind, count: n, partIds: scope === "pick" ? picks : undefined });
       if (r.error) return setMsg(r.error);
       const d = r.data as { test: Test; shortage: number }; t = d.test;
-      if (d.shortage > 0) toast(`登録済みの単語から${t.questions.length}問を出題します。`);
+      if (d.shortage > 0) toast(`重複・正解が一意でない単語を除き、出題できる${t.questions.length}問を出題します。`);
     } else {
       if (!send.trim()) return setMsg("「送信内容を編集」から出題に使う内容を選択してください。");
       if (!online) return setMsg("オフラインです。記述テストの作成にはAIへの接続が必要です。");
