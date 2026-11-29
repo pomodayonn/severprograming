@@ -87,39 +87,41 @@ ${block("送る内容", text)}`;
 }
 
 /**
- * AIの返事を、約束の形の proposals にする
- * ・frameTypes にない種類は捨てる
- * ・同じ種類が2つ以上来たら1つにまとめる
- * ・同じ種類の枠がノートにすでにあれば、その id を targetId に入れる
+ * AIの返事を、約束の形の proposals にする。
+ * 1件でも不正な提案があれば全体を拒否し、AiService に次のAIを試してもらう。
+ * 空配列は「選んだ枠に該当する内容なし」として有効。同じ種類の正常な提案は結合する。
+ * targetId はAIの指定を信用せず、既存の枠から決定する。
  */
 export function readOrganize(reply, frameTypes, frames) {
   const list = parseJson(reply)?.proposals;
   if (!Array.isArray(list)) throw new Error("proposals がありません");
   /** @type {Map<string, {ft: string, text: string, words?: {term: string, meaning: string}[]}>} */
   const byType = new Map();
+  const invalid = () => { throw new Error("ノートまとめの提案形式が不正です"); };
   for (const p of list) {
-    const ft = str(p?.ft);
-    if (!frameTypes.includes(ft)) continue;
+    if (!p || typeof p !== "object" || Array.isArray(p)) invalid();
+    const ft = p.ft;
+    if (typeof ft !== "string" || !Object.prototype.hasOwnProperty.call(FRAME_TYPES, ft) || !frameTypes.includes(ft)) invalid();
     const cur = byType.get(ft) ?? (ft === "word" ? { ft, text: "", words: [] } : { ft, text: "" });
     if (ft === "word") {
-      for (const w of Array.isArray(p.words) ? p.words : []) {
+      if (typeof p.text !== "string" || p.text.trim() || !Array.isArray(p.words) || !p.words.length) invalid();
+      for (const w of p.words) {
         const term = str(w?.term);
         const meaning = str(w?.meaning);
-        if (term && meaning) cur.words.push({ term, meaning });
+        if (!term || !meaning) invalid();
+        cur.words.push({ term, meaning });
       }
     } else {
       const t = str(p.text);
-      if (t) cur.text = cur.text ? `${cur.text}\n${t}` : t;
+      if (!t || (p.words !== undefined && (!Array.isArray(p.words) || p.words.length))) invalid();
+      cur.text = cur.text ? `${cur.text}\n${t}` : t;
     }
     byType.set(ft, cur);
   }
-  const proposals = [...byType.values()]
-    .filter((p) => (p.ft === "word" ? p.words.length > 0 : p.text))
-    .map((p) => {
-      const target = frames.find((f) => f.ft === p.ft);
-      return target ? { ...p, targetId: target.id } : p;
-    });
-  return proposals;
+  return [...byType.values()].map(p => {
+    const target = frames.find(f => f.ft === p.ft);
+    return target ? { ...p, targetId: target.id } : p;
+  });
 }
 
 /** 分けて送った分の proposals を1つにまとめる（同じ種類はくっつける） */

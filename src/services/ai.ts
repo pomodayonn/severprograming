@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FrameType } from "../types";
 import { AI_LIMIT, dayKey, newId } from "../lib/logic";
-import { SERVER, request } from "./api";
+import { ApiError, SERVER, request } from "./api";
 import { lineToWord, type TermMeaning } from "../lib/words";
 
 export { SERVER };
@@ -17,9 +17,45 @@ export interface QA { q: string; a: string }
 
 // ---------- サーバー版（docs/API.md） ----------
 type Remaining = { remaining: number; limit: number };
+/** APIの成功応答でも、すべての提案と対象枠を確認してから画面へ渡す。 */
+function readServerProposals(value: unknown, frameTypes: FrameType[], frames: { id: string; ft?: FrameType }[]): Proposal[] {
+  const invalid = (): never => { throw new ApiError("AI_UNAVAILABLE"); };
+  if (!value || typeof value !== "object") return invalid();
+  const list = (value as Record<string, unknown>).proposals;
+  if (!Array.isArray(list)) return invalid();
+  const seen = new Set<FrameType>();
+  const validated: Omit<Proposal, "id">[] = [];
+  for (const entry of list) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return invalid();
+    const p = entry as Record<string, unknown>;
+    const ft = p.ft as FrameType;
+    if (typeof ft !== "string" || !frameTypes.includes(ft) || seen.has(ft)) return invalid();
+    if (typeof p.text !== "string") return invalid();
+    const targetId = frames.find(f => f.ft === ft)?.id;
+    if (p.targetId !== targetId) return invalid();
+    const base = { ft, text: p.text, ...(targetId === undefined ? {} : { targetId }) };
+    if (ft === "word") {
+      if (p.text.trim() || !Array.isArray(p.words) || !p.words.length) return invalid();
+      const words: TermMeaning[] = [];
+      for (const entry of p.words) {
+        if (!entry || typeof entry !== "object" || Array.isArray(entry)) return invalid();
+        const w = entry as Record<string, unknown>;
+        if (typeof w.term !== "string" || !w.term.trim() || typeof w.meaning !== "string" || !w.meaning.trim()) return invalid();
+        words.push({ term: w.term, meaning: w.meaning });
+      }
+      validated.push({ ...base, words });
+    } else {
+      if (!p.text.trim() || (p.words !== undefined && (!Array.isArray(p.words) || p.words.length))) return invalid();
+      validated.push(base);
+    }
+    seen.add(ft);
+  }
+  return validated.map(p => ({ ...p, id: newId() }));
+}
+
 const server = {
   organize: async (text: string, frameTypes: FrameType[], frames: { id: string; ft?: FrameType }[]) =>
-    (await request<{ proposals: Omit<Proposal, "id">[] } & Remaining>("POST", "/api/organize", { text, frameTypes, frames })).proposals.map(p => ({ ...p, id: newId() })),
+    readServerProposals(await request<unknown>("POST", "/api/organize", { text, frameTypes, frames }), frameTypes, frames),
   makeEssay: async (text: string, count: number) =>
     (await request<{ questions: QA[] } & Remaining>("POST", "/api/essay-test", { text, count })).questions,
   explain: async (q: QA, extra = "") =>

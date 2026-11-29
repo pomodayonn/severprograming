@@ -112,7 +112,7 @@ export class ApiController {
     return this.useAi(req, res, (body) => {
       const { text, frameTypes, frames = [] } = body;
       if (!isText(text)) throw new BadRequest("text が空です");
-      if (!Array.isArray(frameTypes) || !frameTypes.length || !frameTypes.every((ft) => ft in FRAME_TYPES)) {
+      if (!Array.isArray(frameTypes) || !frameTypes.length || !frameTypes.every((ft) => typeof ft === "string" && Object.prototype.hasOwnProperty.call(FRAME_TYPES, ft))) {
         throw new BadRequest(`frameTypes は ${Object.keys(FRAME_TYPES).join("・")} から1つ以上`);
       }
       if (!Array.isArray(frames) || !frames.every((f) => f && typeof f.id === "string")) {
