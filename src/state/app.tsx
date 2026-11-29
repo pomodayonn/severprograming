@@ -32,6 +32,10 @@ import { nameError } from "../lib/logic";
 
 /** 確認ダイアログのボタン。primary＝主な操作（紺）、danger＝消す操作（赤） */
 export interface Btn { label: string; value: string; primary?: boolean; danger?: boolean }
+export type NoteSaveOutcome =
+  | "failed"
+  | "unconfirmed"
+  | "sync-ok";
 interface Ctx {
   account: Student | null; ready: boolean;
   subjects: Subject[]; items: LearningItem[]; prerequisites: Prerequisite[]; notes: Note[]; tests: Test[]; materials: Material[];
@@ -42,10 +46,12 @@ interface Ctx {
   enter: (a: Student) => void;
   ask: (msg: string, buttons: Btn[]) => Promise<string>;
   askName: (title: string, initial?: string) => Promise<string | null>;
-  guard: () => Promise<boolean>; save: (itemId: string) => Promise<boolean>;
+  guard: () => Promise<boolean>;save: (itemId: string) => Promise<NoteSaveOutcome>;
   go: (r: Route) => Promise<void>; logout: () => Promise<void>;
   /** 11/23：ヘッダーの「最新にする」。canRefresh＝同期する設定があるか、refreshing＝受け取っている最中か */
   canRefresh: boolean; refreshing: boolean; refresh: () => Promise<void>;
+  retrying: boolean;
+  retrySync: () => Promise<void>;
 }
 const C = createContext<Ctx | null>(null);
 export const useApp = () => { const c = useContext(C); if (!c) throw new Error("AppProvider がありません"); return c; };
@@ -80,6 +86,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const aRef = useRef(account); aRef.current = account;
   const rRef = useRef(route); rRef.current = route; // ログアウトのとき、いまの画面IDを Controller に渡す
   const [refreshing, setRefreshing] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+
+  // 最新化と同期再試行の重複実行を防ぐ。
+  const syncBusy = useRef(false);
   const canRefresh = controller.syncManager.enabled; // .env に Neon の設定がないとき（端末だけで動かすとき）はボタンを出さない
 
   /** 科目・テスト・資料を Manager から読み直す（Controller → G003:loadSubjects）。追加・保存などのあとに呼ぶ */
@@ -124,14 +134,51 @@ export function AppProvider({ children }: { children: ReactNode }) {
     window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey);
   }, [dlg, pop]);
   /** ノートを保存する（Controller → NoteManager）。保存できたら読み直して下書きを消し、true を返す */
-  const save = useCallback(async (itemId: string) => {
-    const dr = dRef.current[itemId], sid = aRef.current?.studentId; if (!dr || !sid) return false;
-    const r = await controller.handleRequest("G004", "saveNote", { studentId: sid, itemId, parts: dr });
-    if (r.error) { toast(r.error); return false; } // 保存できなかったときは下書きを残す
+  const save = useCallback(async (
+    itemId: string
+  ): Promise<NoteSaveOutcome> => {
+    const dr = dRef.current[itemId];
+    const sid = aRef.current?.studentId;
+
+    if (!dr || !sid) return "failed";
+
+    const r = await controller.handleRequest(
+      "G004",
+      "saveNote",
+      {
+        studentId: sid,
+        itemId,
+        parts: dr,
+      }
+    );
+
+    // 端末への保存に失敗した場合は下書きを残す。
+    if (r.error) {
+      toast(r.error);
+      return "failed";
+    }
+
+    const result = r.data as
+      | { syncConfirmed: boolean }
+      | undefined;
+
     await reload();
-    setDrafts(p => { if (p[itemId] !== dr) return p; const n = { ...p }; delete n[itemId]; return n; }); // 保存中にさらに書いた分は残す
-    return true;
+
+    // 保存中に追加された下書きは消さない。
+    setDrafts(p => {
+      if (p[itemId] !== dr) return p;
+
+      const n = { ...p };
+      delete n[itemId];
+
+      return n;
+    });
+
+    return result?.syncConfirmed
+      ? "sync-ok"
+      : "unconfirmed";
   }, [reload]);
+
   /**
    * ノートの食い違い（11/24、UC-018 代替フロー(2)）。別の端末で、このノートがより新しく保存されていたら、どちらにするか選んでもらう。
    * 保存したとき・ネットにつながり直したとき・「最新にする」のときなど、SyncManager が見つけたらすぐに知らせてくる（NoteConflictListener）
@@ -142,12 +189,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
     asking.current.add(c.noteId);
     try {
       const name = c.itemName ? `「${c.itemName}」の` : "";
-      const choice = await ask(`別の端末で、${name}ノートがより新しく保存されています。どちらにしますか（「別の端末の内容にする」を選ぶと、この端末で変えた分は消えます）`,
-        [{ label: "上書きして保存", value: "mine", primary: true }, { label: "別の端末の内容にする", value: "theirs", danger: true }]);
+      const choice = await ask(
+        `別の端末で、${name}ノートが更新または削除された可能性があります。どちらにしますか（「別の端末の内容にする」を選ぶと、この端末で変えた分は消えます）`,
+        [
+          { label: "上書きして保存", value: "mine", primary: true },
+          { label: "別の端末の内容にする", value: "theirs", danger: true },
+          { label: "後で選ぶ", value: "cancel" },
+        ]
+      );
+
+      // 判断を保留した場合は競合情報を変更しない。
+      if (choice !== "mine" && choice !== "theirs") return;
+
+      // 確認中に別のアカウントへ切り替わった場合は処理しない。
+      if (aRef.current?.studentId !== sid) return;
       const r = await controller.handleRequest("G004", "resolveNoteConflict", { studentId: sid, itemId: c.itemId, choice: choice === "theirs" ? "theirs" : "mine" });
       if (r.error) { toast(r.error); return; }
-      if (choice === "theirs") { setDrafts(p => { if (!(c.itemId in p)) return p; const n = { ...p }; delete n[c.itemId]; return n; }); toast("別の端末の内容にしたよ"); }
-      else toast("上書きして保存したよ");
+      if (choice === "theirs") { setDrafts(p => { if (!(c.itemId in p)) return p; const n = { ...p }; delete n[c.itemId]; return n; }); toast("クラウドのノートを反映しました"); }
+      else toast("上書き保存処理が完了しました");
       await reload();
     } finally { asking.current.delete(c.noteId); }
   }, [ask, reload]);
@@ -163,7 +222,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const ids = Object.keys(dRef.current); if (!ids.length) return true;
     const v = await ask("保存していない変更があります", [{ label: "保存して移る", value: "save", primary: true }, { label: "保存せずに移る", value: "drop" }, { label: "キャンセル", value: "cancel" }]);
     if (v === "cancel") return false;
-    if (v === "save") { const ok = await Promise.all(ids.map(save)); if (ok.includes(false)) return false; toast("保存したよ"); } else setDrafts({});
+        if (v === "save") {
+      const results = await Promise.all(ids.map(save));
+
+      if (results.includes("failed")) {
+        return false;
+      }
+
+      if (results.includes("unconfirmed")) {
+        toast("端末に保存しました。クラウドへの同期は未確認です。");
+      } else {
+        toast("端末に保存しました。同期処理も完了しました。");
+      }
+    } else {
+      setDrafts({});
+    }
     return true;
   }, [ask, save]);
   const nav = useCallback((r: Route) => setRoute(r), []);
@@ -194,7 +267,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       r = await controller.handleRequest(s, "logoutButton", { clearLocal: true, force: true });
     }
     if (r.error) { toast(r.error); return; }
-    if (v === "clear") toast("この端末のデータを消してログアウトしたよ");
+    if (v === "clear") toast("端末のデータを削除してログアウトしました");
     close();
   }, [guard, ask, close]);
 
@@ -202,22 +275,89 @@ export function AppProvider({ children }: { children: ReactNode }) {
    * ヘッダーの「最新にする」（11/23）。ふだんはページを開き直しても30分は受け取り直さないので、
    * 別の端末で変えた分をすぐ見たいときに押す。保存していないノートがあれば、先に確認する（guard）
    */
-  const refresh = useCallback(async () => {
-    if (refreshing || !(await guard())) return;
+    const refresh = useCallback(async () => {
+    if (syncBusy.current) return;
+
+    syncBusy.current = true;
     setRefreshing(true);
+
     try {
-      const r = await controller.handleRequest(rRef.current.s, "refreshButton");
-      if (r.error) { toast(r.error); return; }
-      await reload(); toast("最新にしたよ");
-    } finally { setRefreshing(false); }
-  }, [refreshing, guard, reload]);
+      if (!(await guard())) return;
+
+      const r = await controller.handleRequest(
+        rRef.current.s,
+        "refreshButton"
+      );
+
+      if (r.error) {
+        toast(r.error);
+        return;
+      }
+
+      await reload();
+      toast("クラウドから更新しました");
+    } finally {
+      syncBusy.current = false;
+      setRefreshing(false);
+    }
+  }, [guard, reload]);
+
+    /** 端末に保存済みのデータについて同期を再試行する */
+  const retrySync = useCallback(async () => {
+    const sid = aRef.current?.studentId;
+
+    if (!sid || syncBusy.current) return;
+
+    syncBusy.current = true;
+    setRetrying(true);
+
+    try {
+      const r = await controller.handleRequest(
+        rRef.current.s,
+        "retrySyncButton"
+      );
+
+      // 同期中にアカウントが変わった場合は通知しない。
+      if (aRef.current?.studentId !== sid) return;
+
+      if (r.error) {
+        toast(r.error);
+        return;
+      }
+
+      const result = r.data as
+        | { syncConfirmed: boolean }
+        | undefined;
+
+      if (result?.syncConfirmed === true) {
+        toast("同期処理が完了しました");
+      } else {
+        toast("同期は未確認です。端末のデータは保持されています。");
+      }
+    } catch {
+      if (aRef.current?.studentId === sid) {
+        toast("同期を再試行できませんでした");
+      }
+    } finally {
+      syncBusy.current = false;
+      setRetrying(false);
+    }
+  }, []);
 
   // 関数はすべて同じものを使い回すので、memo した部品は subjects・materials などが変わったときだけ描き直る
-  const value = useMemo<Ctx>(() => ({
-    account, ready, ...db, loaded, reload, route, nav, drafts, setDraft, tmp, setTmp,
-    enter: open, ask, askName, guard, save, go, logout, canRefresh, refreshing, refresh,
-  }), [account, ready, db, loaded, reload, route, nav, drafts, setDraft, tmp, setTmp, open, ask, askName, guard, save, go, logout, canRefresh, refreshing, refresh]);
-
+    const value = useMemo<Ctx>(() => ({
+    account, ready, ...db, loaded, reload,
+    route, nav, drafts, setDraft, tmp, setTmp,
+    enter: open, ask, askName, guard, save,
+    go, logout, canRefresh, refreshing, refresh,
+    retrying, retrySync,
+  }), [
+    account, ready, db, loaded, reload,
+    route, nav, drafts, setDraft, tmp, setTmp,
+    open, ask, askName, guard, save,
+    go, logout, canRefresh, refreshing, refresh,
+    retrying, retrySync,
+  ]);
   const submitPop = () => {
     if (!pop) return;
     const err = nameError(pop.val, "名前"); // 11/23：Manager の checkName と同じルール（絵文字も1文字と数える）
@@ -231,7 +371,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       {pop && <div className="ov"><div className="dlg" role="dialog"><h3>{pop.title}</h3>
         <input autoFocus className="inp" value={pop.val} onChange={e => setPop({ ...pop, val: e.target.value, err: "" })} onKeyDown={e => { if (e.key === "Enter") submitPop(); }} placeholder="50文字まで" />
         {pop.err && <div className="err">{pop.err}</div>}
-        <div className="row"><button className="btn line" onClick={() => { pop.res(null); setPop(null); }}>やめる</button><button className="btn pri" onClick={submitPop}>決定</button></div></div></div>}
+        <div className="row"><button className="btn line" onClick={() => { pop.res(null); setPop(null); }}>キャンセル</button><button className="btn pri" onClick={submitPop}>決定</button></div></div></div>}
     </C.Provider>
   );
 }

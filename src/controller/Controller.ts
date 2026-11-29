@@ -122,6 +122,9 @@ export type RequestParams = {
 } & {
   // 「最新にする」もヘッダーのボタンなので、どの画面からでも（11/23）
   [S in Screen as `${S}:refreshButton`]: NoParams;
+} & {
+  // 保存済みデータの同期を再試行する。
+  [S in Screen as `${S}:retrySyncButton`]: NoParams;
 };
 type RequestKey = keyof RequestParams;
 /** 画面 S で使えるイベントID */
@@ -244,8 +247,8 @@ export class Controller {
         }
         case "G004:saveNote": { // ノートの「保存」（未保存のまま画面を移るときの「保存して移る」も）。parts は下書きの部品
           const { studentId, itemId, parts } = p("G004:saveNote");
-          await this.noteManager.saveParts(studentId, itemId, parts);
-          return {}; // 11/24：別の端末と食い違っていたら、送ったときに NoteConflictListener で画面に知らせが来る
+          const result = await this.noteManager.saveParts(studentId, itemId, parts);
+          return {data: result}; // 11/24：別の端末と食い違っていたら、送ったときに NoteConflictListener で画面に知らせが来る
         }
         case "G004:resolveNoteConflict": { // 11/24：食い違ったときに選んだ方にする（mine：上書きして保存、theirs：別の端末の内容にする）
           const { studentId, itemId, choice } = p("G004:resolveNoteConflict");
@@ -321,6 +324,15 @@ export class Controller {
       if (eventId === "refreshButton") {
         await this.accountManager.refresh();
         return {};
+      }
+      // 保存済みの端末データを再送信する。
+      // クラウドからの受け取りや端末データの置換は行わない。
+      if (eventId === "retrySyncButton") {
+        const syncConfirmed = await this.syncManager.sendAll();
+
+        return {
+          data: { syncConfirmed },
+        };
       }
       if (eventId === "logoutButton") {
         const { clearLocal = false, force = false } = (params ?? {}) as LogoutParams;

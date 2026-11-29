@@ -13,7 +13,14 @@ import { Question } from "../beans/Question";
 import { Attempt } from "../beans/Attempt";
 import { Answer } from "../beans/Answer";
 import { now } from "../beans/DateTime";
-import { del, get, getAllBy, put, recordDeletion } from "./idb";
+import {
+  get,
+  getAllBy,
+  putTracked,
+  deleteSyncedLeaf,
+  deleteTestBatch,
+  editStoredTest,
+} from "./idb";
 
 const toTest = (r: Test): Test => new Test({
   ...r,
@@ -34,21 +41,56 @@ export class TestDAO {
   /** テストを問題ごと保存する */
   async insert(test: Test): Promise<void> {
     const t = now();
-    await put("tests", new Test({
+    await putTracked("tests", new Test({
       ...test, createdAt: test.createdAt || t, updatedAt: t, questionCount: test.questions.length,
       questions: test.questions.map(q => new Question({ ...q, studentId: test.studentId, testId: test.testId, updatedAt: t })),
       attempts: [],
     }));
   }
-  /** 1回分の受験を、解答ごと保存する（初回も解き直しも） */
-  async insertAttempt(attempt: Attempt): Promise<void> {
-    await this.change(attempt.testId, (test, t) => {
-      test.attempts = [...test.attempts.filter(a => a.attemptId !== attempt.attemptId), new Attempt({
-        ...attempt, studentId: test.studentId, updatedAt: t,
-        answers: attempt.answers.map(x => new Answer({ ...x, studentId: test.studentId, attemptId: attempt.attemptId, updatedAt: t })),
-      })];
+   /**
+   * 受験番号を確定し、受験履歴と最終受験日時を
+   * 同時に保存する。
+   */
+  async insertAttempt(
+    testId: string,
+    build: (test: Test, t: string) => Attempt
+  ): Promise<Attempt> {
+    return this.change(testId, (test, t) => {
+      const attempt = build(test, t);
+
+      const nextNo = Math.max(
+        0,
+        ...test.attempts.map(a => a.attemptNo)
+      ) + 1;
+
+      const saved = new Attempt({
+        ...attempt,
+        testId,
+        studentId: test.studentId,
+        attemptNo: nextNo,
+        updatedAt: t,
+
+        answers: attempt.answers.map(x =>
+          new Answer({
+            ...x,
+            studentId: test.studentId,
+            attemptId: attempt.attemptId,
+            updatedAt: t,
+          })
+        ),
+      });
+
+      test.attempts = [
+        ...test.attempts,
+        saved,
+      ];
+
+      test.lastTakenAt = saved.takenAt;
+
+      return saved;
     });
   }
+
   /** そのテストの受験をすべて読み込む（1回目から順に） */
   async findAttempts(testId: string): Promise<Attempt[]> {
     return (await this.findById(testId))?.attempts ?? [];
@@ -57,9 +99,35 @@ export class TestDAO {
   async updateExplanation(testId: string, questionId: string, explanation: string): Promise<void> {
     await this.change(testId, (test, t) => { test.questions = test.questions.map(q => q.questionId === questionId ? new Question({ ...q, explanation, updatedAt: t }) : q); });
   }
-  /** 直した問題文と模範解答を保存する */
-  async updateQuestion(testId: string, questionId: string, questionText: string, modelAnswer: string): Promise<void> {
-    await this.change(testId, (test, t) => { test.questions = test.questions.map(q => q.questionId === questionId ? new Question({ ...q, questionText, modelAnswer, updatedAt: t }) : q); });
+    /**
+   * 直した問題文と模範解答を保存する。
+   * 内容が変更された場合は、古い解説を初期化する。
+   */
+  async updateQuestion(
+    testId: string,
+    questionId: string,
+    questionText: string,
+    modelAnswer: string
+  ): Promise<void> {
+    await this.change(testId, (test, t) => {
+      test.questions = test.questions.map(q => {
+        if (q.questionId !== questionId) {
+          return q;
+        }
+
+        const changed =
+          q.questionText !== questionText ||
+          q.modelAnswer !== modelAnswer;
+
+        return new Question({
+          ...q,
+          questionText,
+          modelAnswer,
+          explanation: changed ? null : q.explanation,// 内容が変わったら解説を初期化する
+          updatedAt: t,
+        });
+      });
+    });
   }
   /** 直した自分の解答を保存する */
   async updateAnswer(testId: string, attemptId: string, questionId: string, studentAnswer: string): Promise<void> {
@@ -75,19 +143,30 @@ export class TestDAO {
   }
   /** テストを1つ、問題・受験・解答ごと消す（11/23）。Neon では test を消すと question・attempt・answer も一緒に消える */
   async delete(testId: string): Promise<void> {
-    const t = await get<Test>("tests", testId); if (!t) return;
-    await del("tests", testId);
-    await recordDeletion("test", testId, t.studentId);
+    await deleteSyncedLeaf("tests", testId);
   }
-  /** 学習項目を消したときに、テストフォルダを中のテストごと消す（Neon では学習項目と一緒に消える） */
-  async deleteTestFolder(itemId: string): Promise<void> {
-    for (const t of await getAllBy<Test>("tests", "itemId", itemId)) await del("tests", t.testId);
+  /** 選択された全テストと削除ログを同じtxで処理する。欠落時はfalse。 */
+  async deleteMany(testIds: readonly string[]): Promise<boolean> {
+    return deleteTestBatch(testIds);
   }
 
-  /** テストを読み込んで書き換え、更新日時を新しくして保存する */
-  private async change(testId: string, f: (test: Test, t: string) => void): Promise<void> {
-    const test = await this.findById(testId); if (!test) throw new Error("テストが見つかりません");
-    const t = now(); f(test, t); test.updatedAt = t;
-    await put("tests", test);
+  /** テストの読み込み・変更・保存を一括処理する */
+  private async change<T>(
+    testId: string,
+    f: (test: Test, t: string) => T
+  ): Promise<T> {
+    return editStoredTest(testId, row => {
+      const test = toTest(row);
+      const t = now();
+
+      const result = f(test, t);
+
+      test.updatedAt = t;
+
+      return {
+        test,
+        result,
+      };
+    });
   }
 }

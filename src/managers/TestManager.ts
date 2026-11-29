@@ -56,17 +56,67 @@ export class TestManager {
     return { test: (await this.testDAO.findById(testId))!, shortage: Math.max(0, n - words.length) };
   }
 
-  /** G007 で作った送る内容（SendContent）を使い、AIで記述テストを作る */
-  async createEssayTest(itemId: string, studentId: string, content: SendContent, count: number): Promise<Test> {
-    if (!content.text.trim()) throw new TestError("先に「内容編集」で、送る内容を決めてください");
-    const qs = await makeEssay(content.text, clampQuestionCount(count));
-    if (!qs.length) throw new TestError("問題を作れませんでした。送る内容を見直してください");
+  /** AIで指定された問題数の記述テストを作る */
+  async createEssayTest(
+    itemId: string,
+    studentId: string,
+    content: SendContent,
+    count: number
+  ): Promise<Test> {
+    if (!content.text.trim()) {
+      throw new TestError(
+        "先に「内容編集」で、送る内容を決めてください"
+      );
+    }
+
+    const requested = clampQuestionCount(count);
+
+    const qs = await makeEssay(
+      content.text,
+      requested
+    );
+
+    // 不完全なテストを保存しない。
+    if (
+      !Array.isArray(qs) ||
+      qs.length !== requested ||
+      qs.some(q =>
+        typeof q?.q !== "string" ||
+        typeof q?.a !== "string" ||
+        !q.q.trim() ||
+        !q.a.trim()
+      )
+    ) {
+      throw new TestError(
+        "指定された問題数の有効な問題を生成できませんでした。送る内容を見直してください"
+      );
+    }
+
     const testId = newId();
+
     const test = new Test({
-      testId, studentId, itemId, testType: TestType.ESSAY, questionCount: qs.length, createdAt: now(),
-      questions: qs.map((q, i) => new Question({ questionId: newId(), testId, studentId, number: i + 1, questionText: q.q, modelAnswer: q.a })),
+      testId,
+      studentId,
+      itemId,
+      testType: TestType.ESSAY,
+      questionCount: qs.length,
+      createdAt: now(),
+
+      questions: qs.map((q, i) =>
+        new Question({
+          questionId: newId(),
+          testId,
+          studentId,
+          number: i + 1,
+          questionText: q.q.trim(),
+          modelAnswer: q.a.trim(),
+        })
+      ),
     });
-    await this.testDAO.insert(test); await this.sync();
+
+    await this.testDAO.insert(test);
+    await this.sync();
+
     return (await this.testDAO.findById(testId))!;
   }
 
@@ -81,28 +131,51 @@ export class TestManager {
   /** テストを消す（G011 の「削除」、11/23）。中の問題・受験・解答も一緒に消える。まとめて消しても、Neon に送るのは最後に1回 */
   async deleteTests(testIds: readonly string[]): Promise<void> {
     if (!testIds.length) throw new TestError("消すテストを選んでください");
-    for (const id of testIds) await this.getTest(id); // 1つでもなければ「テストが見つかりません」（どれも消さない）
-    for (const id of testIds) await this.testDAO.delete(id);
+    if (!await this.testDAO.deleteMany(testIds)) throw new TestError("テストが見つかりません");
     await this.sync();
   }
 
-  /**
-   * 解答を受け取り、意味→用語のテストなら採点する。
-   * 初回も解き直しも、解くたびに新しい Attempt（受験）として保存し、最終受験日時も更新する
+   /**
+   * 解答を採点し、新しい受験として保存する。
+   * 受験番号と最終受験日時は保存時に確定する。
    */
-  async submitAnswers(testId: string, answers: string[]): Promise<Attempt> {
-    const test = await this.getTest(testId), t = now();
+  async submitAnswers(
+    testId: string,
+    answers: string[]
+  ): Promise<Attempt> {
     const attemptId = newId();
-    const attempt = new Attempt({
-      attemptId, testId, studentId: test.studentId, attemptNo: test.attempts.length + 1, takenAt: t,
-      answers: inOrder(test).map((q, i) => new Answer({ // answers は問題番号の順に並んでいる
-        answerId: newId(), attemptId, questionId: q.questionId, studentId: test.studentId, studentAnswer: answers[i] ?? "", answeredAt: t,
-        correct: test.testType === TestType.MEANING_TO_TERM ? this.gradeMeaningToTerm(answers[i] ?? "", q.modelAnswer) : null,
-      })),
-    });
-    await this.testDAO.insertAttempt(attempt);
-    await this.testDAO.updateLastTaken(testId, t);
+
+    const attempt = await this.testDAO.insertAttempt(
+      testId,
+      (test, t) => new Attempt({
+        attemptId,
+        testId,
+        studentId: test.studentId,
+        takenAt: t,
+
+        answers: inOrder(test).map((q, i) =>
+          new Answer({
+            answerId: newId(),
+            attemptId,
+            questionId: q.questionId,
+            studentId: test.studentId,
+            studentAnswer: answers[i] ?? "",
+            answeredAt: t,
+
+            correct:
+              test.testType === TestType.MEANING_TO_TERM
+                ? this.gradeMeaningToTerm(
+                    answers[i] ?? "",
+                    q.modelAnswer
+                  )
+                : null,
+          })
+        ),
+      })
+    );
+
     await this.sync();
+
     return attempt;
   }
 
@@ -127,14 +200,57 @@ export class TestManager {
   }
 
   /** AIに1問を作り直してもらう（記述テストだけ・1回分）。追加の指示が空なら、その問題を最初から作り直す */
-  async regenerateQuestion(testId: string, questionId: string, extra: string): Promise<Question> {
+    async regenerateQuestion(
+    testId: string,
+    questionId: string,
+    extra: string
+  ): Promise<Question> {
     const test = await this.getTest(testId);
-    if (test.testType !== TestType.ESSAY) throw new TestError("AIで作り直せるのは記述テストだけです");
+
+    if (test.testType !== TestType.ESSAY) {
+      throw new TestError(
+        "AIで作り直せるのは記述テストだけです"
+      );
+    }
+
     const q = await this.question(testId, questionId);
+
     checkLength(q.questionText + q.modelAnswer + extra);
-    const r = await aiRegenerate({ q: q.questionText, a: q.modelAnswer }, extra.trim());
-    await this.testDAO.updateQuestion(testId, questionId, r.q, r.a); await this.sync();
-    return new Question({ ...q, questionText: r.q, modelAnswer: r.a });
+
+    const r = await aiRegenerate(
+      {
+        q: q.questionText,
+        a: q.modelAnswer,
+      },
+      extra.trim()
+    );
+
+    // AIの応答に問題文や模範解答がない場合は保存しない。
+    if (
+      typeof r?.q !== "string" ||
+      typeof r?.a !== "string" ||
+      !r.q.trim() ||
+      !r.a.trim()
+    ) {
+      throw new TestError(
+        "有効な問題を生成できませんでした"
+      );
+    }
+
+    await this.testDAO.updateQuestion(
+      testId,
+      questionId,
+      r.q,
+      r.a
+    );
+
+    // 古いQuestionから作り直すのではなく、
+    // DAOで実際に保存された問題を取得する。
+    const saved = await this.question(testId, questionId);
+
+    await this.sync();
+
+    return saved;
   }
 
   /** 保存済みの自分の解答を、受験を指定して書き直す。採点がある「意味→用語」のテストでは使えない */
