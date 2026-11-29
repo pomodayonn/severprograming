@@ -25,6 +25,7 @@ import { explain as aiExplain, makeEssay, regenerateQuestion as aiRegenerate } f
 import { AppError, SEND_LIMIT, newId, pushQuietly, type ChangePusher } from "./common";
 import { clampQuestionCount, isCorrect, shuffle } from "../lib/logic";
 import { wordQuestions } from "../lib/wordTest";
+import { resultEditBasis, RESULT_EDIT_CHANGED } from "../lib/testHistory";
 
 /** 画面に出す文を持ったエラー */
 export class TestError extends AppError {}
@@ -222,18 +223,19 @@ export class TestManager {
   // ---------- 1問ずつ直す（G010 と、G011 から開いた過去の結果） ----------
 
   /** 問題文と模範解答を手で書き直す（記述テストだけ。単語テストの間違いはノートの単語枠で直す） */
-  async editQuestion(testId: string, questionId: string, questionText: string, modelAnswer: string): Promise<void> {
+  async editQuestion(testId: string, questionId: string, questionText: string, modelAnswer: string, basis?: string): Promise<void> {
     const test = await this.getTest(testId);
     if (test.testType !== TestType.ESSAY) throw new TestError("単語テストの問題は、ノートの単語枠で直してください");
     if (!questionText.trim() || !modelAnswer.trim()) throw new TestError("問題文と模範解答を入力してください");
-    await this.testDAO.updateQuestion(testId, questionId, questionText.trim(), modelAnswer.trim()); await this.sync();
+    await this.testDAO.updateQuestion(testId, questionId, questionText.trim(), modelAnswer.trim(), basis); await this.sync();
   }
 
   /** AIに1問を作り直してもらう（記述テストだけ・1回分）。追加の指示が空なら、その問題を最初から作り直す */
     async regenerateQuestion(
     testId: string,
     questionId: string,
-    extra: string
+    extra: string,
+    basis?: string
   ): Promise<Question> {
     const test = await this.getTest(testId);
 
@@ -243,6 +245,7 @@ export class TestManager {
       );
     }
 
+    if (basis !== undefined && resultEditBasis(test, questionId) !== basis) throw new TestError(RESULT_EDIT_CHANGED);
     const q = this.questionIn(test, questionId);
 
     checkLength(q.questionText + q.modelAnswer + extra);
@@ -268,7 +271,7 @@ export class TestManager {
     }
 
     // AI呼出前の問題と同じ内容か、保存tx内で照合する。
-    const saved = await this.testDAO.applyGeneratedQuestion(test, questionId, r.q.trim(), r.a.trim());
+    const saved = await this.testDAO.applyGeneratedQuestion(test, questionId, r.q.trim(), r.a.trim(), basis);
 
     await this.sync();
 
@@ -276,20 +279,21 @@ export class TestManager {
   }
 
   /** 保存済みの自分の解答を、受験を指定して書き直す。採点がある「意味→用語」のテストでは使えない */
-  async editAnswer(testId: string, attemptId: string, questionId: string, studentAnswer: string): Promise<void> {
+  async editAnswer(testId: string, attemptId: string, questionId: string, studentAnswer: string, basis?: string): Promise<void> {
     const test = await this.getTest(testId);
     if (!this.canEditAnswer(test.testType)) throw new TestError("「意味→用語」のテストは採点があるので、解答は直せません");
-    await this.testDAO.updateAnswer(testId, attemptId, questionId, studentAnswer); await this.sync();
+    await this.testDAO.updateAnswer(testId, attemptId, questionId, studentAnswer, basis); await this.sync();
   }
 
   /** 解説を手で書き直す（すべてのテスト） */
-  async editExplanation(testId: string, questionId: string, explanation: string): Promise<void> {
-    await this.testDAO.updateExplanation(testId, questionId, explanation.trim()); await this.sync();
+  async editExplanation(testId: string, questionId: string, explanation: string, basis?: string): Promise<void> {
+    await this.testDAO.updateExplanation(testId, questionId, explanation.trim(), basis); await this.sync();
   }
 
   /** AIに解説を作り直してもらう（1回分）。追加の指示が空なら最初から作り直す */
-  async regenerateExplanation(testId: string, questionId: string, extra: string): Promise<string> {
+  async regenerateExplanation(testId: string, questionId: string, extra: string, basis?: string): Promise<string> {
     const test = await this.getTest(testId);
+    if (basis !== undefined && resultEditBasis(test, questionId) !== basis) throw new TestError(RESULT_EDIT_CHANGED);
     const q = this.questionIn(test, questionId);
     checkLength(q.questionText + q.modelAnswer + extra);
     const text = await aiExplain({ q: q.questionText, a: q.modelAnswer }, extra.trim());

@@ -7,6 +7,7 @@ import { TestManager } from "../../src/managers/TestManager";
 import { Test } from "../../src/beans/Test";
 import { Question } from "../../src/beans/Question";
 import { TestType } from "../../src/enums/TestType";
+import { resultEditBasis } from "../../src/lib/testHistory";
 vi.mock("../../src/services/ai", () => ({ explain: vi.fn(), regenerateQuestion: vi.fn(), makeEssay: vi.fn() }));
 const sid = "student-1", tid = "test-1", qid = "q1";
 const dao = new TestDAO();
@@ -71,5 +72,25 @@ describe("手動編集の対象と所有者の検証", () => {
     expect(saved.attempts[0].answers[0].studentAnswer).toBe("");
     expect(saved.attempts[1]).toEqual(other);
     expect(sync.pushChanges).toHaveBeenCalledOnce();
+  });
+});
+
+describe("編集開始時点の版の検証", () => {
+  it("古い問題編集は保存txで拒否し、受験と未送信版を保持する", async () => {
+    const basis = resultEditBasis((await state()).test!, qid)!;
+    await dao.updateQuestion(tid, qid, "別の端末の問題", "別の解答");
+    await rejectWithoutChange(() => manager.editQuestion(tid, qid, "古い編集", "古い解答", basis));
+  });
+  it("古い解答編集は先に保存された解答と版を保持する", async () => {
+    const basis = resultEditBasis((await state()).test!, qid, aid)!;
+    await dao.updateAnswer(tid, aid, qid, "新しい解答");
+    await rejectWithoutChange(() => manager.editAnswer(tid, aid, qid, "古い解答", basis));
+  });
+  it("AI待機中に新規受験が保存された場合は問題を置き換えない", async () => {
+    const expected = (await state()).test!;
+    const basis = resultEditBasis(expected, qid)!;
+    await manager.submitAnswers(tid, ["追加受験"]);
+    sync.pushChanges.mockClear();
+    await rejectWithoutChange(() => dao.applyGeneratedQuestion(expected, qid, "新問題", "新解答", basis));
   });
 });

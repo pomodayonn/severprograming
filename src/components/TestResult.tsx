@@ -9,7 +9,8 @@ import { useEffect, useState } from "react";
 import { useScreenOperation } from "../lib/screenOperation";
 import { Redirect, useApp } from "../state/app";
 import { fmt } from "../lib/logic";
-import { answerOf, attemptsOf, questionsOf } from "../lib/select";
+import { attemptsOf, questionsOf } from "../lib/select";
+import { historyAnswers, historyScore, resultEditBasis, RESULT_EDIT_CHANGED } from "../lib/testHistory";
 import { addLocalUsage, useAiRemaining } from "../services/ai";
 import { controller } from "../controller/Controller";
 import { TestType } from "../enums/TestType";
@@ -22,13 +23,13 @@ import { KIND } from "./testCommon";
 type Fix = "question" | "answer" | "expl";
 
 export function TestResult() {
-  const { tests, reload, route, go, account, isCurrentView } = useApp();
+  const { tests, reload, route, go, account, isCurrentView, ask } = useApp();
   const test = tests.find(t => t.testId === route.testId);
   const [selectedQuestion, setSelectedQuestion] = useState(""), [msg, setMsg] = useState("");
   const { remaining, status, label, refresh } = useAiRemaining();
   const [attemptId, setAttemptId] = useState("");
   const [fix, setFix] = useState<Fix | null>(null), [f1, setF1] = useState(""), [f2, setF2] = useState(""), [extra, setExtra] = useState("");
-  const [editTarget, setEditTarget] = useState("");
+  const [editTarget, setEditTarget] = useState<string | null>(null);
   const [wait, setWait] = useState("");
   const online = useOnline();
   const operation = useScreenOperation(() => isCurrentView(route, account));
@@ -47,9 +48,10 @@ export function TestResult() {
   const atts = attemptsOf(test);
   const att = atts.find(a => a.attemptId === attemptId) ?? atts[atts.length - 1];
   const scored = test.testType === TestType.MEANING_TO_TERM;
-  const mine = answerOf(att, q.questionId);
+  const history = historyAnswers(test, att);
+  const mine = history?.get(q.questionId);
   const essay = test.testType === TestType.ESSAY, canAnswer = !scored && !!att && !!mine;
-  const targetFor = (f: Fix) => JSON.stringify([q.questionId, f === "answer" ? att?.attemptId : null]);
+  const targetFor = (f: Fix) => f === "answer" && !att ? null : resultEditBasis(test, q.questionId, f === "answer" ? att?.attemptId : undefined);
   const run = async (work: (token: symbol) => Promise<void>, ai = false, waiting = "") => {
     const token = operation.begin();
     if (token === null) return;
@@ -75,17 +77,21 @@ export function TestResult() {
     }, true, "AI解説を作成中");
   };
   const open = (f: Fix) => {
-    setFix(f); setEditTarget(targetFor(f)); setMsg(""); setExtra("");
+    const basis = targetFor(f);
+    if (basis === null) return setMsg(RESULT_EDIT_CHANGED);
+    setFix(f); setEditTarget(basis); setMsg(""); setExtra("");
     if (f === "question") { setF1(q.questionText); setF2(q.modelAnswer); }
     else if (f === "answer") { setF1(mine?.studentAnswer ?? ""); setF2(""); }
     else { setF1(q.explanation ?? ""); setF2(""); }
   };
-  const close = () => { setFix(null); setEditTarget(""); setMsg(""); };
+  const close = () => { setFix(null); setEditTarget(null); setMsg(""); };
   const saveFix = async () => {
     if (!fix || busy) return;
-    if (editTarget !== targetFor(fix) || (fix === "question" && !essay) || (fix === "answer" && !canAnswer)) return setMsg("編集対象が変わりました。編集を開き直してください。");
+    if (editTarget === null || editTarget !== targetFor(fix) || (fix === "question" && !essay) || (fix === "answer" && !canAnswer)) return setMsg("編集対象が変わりました。編集を開き直してください。");
     await run(async token => {
-      const p = { testId: test.testId, questionId: q.questionId };
+      if (fix === "question" && atts.length && await ask("問題・模範解答の変更は過去の結果画面にも反映されます。受験時点の問題は保存されていません。変更しますか？", [{ label: "変更する", value: "ok", primary: true }, { label: "キャンセル", value: "no" }]) !== "ok") return;
+      if (!operation.active(token)) return;
+      const p = { testId: test.testId, questionId: q.questionId, basis: editTarget };
       const r = fix === "question" ? await controller.handleRequest("G010", "editQuestion", { ...p, question: f1, modelAnswer: f2 })
         : fix === "answer" ? await controller.handleRequest("G010", "editAnswer", { ...p, attemptId: att?.attemptId ?? "", answer: f1 })
         : await controller.handleRequest("G010", "editExplanation", { ...p, explanation: f1 });
@@ -98,11 +104,13 @@ export function TestResult() {
   };
   const aiFix = async () => {
     if (busy || (fix !== "question" && fix !== "expl")) return;
-    if (editTarget !== targetFor(fix) || (fix === "question" && !essay)) return setMsg("編集対象が変わりました。編集を開き直してください。");
+    if (editTarget === null || editTarget !== targetFor(fix) || (fix === "question" && !essay)) return setMsg("編集対象が変わりました。編集を開き直してください。");
     if (remaining !== null && remaining < 1) return setMsg("本日のAI利用上限に達しました");
     if (!online) return setMsg("オフラインです。AIでの再生成には接続が必要です。");
     await run(async token => {
-      const p = { testId: test.testId, questionId: q.questionId, extra };
+      if (fix === "question" && atts.length && await ask("問題を再生成すると過去の結果画面の問題・模範解答も変わります。受験時点の問題は保存されていません。続けますか？", [{ label: "再生成する", value: "ok", primary: true }, { label: "キャンセル", value: "no" }]) !== "ok") return;
+      if (!operation.active(token)) return;
+      const p = { testId: test.testId, questionId: q.questionId, extra, basis: editTarget };
       const r = fix === "question" ? await controller.handleRequest("G010", "regenerateQuestion", p) : await controller.handleRequest("G010", "regenerateExplanation", p);
       if (!r.error) addLocalUsage(1);
       if (!operation.active(token)) return;
@@ -112,11 +120,8 @@ export function TestResult() {
       close(); toast("AIで再生成し、端末に保存しました");
     }, true, "AIで再生成中");
   };
-  const answers = att?.answers ?? [];
-  const completeScore = scored && !!att && answers.length === qs.length &&
-    new Set(qs.map(x => x.questionId)).size === qs.length &&
-    qs.every(x => answers.filter(a => a.questionId === x.questionId && typeof a.correct === "boolean").length === 1);
-  const okCount = completeScore ? answers.filter(a => a.correct === true).length : null;
+  const score = historyScore(test, att);
+  const okCount = score?.ok ?? null;
   return <Shell right={<><div className="box" style={{ marginTop: 0 }}><h3>模範解答</h3><div>{att || list ? q.modelAnswer : "（解答するとここに表示されます）"}</div></div>
       <span className="row" style={{ alignSelf: "flex-end" }}><button className="btn line" disabled={busy} onClick={() => fix ? close() : open(essay ? "question" : canAnswer ? "answer" : "expl")}>{fix ? "編集を閉じる" : "編集"}</button><button className="btn ai" disabled={busy || !!q.explanation || !online} onClick={expl}>AI解説を作成</button></span>
       <div className="mute">本日のAI利用：{label} {status === "error" && <button className="btn sm line" disabled={busy} onClick={() => void refresh()}>再取得</button>}</div>
@@ -137,10 +142,10 @@ export function TestResult() {
     center={<>
       <div className="row"><h2 style={{ margin: 0 }}>結果</h2>{okCount !== null && <b>{okCount} / {qs.length} 問正解</b>}{okCount !== null && qs.length > 0 && <span className="score" role="img" aria-label={`正解率 ${Math.round(okCount / qs.length * 100)}%`}><i style={{ width: `${okCount / qs.length * 100}%` }} /></span>}<span className="mute">{KIND[test.testType]}{att ? `　第${att.attemptNo}回　${fmt(att.takenAt)}` : list ? `　最後に解いた日時 ${fmt(test.lastTakenAt)}` : ""}</span>
         {atts.length > 1 && <select className="inp" style={{ width: "auto", display: "inline-block", margin: 0 }} disabled={busy} value={att?.attemptId ?? ""} onChange={e => { setAttemptId(e.target.value); close(); }} aria-label="受験を選ぶ">{atts.map(a => <option key={a.attemptId} value={a.attemptId}>第{a.attemptNo}回（{fmt(a.takenAt)}）</option>)}</select>}</div>
-      {scored && att && !completeScore && <p className="mute">採点記録の対応を確認できないため、合計点を表示できません。</p>}
-      {essay && att && <p className="mute">問題文と模範解答は現在の内容です。受験後に編集された場合、受験時と異なります。</p>}
-      <div className="qtabs" style={{ marginTop: 8 }}>{qs.map((x, i) => { const r = scored && att ? answerOf(att, x.questionId)?.correct : undefined; return <button key={x.questionId} className={"btn sm" + (i === idx ? " fill" : " line") + (r === true ? " okb" : r === false ? " ngb" : "")} disabled={busy} onClick={() => { setSelectedQuestion(x.questionId); close(); }} aria-label={`第${i + 1}問${r === true ? "（正解）" : r === false ? "（不正解）" : ""}`}>第{i + 1}問{r === true ? " ○" : r === false ? " ×" : ""}</button>; })}</div>
+      {att && !history && <p className="err">受験記録と問題の対応を確認できません。解答・採点結果は表示せず、保存済みのデータは変更しません。</p>}
+      {att && <p className="mute">問題文・模範解答・解説は現在の内容です。受験当時の版は保存されていません。点数は保存された採点記録です。</p>}
+      <div className="qtabs" style={{ marginTop: 8 }}>{qs.map((x, i) => { const r = scored && att ? history?.get(x.questionId)?.correct : undefined; return <button key={x.questionId} className={"btn sm" + (i === idx ? " fill" : " line") + (r === true ? " okb" : r === false ? " ngb" : "")} disabled={busy} onClick={() => { setSelectedQuestion(x.questionId); close(); }} aria-label={`第${i + 1}問${r === true ? "（正解）" : r === false ? "（不正解）" : ""}`}>第{i + 1}問{r === true ? " ○" : r === false ? " ×" : ""}</button>; })}</div>
       <div className="vbox"><h3>自分の解答</h3><div className="mute">問題</div><div style={{ marginBottom: 8 }}>{q.questionText}</div>
-        {att ? <div style={{ whiteSpace: "pre-wrap" }}>{mine?.studentAnswer || "（未回答）"}　{scored && (mine?.correct === true ? <span className="ok">正解</span> : mine?.correct === false ? <span className="ng">不正解</span> : <span className="mute">判定不明</span>)}</div> : <p className="mute">受験履歴がありません。「解き直し」から受験できます。</p>}</div>
+        {att ? !history ? <p className="mute">解答を確認できません。</p> : <div style={{ whiteSpace: "pre-wrap" }}>{mine?.studentAnswer || "（未回答）"}　{scored && (mine?.correct === true ? <span className="ok">正解</span> : mine?.correct === false ? <span className="ng">不正解</span> : <span className="mute">判定不明</span>)}</div> : <p className="mute">受験履歴がありません。「解き直し」から受験できます。</p>}</div>
       <div className="bar2"><button className="btn line" disabled={busy} onClick={() => go({ s: "G004", ...base })}>終了</button><button className="btn pri" disabled={busy} onClick={() => go({ s: "G011", ...base })}>テスト一覧へ戻る</button></div></>} />;
 }
