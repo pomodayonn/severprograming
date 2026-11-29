@@ -67,6 +67,6 @@ export class NotePart {
 
   /** 図形の形を変更する */
   static shapePatch(shape: ShapeKind): Partial<NotePart> {
-      return { shape };
+      return { shape, text: shape };
   }
 }

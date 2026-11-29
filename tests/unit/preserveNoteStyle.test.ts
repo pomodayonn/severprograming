@@ -128,6 +128,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+function missingShapeResponse(method: "GET" | "POST") {
+  const error = method === "GET" ? { code: "42703", message: "column note_part.shape does not exist" } :
+    { code: "PGRST204", message: "Could not find the 'shape' column of 'note_part' in the schema cache" };
+  return new Response(JSON.stringify(error), { status: 400 });
+}
+
 function setup() {
    const auth = {
     neon: true,
@@ -161,6 +167,11 @@ function setup() {
 
   const failures = {
     schema: false,
+    missingShape: false,
+    missingStyle: false,
+    shapeDisappearsOnPost: false,
+    cacheOnly: false,
+    postCacheOnly: false,
     partSave: false,
     extraPart: false,
     extraWord: false,
@@ -185,11 +196,16 @@ function setup() {
         method === "GET" &&
         path === "/note_part?select=shape,style&limit=1"
       ) {
+        if (failures.cacheOnly) return missingShapeResponse("POST");
+        if (failures.missingShape) return missingShapeResponse("GET");
         return new Response("[]", {
           status: failures.schema ? 400 : 200,
         });
       }
 
+      if (method === "GET" && path === "/note_part?select=style&limit=1") {
+        return new Response("[]", { status: failures.missingStyle ? 400 : 200 });
+      }
       if (method === "GET" && parsed.pathname === "/note_part") {
         const rows = failures.extraPart ? [{ part_id: "extra", note_id: note.noteId, student_id: studentId }] : remoteParts;
         return new Response(JSON.stringify(rows), { status: 200 });
@@ -209,6 +225,11 @@ function setup() {
 
       // ノート部品の保存
       if (method === "POST" && path === "/note_part") {
+        if (failures.postCacheOnly && body.some((r: Record<string, unknown>) => "shape" in r)) return missingShapeResponse("POST");
+        if (failures.shapeDisappearsOnPost && body.some((r: Record<string, unknown>) => "shape" in r)) {
+          failures.missingShape = true;
+          return missingShapeResponse("POST");
+        }
         if (!failures.partSave && !failures.missingAfterSave) remoteParts = body;
         return new Response(null, {
           status: failures.partSave ? 400 : 204,
@@ -317,6 +338,7 @@ describe("SYNC-03：ノートの書式情報を保護する", () => {
         expect.objectContaining({
           part_id: "part-2",
           shape: "ellipse",
+          text: "ellipse",
           style: "",
         }),
       ])
@@ -387,5 +409,45 @@ describe("P0：ノートの遠隔削除を保留", () => {
     expect(calls.some(c => c.method === "DELETE")).toBe(false);
     expect(acknowledgePendingUpdate).not.toHaveBeenCalled();
     expect(put).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("shape列だけがない旧環境の互換送信", () => {
+  it.each(["missingShape", "shapeDisappearsOnPost"] as const)("%sでも図形と書式を保持して送信する", async key => {
+    const { sync, calls, failures } = setup();
+    failures[key] = true;
+    expect(await sync.sendAll()).toBe(true);
+    const posts = calls.filter(c => c.method === "POST" && c.path === "/note_part");
+    expect(posts).toHaveLength(key === "missingShape" ? 1 : 2);
+    const rows = posts[posts.length - 1].body as Record<string, unknown>[];
+    expect(rows.every(row => !("shape" in row))).toBe(true);
+    expect(rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ part_id: "part-1", text: "テスト用の文字", style }),
+      expect.objectContaining({ part_id: "part-2", text: "ellipse", style: "" }),
+    ]));
+    expect(calls.some(c => c.method === "DELETE")).toBe(false);
+    expect(acknowledgePendingUpdate).toHaveBeenCalledTimes(1);
+  });
+  it("GETがキャッシュエラーだけなら列欠落と断定しない", async () => {
+    const { sync, calls, failures } = setup();
+    failures.cacheOnly = true;
+    expect(await sync.sendAll()).toBe(false);
+    expect(calls.every(c => c.method === "GET")).toBe(true);
+    expect(acknowledgePendingUpdate).not.toHaveBeenCalled();
+  });
+  it("POSTがキャッシュエラーでも再確認で列が存在するなら再送しない", async () => {
+    const { sync, calls, failures } = setup();
+    failures.postCacheOnly = true;
+    expect(await sync.sendAll()).toBe(false);
+    expect(calls.filter(c => c.method === "POST" && c.path === "/note_part")).toHaveLength(1);
+    expect(acknowledgePendingUpdate).not.toHaveBeenCalled();
+  });
+  it("shapeに加えてstyleも確認できない場合は送信しない", async () => {
+    const { sync, calls, failures } = setup();
+    failures.missingShape = failures.missingStyle = true;
+    expect(await sync.sendAll()).toBe(false);
+    expect(calls.every(c => c.method === "GET")).toBe(true);
+    expect(acknowledgePendingUpdate).not.toHaveBeenCalled();
   });
 });
