@@ -700,6 +700,31 @@ describe("SYNC-13：受信データの親子関係検証", () => {
     expect(replaceStudentData).toHaveBeenCalledOnce();
   });
 
+  const incompleteAttempts: [string, string, (data: Record<string, Record<string, unknown>[]>) => void][] = [
+    ["解答行欠落", "answer の解答数不一致", d => { d.answer = []; }],
+    ["一部の解答だけ受信", "answer の解答数不一致", d => { d.test[0].question_count = 2; d.question.push({ question_id: "q2", test_id: "t1", number: 2 }); }],
+    ["同じ問題の解答重複", "answer の問題重複", d => { d.answer.push({ ...d.answer[0], answer_id: "a2" }); }],
+    ["問題番号重複", "question.number の不整合", d => { d.test[0].question_count = 2; d.question.push({ question_id: "q2", test_id: "t1", number: 1 }); }],
+    ["範囲外の問題番号", "question.number の不整合", d => { d.question[0].number = 2; }],
+    ["受験番号重複", "attempt.attempt_no の不整合", d => { d.attempt.push({ attempt_id: "r2", test_id: "t1", attempt_no: 1 }); }],
+    ["不正な受験番号", "attempt.attempt_no の不整合", d => { d.attempt[0].attempt_no = 0; }],
+  ];
+  it.each(incompleteAttempts)("%s の受信は置換前に拒否する", async (_label, message, change) => {
+    const { sync, data } = graphSetup();
+    change(data);
+    await expect(sync.pullAll()).rejects.toThrow(message);
+    expect(replaceStudentData).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
+    expect(del).not.toHaveBeenCalled();
+    expect(sync.lastSyncedAt).toBeNull();
+  });
+  it("空解答・受験番号の欠番があっても全問の解答行があれば取り込む", async () => {
+    const { sync, data } = graphSetup();
+    data.answer[0].student_answer = "";
+    data.attempt[0].attempt_no = 3;
+    await sync.pullAll();
+    expect(replaceStudentData).toHaveBeenCalledOnce();
+  });
   it("問題数が不足していれば最新化しない", async () => {
     const { sync, data } = graphSetup();
 

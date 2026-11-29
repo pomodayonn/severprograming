@@ -267,6 +267,41 @@ function validateReceivedGraph(
       fail("test.question_count の不一致");
     }
   }
+
+  // 問題数だけでなく問題番号・受験番号・受験ごとの解答集合を確認する。
+  // 全問の解答行は空文字の解答を含めて受験時に保存される。
+  const questionNumbers = new Set<string>();
+  for (const q of data.question) {
+    const number = q.number;
+    const total = tests.get(String(q.test_id))!.question_count as number;
+    const key = JSON.stringify([q.test_id, number]);
+    if (typeof number !== "number" || !Number.isSafeInteger(number) || number < 1 || number > total || questionNumbers.has(key)) {
+      fail("question.number の不整合");
+    }
+    questionNumbers.add(key);
+  }
+  const attemptNumbers = new Set<string>();
+  for (const a of data.attempt) {
+    const number = a.attempt_no;
+    const key = JSON.stringify([a.test_id, number]);
+    if (typeof number !== "number" || !Number.isSafeInteger(number) || number < 1 || attemptNumbers.has(key)) {
+      fail("attempt.attempt_no の不整合");
+    }
+    attemptNumbers.add(key);
+  }
+  const answered = new Map<string, Set<string>>();
+  for (const a of data.answer) {
+    const id = String(a.attempt_id), qid = String(a.question_id);
+    const keys = answered.get(id) ?? new Set<string>();
+    if (keys.has(qid)) fail("answer の問題重複");
+    keys.add(qid);
+    answered.set(id, keys);
+  }
+  for (const [id, a] of attempts) {
+    if ((answered.get(id)?.size ?? 0) !== counts.get(String(a.test_id))) {
+      fail("answer の解答数不一致");
+    }
+  }
 }
 
 /** SYNC-14c: 削除ログ全件を検証し、通信前に対象パスを確定する。
@@ -368,23 +403,51 @@ function validateOutgoingChildren(sid: string, notes: Note[], tests: Test[]): vo
       }
     }
   }
+  // 不完全なテストを送って、遠隔で先行テーブルだけ成功することを防ぐ。
+  // 今回送るテスト間でも子の主キーが衝突していないか確認する。
+  const questionKeys = new Set<string>(), attemptKeys = new Set<string>(), answerKeys = new Set<string>();
+  const invalid = (detail: string): never => {
+    throw new SyncError(`送信データのテスト整合性を確認できません（${detail}）`);
+  };
+  const uniqueKey = (keys: Set<string>, id: string, detail: string): void => {
+    if (typeof id !== "string" || !id.trim() || keys.has(id)) invalid(detail);
+    keys.add(id);
+  };
   for (const test of tests) {
-    const questionIds = new Set<string>();
+    if (!Number.isSafeInteger(test.questionCount) || test.questionCount < 1 || test.questionCount > 20 || test.questions.length !== test.questionCount) {
+      invalid("test.question_count の不一致");
+    }
+    const questionIds = new Set<string>(), questionNumbers = new Set<number>(), attemptNumbers = new Set<number>();
     for (const question of test.questions) {
       owner(question, "question");
       parent(question.testId, test.testId, "question → test");
+      uniqueKey(questionKeys, question.questionId, "question.question_id の不整合");
+      if (!Number.isSafeInteger(question.number) || question.number < 1 || question.number > test.questionCount || questionNumbers.has(question.number)) {
+        invalid("question.number の不整合");
+      }
+      questionNumbers.add(question.number);
       questionIds.add(question.questionId);
     }
     for (const attempt of test.attempts) {
       owner(attempt, "attempt");
       parent(attempt.testId, test.testId, "attempt → test");
+      uniqueKey(attemptKeys, attempt.attemptId, "attempt.attempt_id の不整合");
+      if (!Number.isSafeInteger(attempt.attemptNo) || attempt.attemptNo < 1 || attemptNumbers.has(attempt.attemptNo)) {
+        invalid("attempt.attempt_no の不整合");
+      }
+      attemptNumbers.add(attempt.attemptNo);
+      const answered = new Set<string>();
       for (const answer of attempt.answers) {
         owner(answer, "answer");
         parent(answer.attemptId, attempt.attemptId, "answer → attempt");
         if (typeof answer.questionId !== "string" || !answer.questionId.trim() || !questionIds.has(answer.questionId)) {
           throw new SyncError("送信データの親子関係が一致しません（answer → question）");
         }
+        uniqueKey(answerKeys, answer.answerId, "answer.answer_id の不整合");
+        if (answered.has(answer.questionId)) invalid("answer の問題重複");
+        answered.add(answer.questionId);
       }
+      if (answered.size !== questionIds.size) invalid("answer の解答数不一致");
     }
   }
 }
@@ -873,7 +936,7 @@ export class SyncManager {
     await this.notify(found); // 11/24：見つかったらすぐ画面に知らせる（残りのテストなどは、このあと続けて送る）
     // テスト：変わったテストは、問題・受験・解答を丸ごと送り直す
     for (const { row: t, pending } of candidates.tests) {
-      await this.upsert(sid,"test", [{ test_id: t.testId, item_id: t.itemId, test_type: t.testType, question_count: Math.max(1, t.questions.length), created_at: t.createdAt, last_taken_at: t.lastTakenAt }]);
+      await this.upsert(sid,"test", [{ test_id: t.testId, item_id: t.itemId, test_type: t.testType, question_count: t.questionCount, created_at: t.createdAt, last_taken_at: t.lastTakenAt }]);
       await this.upsert(sid,"question", t.questions.map(q => ({ question_id: q.questionId, test_id: t.testId, number: q.number, question_text: q.questionText, model_answer: q.modelAnswer, explanation: q.explanation })));
       await this.upsert(sid,"attempt", t.attempts.map(a => ({ attempt_id: a.attemptId, test_id: t.testId, attempt_no: a.attemptNo, taken_at: a.takenAt })));
       await this.upsert(sid,"answer", t.attempts.flatMap(a => a.answers.map(x => ({ answer_id: x.answerId, attempt_id: a.attemptId, question_id: x.questionId, student_answer: x.studentAnswer, correct: x.correct, answered_at: x.answeredAt }))));
