@@ -34,6 +34,26 @@ const inOrder = (test: Test): Question[] => [...test.questions].sort((a, b) => a
 /** NoteManager のうち、TestManager が使う部分（単語テストの単語を受け取る） */
 export interface WordSource { getWords(itemId: string, partIds?: string[]): Promise<Word[]> }
 
+/** 出題時点の問題集合と保存時の問題集合を比較する。解説や受験履歴は採点に影響しない。 */
+function requireAttemptBasis(current: Test, expected: Test, answers: readonly string[]): void {
+  const reject = (): never => { throw new TestError("受験中にテストの問題が変更されました。解答を控えて、テスト一覧から開き直してください"); };
+  if (!expected || current.testId !== expected.testId || !current.studentId || current.studentId !== expected.studentId ||
+      current.itemId !== expected.itemId || current.testType !== expected.testType || current.createdAt !== expected.createdAt ||
+      !Array.isArray(expected.questions) || current.questionCount !== expected.questionCount) reject();
+  const before = inOrder(expected), after = inOrder(current);
+  if (!after.length || before.length !== after.length || after.length !== current.questionCount ||
+      new Set(after.map(q => q.questionId)).size !== after.length) reject();
+  for (let i = 0; i < after.length; i++) {
+    const a = before[i], b = after[i];
+    if (!a || !b || !b.questionId || a.questionId !== b.questionId || a.number !== b.number || b.number !== i + 1 ||
+        a.testId !== current.testId || b.testId !== current.testId || a.studentId !== current.studentId || b.studentId !== current.studentId ||
+        a.questionText !== b.questionText || a.modelAnswer !== b.modelAnswer) reject();
+  }
+  if (!Array.isArray(answers) || answers.length !== after.length || Array.from(answers).some(a => typeof a !== "string")) {
+    throw new TestError("解答の数または形式が正しくありません。テストを開き直してください");
+  }
+}
+
 export class TestManager {
   constructor(private readonly testDAO: TestDAO, private readonly noteManager: WordSource, private readonly syncManager: ChangePusher | null = null) {}
 
@@ -141,13 +161,19 @@ export class TestManager {
    */
   async submitAnswers(
     testId: string,
-    answers: string[]
+    answers: string[],
+    expected?: Test
   ): Promise<Attempt> {
+    // 画面からは必ず出題時のTestを渡す。既存の直接呼出しも読取り時点との比較を行う。
+    const basis = expected === undefined ? await this.getTest(testId) : structuredClone(expected);
+    const submitted = Array.isArray(answers) ? [...answers] : answers;
     const attemptId = newId();
 
     const attempt = await this.testDAO.insertAttempt(
       testId,
-      (test, t) => new Attempt({
+      (test, t) => {
+        requireAttemptBasis(test, basis, submitted);
+        return new Attempt({
         attemptId,
         testId,
         studentId: test.studentId,
@@ -159,19 +185,20 @@ export class TestManager {
             attemptId,
             questionId: q.questionId,
             studentId: test.studentId,
-            studentAnswer: answers[i] ?? "",
+            studentAnswer: submitted[i],
             answeredAt: t,
 
             correct:
               test.testType === TestType.MEANING_TO_TERM
                 ? this.gradeMeaningToTerm(
-                    answers[i] ?? "",
+                    submitted[i],
                     q.modelAnswer
                   )
                 : null,
           })
         ),
-      })
+        });
+      }
     );
 
     await this.sync();
@@ -213,7 +240,7 @@ export class TestManager {
       );
     }
 
-    const q = await this.question(testId, questionId);
+    const q = this.questionIn(test, questionId);
 
     checkLength(q.questionText + q.modelAnswer + extra);
 
@@ -237,16 +264,8 @@ export class TestManager {
       );
     }
 
-    await this.testDAO.updateQuestion(
-      testId,
-      questionId,
-      r.q,
-      r.a
-    );
-
-    // 古いQuestionから作り直すのではなく、
-    // DAOで実際に保存された問題を取得する。
-    const saved = await this.question(testId, questionId);
+    // AI呼出前の問題と同じ内容か、保存tx内で照合する。
+    const saved = await this.testDAO.applyGeneratedQuestion(test, questionId, r.q.trim(), r.a.trim());
 
     await this.sync();
 
@@ -267,11 +286,14 @@ export class TestManager {
 
   /** AIに解説を作り直してもらう（1回分）。追加の指示が空なら最初から作り直す */
   async regenerateExplanation(testId: string, questionId: string, extra: string): Promise<string> {
-    const q = await this.question(testId, questionId);
+    const test = await this.getTest(testId);
+    const q = this.questionIn(test, questionId);
     checkLength(q.questionText + q.modelAnswer + extra);
     const text = await aiExplain({ q: q.questionText, a: q.modelAnswer }, extra.trim());
-    await this.testDAO.updateExplanation(testId, questionId, text); await this.sync();
-    return text;
+    if (typeof text !== "string" || !text.trim()) throw new TestError("有効な解説を生成できませんでした");
+    const saved = await this.testDAO.applyGeneratedExplanation(test, questionId, text.trim());
+    await this.sync();
+    return saved;
   }
 
   // ---------- private ----------
@@ -284,8 +306,12 @@ export class TestManager {
   private canEditAnswer(type: TestType): boolean { return type !== TestType.MEANING_TO_TERM; }
 
   private async question(testId: string, questionId: string): Promise<Question> {
-    const q = (await this.getTest(testId)).questions.find(x => x.questionId === questionId);
-    if (!q) throw new TestError("問題が見つかりません"); return q;
+    return this.questionIn(await this.getTest(testId), questionId);
+  }
+  private questionIn(test: Test, questionId: string): Question {
+    const questions = test.questions.filter(x => x.questionId === questionId);
+    if (questions.length !== 1) throw new TestError("問題が見つかりません");
+    return questions[0];
   }
   private sync() { return pushQuietly(this.syncManager); }
 }
