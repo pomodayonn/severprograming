@@ -213,7 +213,7 @@ export class TestManager {
       );
     }
 
-    const q = await this.question(testId, questionId);
+    const q = this.questionIn(test, questionId);
 
     checkLength(q.questionText + q.modelAnswer + extra);
 
@@ -237,16 +237,8 @@ export class TestManager {
       );
     }
 
-    await this.testDAO.updateQuestion(
-      testId,
-      questionId,
-      r.q,
-      r.a
-    );
-
-    // 古いQuestionから作り直すのではなく、
-    // DAOで実際に保存された問題を取得する。
-    const saved = await this.question(testId, questionId);
+    // AI呼出前の問題と同じ内容か、保存tx内で照合する。
+    const saved = await this.testDAO.applyGeneratedQuestion(test, questionId, r.q.trim(), r.a.trim());
 
     await this.sync();
 
@@ -267,11 +259,14 @@ export class TestManager {
 
   /** AIに解説を作り直してもらう（1回分）。追加の指示が空なら最初から作り直す */
   async regenerateExplanation(testId: string, questionId: string, extra: string): Promise<string> {
-    const q = await this.question(testId, questionId);
+    const test = await this.getTest(testId);
+    const q = this.questionIn(test, questionId);
     checkLength(q.questionText + q.modelAnswer + extra);
     const text = await aiExplain({ q: q.questionText, a: q.modelAnswer }, extra.trim());
-    await this.testDAO.updateExplanation(testId, questionId, text); await this.sync();
-    return text;
+    if (typeof text !== "string" || !text.trim()) throw new TestError("有効な解説を生成できませんでした");
+    const saved = await this.testDAO.applyGeneratedExplanation(test, questionId, text.trim());
+    await this.sync();
+    return saved;
   }
 
   // ---------- private ----------
@@ -284,8 +279,12 @@ export class TestManager {
   private canEditAnswer(type: TestType): boolean { return type !== TestType.MEANING_TO_TERM; }
 
   private async question(testId: string, questionId: string): Promise<Question> {
-    const q = (await this.getTest(testId)).questions.find(x => x.questionId === questionId);
-    if (!q) throw new TestError("問題が見つかりません"); return q;
+    return this.questionIn(await this.getTest(testId), questionId);
+  }
+  private questionIn(test: Test, questionId: string): Question {
+    const questions = test.questions.filter(x => x.questionId === questionId);
+    if (questions.length !== 1) throw new TestError("問題が見つかりません");
+    return questions[0];
   }
   private sync() { return pushQuietly(this.syncManager); }
 }

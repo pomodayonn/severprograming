@@ -28,6 +28,23 @@ const toTest = (r: Test): Test => new Test({
   attempts: (r.attempts ?? []).map(a => new Attempt({ ...a, answers: (a.answers ?? []).map(x => new Answer(x)) })).sort((a, b) => a.attemptNo - b.attemptNo),
 });
 
+/** AIを呼んだ時点の問題と、書き込む直前の問題を同一tx内で照合する。 */
+function requireAiQuestionBasis(current: Test, expected: Test, questionId: string): Question {
+  const reject = (): never => { throw new Error("AI処理中に問題または解説が変更されました。最新の内容で再試行してください"); };
+  if (current.testId !== expected.testId || current.studentId !== expected.studentId ||
+      current.itemId !== expected.itemId || current.testType !== expected.testType ||
+      current.createdAt !== expected.createdAt) return reject();
+  const before = expected.questions.filter(q => q.questionId === questionId);
+  const after = current.questions.filter(q => q.questionId === questionId);
+  if (before.length !== 1 || after.length !== 1) return reject();
+  const a = before[0], b = after[0];
+  if (!current.studentId || a.studentId !== current.studentId || b.studentId !== current.studentId ||
+      a.testId !== current.testId || b.testId !== current.testId ||
+      a.number !== b.number || a.questionText !== b.questionText || a.modelAnswer !== b.modelAnswer ||
+      a.explanation !== b.explanation || a.updatedAt !== b.updatedAt) return reject();
+  return b;
+}
+
 export class TestDAO {
   /** その学習項目のテストを、新しい順に返す */
   async findByItem(itemId: string): Promise<Test[]> {
@@ -129,6 +146,28 @@ export class TestDAO {
       });
     });
   }
+  /** AIの返答が古くなっていないことを確認してから問題を保存する。 */
+  async applyGeneratedQuestion(expected: Test, questionId: string, questionText: string, modelAnswer: string): Promise<Question> {
+    if (!questionText.trim() || !modelAnswer.trim()) throw new Error("有効な問題を生成できませんでした");
+    return this.change(expected.testId, (test, t) => {
+      const q = requireAiQuestionBasis(test, expected, questionId);
+      const changed = q.questionText !== questionText || q.modelAnswer !== modelAnswer;
+      const saved = new Question({ ...q, questionText, modelAnswer, explanation: changed ? null : q.explanation, updatedAt: t });
+      test.questions = test.questions.map(x => x === q ? saved : x);
+      return saved;
+    });
+  }
+
+  /** 新しい手動編集・別AIの結果を古い解説で上書きしない。 */
+  async applyGeneratedExplanation(expected: Test, questionId: string, explanation: string): Promise<string> {
+    if (!explanation.trim()) throw new Error("有効な解説を生成できませんでした");
+    return this.change(expected.testId, (test, t) => {
+      const q = requireAiQuestionBasis(test, expected, questionId);
+      test.questions = test.questions.map(x => x === q ? new Question({ ...q, explanation, updatedAt: t }) : x);
+      return explanation;
+    });
+  }
+
   /** 直した自分の解答を保存する */
   async updateAnswer(testId: string, attemptId: string, questionId: string, studentAnswer: string): Promise<void> {
     await this.change(testId, (test, t) => {
