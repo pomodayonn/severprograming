@@ -621,6 +621,78 @@ export async function replaceStudentData(
   return applied;
 }
 
+/** P0: 明示的な競合解決のときだけ、取得時の端末行・版・競合情報が同じなら原子的に反映する。
+ * remoteなしは端末を再保存せず送信版を付け直す。remoteありは選択された旧版だけを置換する。
+ * 受信済み基準は更新しない。遠隔全体の送達・同時更新を証明するAPIではない。
+ */
+export async function commitNoteConflictResolution(
+  studentId: string, snapshot: DeletionAwarePushSnapshot, bases: Record<string, string>,
+  conflicts: string[], noteId: string, version: string, remote?: Note
+): Promise<boolean> {
+  snapshot = structuredClone(snapshot); bases = structuredClone(bases);
+  conflicts = structuredClone(conflicts); remote = structuredClone(remote);
+  if (typeof version !== "string" || !version || !Number.isFinite(Date.parse(version))) return false;
+  const notes = snapshot.notes.filter(n => n.noteId === noteId);
+  if (notes.length !== 1 || notes[0].studentId !== studentId || !conflicts.includes(noteId)) return false;
+  const local = notes[0], identity = pendingIdentity("notes", local);
+  const items = snapshot.learningItems.filter(i => i.itemId === local.itemId);
+  if (items.length !== 1 || items[0].studentId !== studentId) return false;
+  const item = items[0], subjects = snapshot.subjects.filter(s => s.subjectId === item.subjectId);
+  if (subjects.length !== 1 || subjects[0].studentId !== studentId) return false;
+  const subject = subjects[0];
+  if (remote && (remote.noteId !== noteId || remote.studentId !== studentId || remote.itemId !== local.itemId)) return false;
+  const logs = validatePushDeletionLogs(studentId, snapshot);
+  if (logs.own.length || logs.foreign.some(d =>
+    (d.table === "note" && d.key === noteId) || (d.table === "learning_item" && d.key === item.itemId) ||
+    (d.table === "subject" && d.key === subject.subjectId))) return false;
+  const entries = snapshot.pendingUpdates.filter(p => p.store === "notes" && p.key === identity.key);
+  if (entries.length > 1 || entries.some(p => p.studentId !== studentId || typeof p.revision !== "string" || !/^[a-f0-9]{32}$/.test(p.revision))) return false;
+  if (remote) {
+    const pending: PendingUpdate = { studentId, store: "notes", key: identity.key, revision: "a".repeat(32) };
+    validateTrackedPushChildren(studentId, { ...snapshot, notes: snapshot.notes.map(n => n.noteId === noteId ? remote! : n) },
+      { subjects: [], learningItems: [], prerequisites: [], notes: [{ row: remote, pending }], tests: [] });
+  }
+  const db = await openDb();
+  const tx = db.transaction(["notes", "pendingUpdates", "deletions", "learningItems", "subjects", "meta"], "readwrite");
+  let applied = false, failure: unknown;
+  const committed = new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(failure ?? tx.error ?? new Error("競合解決の保存に失敗しました"));
+  });
+  try {
+    const ns = tx.objectStore("notes"), ps = tx.objectStore("pendingUpdates"), ms = tx.objectStore("meta");
+    const baseKey = `noteBases:${studentId}`, conflictKey = `noteConflicts:${studentId}`;
+    const row = ns.getAll(), pending = ps.getAll(), deleted = tx.objectStore("deletions").getAll();
+    const parent = tx.objectStore("learningItems").get(item.itemId), root = tx.objectStore("subjects").get(subject.subjectId);
+    const base = ms.get(baseKey), conflict = ms.get(conflictKey);
+    const requests = [row, pending, deleted, parent, root, base, conflict];
+    let remaining = requests.length;
+    const check = () => {
+      if (--remaining !== 0) return;
+      try {
+        if (!sameStoredValue(row.result, snapshot.notes) || !sameStoredValue(parent.result, item) || !sameStoredValue(root.result, subject) ||
+            !sameStoredValue(base.result ?? {}, bases) || !sameStoredValue(conflict.result ?? [], conflicts) ||
+            !sameStoredValue(deleted.result, snapshot.allDeletions)) return;
+        const current = pending.result.filter((p: PendingUpdate) => p?.store === "notes" && p.key === identity.key);
+        if (!sameStoredValue(current, entries)) return;
+        if (remote) {
+          ns.put(remote);
+          if (entries.length) ps.delete([studentId, "notes", identity.key]);
+        } else {
+          // 古い画面のノートを再保存しない。現在の行にだけ新しい版を割り当てる。
+          ps.put({ studentId, store: "notes", key: identity.key, revision: deletionRevision() });
+        }
+        ms.put({ ...bases, [noteId]: version }, baseKey);
+        ms.put(conflicts.filter(id => id !== noteId), conflictKey);
+        applied = true;
+      } catch (error) { failure = error; tx.abort(); }
+    };
+    for (const request of requests) request.onsuccess = check;
+  } catch (error) { failure = error; tx.abort(); }
+  await committed;
+  return applied;
+}
+
 /** Neon にまだ伝えていない削除を記録する（SyncManager.pushChanges で送る） */
 export interface Deletion { table: string; key: string; studentId: string; at: string; revision?: string }
 

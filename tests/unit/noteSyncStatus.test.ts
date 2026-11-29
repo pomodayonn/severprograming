@@ -189,3 +189,22 @@ describe("SyncManager：不完全な同期の判定", () => {
     expect(await sync.sendAll()).toBe(false);
   });
 });
+
+describe("P0：競合解決後の古いノートの再保存防止", () => {
+  it("端末選択中に編集されたノートを古い内容で保存し直さない", async () => {
+    const { manager, dao, sync, saved } = setup();
+    const original = await dao.findByItem(itemId);
+    dao.findByItem.mockResolvedValueOnce(original).mockResolvedValueOnce(saved);
+    expect(await manager.resolveConflict(itemId, studentId, "mine")).toEqual(saved);
+    expect(sync.keepMineNote).toHaveBeenCalledWith(original.noteId);
+    expect(dao.save).not.toHaveBeenCalled();
+    expect(sync.pushChanges).toHaveBeenCalledOnce();
+  });
+  it("競合解決対象が既に消えていれば新規作成しない", async () => {
+    const { manager, dao, sync } = setup();
+    dao.findByItem.mockResolvedValueOnce(null);
+    await expect(manager.resolveConflict(itemId, studentId, "mine")).rejects.toThrow("解決対象");
+    expect(sync.keepMineNote).not.toHaveBeenCalled();
+    expect(dao.save).not.toHaveBeenCalled();
+  });
+});
