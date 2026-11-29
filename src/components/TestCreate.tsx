@@ -29,9 +29,9 @@ export function TestCreate() {
   const [scope, setScope] = useState<"all" | "pick">(k?.scope ?? "all"), [picks, setPicks] = useState<string[]>(k?.picks ?? []), [kind, setKind] = useState<TestType>(k?.kind ?? TestType.MEANING_TO_TERM), [count, setCount] = useState(k?.count ?? 10), [msg, setMsg] = useState("");
   const operation = useScreenOperation(() => isCurrentView(route, account));
   const { busy } = operation;
-  const { remaining, limit, refresh } = useAiRemaining();
+  const { remaining, status, label, refresh } = useAiRemaining();
   if (!subject || !item) return <Redirect to={{ s: "G003" }} />;
-  const frames = partsOf(notes, item.itemId).filter(p => p.partType === PartType.FRAME), send = (tmp.send as string | undefined) ?? "";
+  const frames = partsOf(notes, item.itemId).filter(p => p.partType === PartType.FRAME), send = tmp.sendItemId === item.itemId && typeof tmp.send === "string" ? tmp.send : "";
   const essay = kind === TestType.ESSAY;
   const make = async () => {
     const token = operation.begin();
@@ -66,7 +66,7 @@ export function TestCreate() {
       await reload();
       if (!operation.active(token)) return;
       if (shortage > 0) toast(`重複・正解が一意でない単語を除き、出題できる${t.questions.length}問を出題します。`);
-      setTmp({ g8: undefined, ...(kind === TestType.ESSAY ? { send: "", sendCalls: 1 } : {}) });
+      setTmp({ g8: undefined, ...(kind === TestType.ESSAY ? { send: "", sendCalls: 1, sendItemId: undefined } : {}) });
       nav({ s: "G009", subjectId: subject.subjectId, itemId: item.itemId, testId: t.testId, mode: "new" });
     } catch {
       if (operation.active(token)) setMsg("作成結果を確認できませんでした。テスト一覧を確認してから再試行してください。");
@@ -81,7 +81,7 @@ export function TestCreate() {
         {scope === "pick" && <div className="pop">{frames.map(p => <label key={p.partId} className="ck"><input type="checkbox" disabled={busy} checked={picks.includes(p.partId)} onChange={x => setPicks(x.target.checked ? [...picks, p.partId] : picks.filter(id => id !== p.partId))} />{p.frameType === "word" ? `単語枠　${p.words[0]?.term ?? ""}` : `${p.text.slice(0, 14)}`}</label>)}{!frames.length && <span className="mute">枠がありません</span>}</div>}</div>
         <div><b>テストの種類</b>{KINDS.map(t => <label key={t} className="ck"><input type="radio" disabled={busy} checked={kind === t} onChange={() => setKind(t)} />{KIND[t]}</label>)}
           <b>問題数（5〜20問）</b><input className="inp" type="number" disabled={busy} min={5} max={20} value={count} onChange={e => setCount(Number(e.target.value))} style={{ width: 100 }} />
-          {essay && <div className="mute">送信内容：{send ? `${lengthOf(send).toLocaleString()}文字` : "未設定"}<br />本日のAI利用：残り {remaining ?? "…"} / {limit} 回</div>}</div></div>
+          {essay && <div className="mute">送信内容：{send ? `${lengthOf(send).toLocaleString()}文字` : "未設定"}<br />本日のAI利用：{label} {status === "error" && <button className="btn sm line" disabled={busy} onClick={() => void refresh()}>再取得</button>}</div>}</div></div>
       <AiWait busy={busy && essay} what="AIで問題を作成中" />
       {msg && <div className="err">{msg}</div>}</div>
     <div className="bar2"><span className="row"><button className={"btn lg " + (essay ? "ai" : "pri")} disabled={busy || (essay && !online)} onClick={make}>{busy ? "作成中…" : "作成"}</button>

@@ -6,9 +6,9 @@
 // タブの右に何か置きたいとき（「全画面」ボタンや「決定」ボタンなど）は、children に渡す
 import type { ReactNode } from "react";
 
-interface Props<K extends string> { tabs: readonly (readonly [K, string])[]; value: K; onChange: (k: K) => void; children?: ReactNode }
-export function Tabs<K extends string>({ tabs, value, onChange, children }: Props<K>) {
+interface Props<K extends string> { tabs: readonly (readonly [K, string])[]; value: K; onChange: (k: K) => void; children?: ReactNode; disabled?: boolean }
+export function Tabs<K extends string>({ tabs, value, onChange, children, disabled }: Props<K>) {
   return (<div className="tabs">
-    {tabs.map(([k, label]) => <button key={k} className={"chip" + (value === k ? " on" : "")} onClick={() => onChange(k)}>{label}</button>)}
+    {tabs.map(([k, label]) => <button key={k} disabled={disabled} className={"chip" + (value === k ? " on" : "")} onClick={() => onChange(k)}>{label}</button>)}
     {children}</div>);
 }

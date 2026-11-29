@@ -3,10 +3,11 @@
 // APIが未設定の場合、開発環境のみ仮AIを使用できる。
 // 本番環境でAPIが未設定の場合は設定エラーとする。
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { aiRemainingText, createAiRemainingReader, type AiRemainingState } from "../lib/aiRemaining";
 import type { FrameType } from "../types";
 import { AI_LIMIT, dayKey, newId } from "../lib/logic";
-import { ApiError, SERVER, request } from "./api";
+import { ApiError, SERVER, request, errorText } from "./api";
 import { lineToWord, type TermMeaning } from "../lib/words";
 
 export { SERVER };
@@ -62,7 +63,7 @@ const server = {
     (await request<{ explanation: string } & Remaining>("POST", "/api/explain", { question: { q: q.q, a: q.a }, extra })).explanation,
   regenerateQuestion: async (q: QA, extra = "") =>
     (await request<{ question: QA } & Remaining>("POST", "/api/regenerate-question", { question: { q: q.q, a: q.a }, extra })).question,
-  remaining: async () => (await request<Remaining>("GET", "/api/remaining")).remaining,
+  remaining: () => request<unknown>("GET", "/api/remaining"),
 };
 
 
@@ -115,29 +116,42 @@ export const explain = impl.explain;
 /** 記述テストの1問を作り直す（W3 のテストを直す機能で使う） */
 export const regenerateQuestion = impl.regenerateQuestion;
 
-/**
- * 今日の残り利用回数。サーバーがあればサーバーに聞き、なければ端末の記録から数える。
- * remaining が null の間は読み込み中。AIを使った後は refresh() を呼ぶ。
- * 11/21：前は画面から data.usage を渡していたが、端末の記録はこのファイルの中だけで持つようにした（画面は data を見ない）
- */
+/** 今日の残り利用回数。取得中・取得失敗・有効な残数を区別する。 */
 export function useAiRemaining() {
-  const [srv, setSrv] = useState<number | null>(null), [used, setUsed] = useState(localUsed);
-  const refresh = useCallback(async () => { if (SERVER) { try { setSrv(await server.remaining()); } catch { setSrv(null); } } }, []);
-  useEffect(() => { void refresh(); }, [refresh]);
-  useEffect(() => { const on = () => setUsed(localUsed()); listeners.add(on); return () => { listeners.delete(on); }; }, []);
-  const remaining = MOCK? Math.max(0, AI_LIMIT - used): srv;
-  return { remaining, limit: AI_LIMIT, refresh };
+  const [srv, setSrv] = useState<AiRemainingState>(() => SERVER ? { status: "loading" } : { status: "error", message: errorText(new ApiError("CONFIGURATION")) });
+  const [used, setUsed] = useState(localUsed);
+  const reader = useMemo(() => createAiRemainingReader(server.remaining, setSrv, errorText), []);
+  const refresh = useCallback(async () => { if (SERVER) await reader.refresh(); else if (MOCK) setUsed(localUsed()); }, [reader]);
+  useEffect(() => {
+    void refresh();
+    const online = () => { void refresh(); };
+    window.addEventListener("online", online);
+    return () => { reader.invalidate(); window.removeEventListener("online", online); };
+  }, [reader, refresh]);
+  useEffect(() => {
+    const on = () => setUsed(localUsed());
+    listeners.add(on);
+    if (MOCK) window.addEventListener("storage", on);
+    return () => { listeners.delete(on); if (MOCK) window.removeEventListener("storage", on); };
+  }, []);
+  const state: AiRemainingState = MOCK ? { status: "ready", quota: { remaining: Math.max(0, AI_LIMIT - used), limit: AI_LIMIT } } : srv;
+  return { remaining: state.status === "ready" ? state.quota.remaining : null,
+    limit: state.status === "ready" ? state.quota.limit : AI_LIMIT,
+    status: state.status, label: aiRemainingText(state), refresh };
 }
 
 // ---- 仮の動き（サーバーがないとき）の利用回数：端末に「日付→回数」で記録する ----
 const USAGE_KEY = "runndesu-ai-usage";
 const listeners = new Set<() => void>();
 function localUsed(): number {
-  try { return (JSON.parse(localStorage.getItem(USAGE_KEY) ?? "{}") as Record<string, number>)[dayKey()] ?? 0; } catch { return 0; }
+  try {
+    const n: unknown = (JSON.parse(localStorage.getItem(USAGE_KEY) ?? "{}") as Record<string, unknown>)[dayKey()];
+    return typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? Math.min(n, AI_LIMIT) : 0;
+  } catch { return 0; }
 }
 /** 仮の動きのときだけ、端末で利用回数を足す（サーバーがあるときはサーバーが数えるので何もしない） */
 export function addLocalUsage(n: number): void {
-  if (!MOCK) return;
-  try { localStorage.setItem(USAGE_KEY, JSON.stringify({ [dayKey()]: localUsed() + n })); } catch { /* 保存できなくても続ける */ }
+  if (!MOCK || !Number.isSafeInteger(n) || n <= 0) return;
+  try { localStorage.setItem(USAGE_KEY, JSON.stringify({ [dayKey()]: Math.min(AI_LIMIT, localUsed() + n) })); } catch { /* 保存できなくても続ける */ }
   listeners.forEach(f => f());
 }
