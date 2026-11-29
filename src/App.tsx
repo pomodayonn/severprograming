@@ -24,7 +24,7 @@ function Screen() {
     case "G004": return <Study key={route.subjectId + (route.itemId ?? "")} />;
     case "G005": return <MaterialView />;
     case "G006": return <TranscriptEdit />;
-    case "G007": return <AiSend key={route.purpose} />;
+    case "G007": return <AiSend key={JSON.stringify([account.studentId, route.subjectId, route.itemId, route.purpose])} />;
     case "G008": return <TestCreate key={JSON.stringify([account.studentId, route.subjectId, route.itemId])} />;
     case "G009": return <TestAnswer key={`${route.testId}-${route.mode}`} />;
     case "G010": return <TestResult key={JSON.stringify([account.studentId, route.testId, route.mode])} />;

@@ -106,10 +106,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setDb(d); setLoaded(true);
   }, []);
   const open = useCallback((a: Student) => {
-    aRef.current = a; setAccount(a); setDb(EMPTY); setLoaded(false); setDrafts({}); nav({ s: "G003" });
+    aRef.current = a; setAccount(a); setDb(EMPTY); setLoaded(false); setDrafts({}); setT({}); nav({ s: "G003" });
     void reload();
   }, [reload, nav]);
-  const close = useCallback(() => { aRef.current = null; setAccount(null); setDb(EMPTY); setLoaded(false); setDrafts({}); nav({ s: "G001" }); }, [nav]); // 端末のデータは消さない
+  const close = useCallback(() => { aRef.current = null; setAccount(null); setDb(EMPTY); setLoaded(false); setDrafts({}); setT({}); nav({ s: "G001" }); }, [nav]); // 端末のデータは消さない
   useEffect(() => { // 前回ログインしたまま（Google から戻ってきたときも）なら、その学生のデータを開く
     void removeOldData(); // 前の保存場所に残っているデータを消す（もう使わない）
     let live = true;

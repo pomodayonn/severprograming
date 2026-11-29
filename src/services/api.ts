@@ -51,22 +51,30 @@ export async function request<T>(method: "GET" | "POST", path: string, body?: un
   // 11/17：オフラインなら送らずにすぐ知らせる
   if (typeof navigator !== "undefined" && navigator.onLine === false) throw new ApiError("OFFLINE");
   const token = await neonAuthClient.getAccessToken();
-  let res: Response;
   // 11/17：返事がなければあきらめる（11/22 から250秒）（Render が寝ていると最初の1回は30秒ほどかかるので、それより長くしてある）
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
   try {
-    res = await fetch(API_URL + path, {
+    const res = await fetch(API_URL + path, {
       method,
       headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: ctl.signal,
     });
-  } catch { throw new ApiError(ctl.signal.aborted ? "TIMEOUT" : navigator.onLine === false ? "OFFLINE" : "NETWORK"); }
-  finally { clearTimeout(timer); }
-  if (!res.ok) {
-    let code: ApiErrorCode | undefined;
-    try { code = ((await res.json()) as { error?: { code?: ApiErrorCode } }).error?.code; } catch { /* 本文なし */ }
-    throw new ApiError(code && code in TEXT ? code : byStatus(res.status), res.status);
-  }
-  return res.json() as Promise<T>;
+    // fetch がヘッダー受信で解決しても、本文受信が終わるまではタイマーを解除しない。
+    let value: unknown;
+    try { value = await res.json(); }
+    catch {
+      if (ctl.signal.aborted) throw new ApiError("TIMEOUT");
+      if (res.ok) throw new ApiError("AI_UNAVAILABLE", res.status);
+    }
+    if (ctl.signal.aborted) throw new ApiError("TIMEOUT");
+    if (!res.ok) {
+      const code = (value as { error?: { code?: unknown } } | null | undefined)?.error?.code;
+      throw new ApiError(typeof code === "string" && Object.prototype.hasOwnProperty.call(TEXT, code) ? code as ApiErrorCode : byStatus(res.status), res.status);
+    }
+    return value as T;
+  } catch (e) {
+    if (e instanceof ApiError) throw e;
+    throw new ApiError(ctl.signal.aborted ? "TIMEOUT" : typeof navigator !== "undefined" && navigator.onLine === false ? "OFFLINE" : "NETWORK");
+  } finally { clearTimeout(timer); }
 }

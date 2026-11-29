@@ -25,7 +25,7 @@ export function TestResult() {
   const { tests, reload, route, go, account, isCurrentView } = useApp();
   const test = tests.find(t => t.testId === route.testId);
   const [selectedQuestion, setSelectedQuestion] = useState(""), [msg, setMsg] = useState("");
-  const { remaining, refresh } = useAiRemaining();
+  const { remaining, status, label, refresh } = useAiRemaining();
   const [attemptId, setAttemptId] = useState("");
   const [fix, setFix] = useState<Fix | null>(null), [f1, setF1] = useState(""), [f2, setF2] = useState(""), [extra, setExtra] = useState("");
   const [editTarget, setEditTarget] = useState("");
@@ -118,7 +118,8 @@ export function TestResult() {
     qs.every(x => answers.filter(a => a.questionId === x.questionId && typeof a.correct === "boolean").length === 1);
   const okCount = completeScore ? answers.filter(a => a.correct === true).length : null;
   return <Shell right={<><div className="box" style={{ marginTop: 0 }}><h3>模範解答</h3><div>{att || list ? q.modelAnswer : "（解答するとここに表示されます）"}</div></div>
-      <span className="row" style={{ alignSelf: "flex-end" }}><button className="btn line" disabled={busy} onClick={() => fix ? close() : open(essay ? "question" : canAnswer ? "answer" : "expl")}>{fix ? "編集を閉じる" : "編集"}</button><button className="btn ai" disabled={busy} onClick={expl}>AI解説を作成</button></span>
+      <span className="row" style={{ alignSelf: "flex-end" }}><button className="btn line" disabled={busy} onClick={() => fix ? close() : open(essay ? "question" : canAnswer ? "answer" : "expl")}>{fix ? "編集を閉じる" : "編集"}</button><button className="btn ai" disabled={busy || !!q.explanation || !online} onClick={expl}>AI解説を作成</button></span>
+      <div className="mute">本日のAI利用：{label} {status === "error" && <button className="btn sm line" disabled={busy} onClick={() => void refresh()}>再取得</button>}</div>
       {q.explanation && <div className="pop" style={{ whiteSpace: "pre-wrap" }}>{q.explanation}</div>}
       {fix && <div className="pop">
         <b>編集する項目</b>
@@ -129,7 +130,7 @@ export function TestResult() {
         {fix === "question" && <><div className="mute">問題</div><textarea className="tx fit" rows={3} disabled={busy} value={f1} onChange={e => setF1(e.target.value)} /><div className="mute">模範解答</div><textarea className="tx fit" rows={3} disabled={busy} value={f2} onChange={e => setF2(e.target.value)} /></>}
         {fix !== "question" && <textarea className="tx fit" rows={4} disabled={busy} value={f1} onChange={e => setF1(e.target.value)} placeholder={fix === "expl" ? "解説を入力" : "解答を入力"} />}
         {fix !== "answer" && <><div className="mute">AIへの追加指示（任意・空欄なら作り直します）</div><input className="inp" disabled={busy} value={extra} onChange={e => setExtra(e.target.value)} placeholder="例：もっと短く" /></>}
-        <span className="row"><button className="btn pri" disabled={busy} onClick={saveFix}>保存</button>{fix !== "answer" && <button className="btn ai" disabled={busy} onClick={aiFix}>{busy ? "作成中…" : "AIで再生成"}</button>}</span>
+        <span className="row"><button className="btn pri" disabled={busy} onClick={saveFix}>保存</button>{fix !== "answer" && <button className="btn ai" disabled={busy || !online} onClick={aiFix}>{busy ? "作成中…" : "AIで再生成"}</button>}</span>
       </div>}
       <AiWait busy={busy && !!wait} what={wait} />
       {msg && <div className="err">{msg}</div>}</>}
