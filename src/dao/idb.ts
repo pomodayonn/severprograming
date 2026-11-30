@@ -421,10 +421,42 @@ export async function clearStudentData(
   if (!applied) throw new Error("未送信記録または送達を確認できないデータが残っているため、端末データを保持しました");
 }
 
+// 未確定操作の所有者を同じtxのmetaで確認する。破損したキーや所有者不一致は全員について保留する。
+// 本人の操作は対象テストにかかわらず破壊的操作を保留する（解決APIができるまでの安全側の方針）。
+function atomicJournalReads(tx: IDBTransaction) {
+  const range = IDBKeyRange.bound("atomicTestJournal:v1:", "atomicTestJournal:v1;", false, true);
+  const meta = tx.objectStore("meta");
+  return { keys: meta.getAllKeys(range), values: meta.getAll(range) };
+}
+function atomicJournalAllows(reads: ReturnType<typeof atomicJournalReads>, sid: string): boolean {
+  try {
+    const keys = reads.keys.result, values = reads.values.result;
+    if (typeof sid !== "string" || !sid.trim() || keys.length !== values.length) return false;
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i], raw = values[i];
+      if (typeof k !== "string" || !k.startsWith("atomicTestJournal:v1:")) return false;
+      const pair: unknown = JSON.parse(k.slice("atomicTestJournal:v1:".length));
+      if (!Array.isArray(pair) || pair.length !== 2 || typeof pair[0] !== "string" || !pair[0].trim() ||
+          typeof pair[1] !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(pair[1]) ||
+          k !== "atomicTestJournal:v1:" + JSON.stringify(pair)) return false;
+      if (pair[0] === sid) return false;
+      if (!raw || typeof raw !== "object" || raw.studentId !== pair[0] || raw.testId !== pair[1] ||
+          typeof raw.pendingRevision !== "string" || !/^[a-f0-9]{32}$/.test(raw.pendingRevision) ||
+          raw.operation?.studentId !== pair[0]) return false;
+    }
+    return true;
+  } catch { return false; }
+}
+
 /** P0: 所有者索引で見えない異常記録も確認し、同じtx内で破壊的な端末操作を保留する。 */
 function checkUnresolvedSync(tx: IDBTransaction, studentId: string, checked: (allowed: boolean) => void): void {
-  let remaining = 2;
+  let remaining = 4;
   let allowed = typeof studentId === "string" && !!studentId.trim();
+  const journals = atomicJournalReads(tx);
+  const complete = () => {
+    if (--remaining === 0) checked(allowed && atomicJournalAllows(journals, studentId));
+  };
+  journals.keys.onsuccess = journals.values.onsuccess = complete;
   for (const name of ["pendingUpdates", "deletions"] as const) {
     const req = tx.objectStore(name).getAll();
     req.onsuccess = () => {
@@ -433,7 +465,7 @@ function checkUnresolvedSync(tx: IDBTransaction, studentId: string, checked: (al
         const owner = row && typeof row === "object" ? (row as Record<string, unknown>).studentId : undefined;
         return typeof owner !== "string" || !owner.trim() || owner === studentId;
       })) allowed = false;
-      if (--remaining === 0) checked(allowed);
+      complete();
     };
   }
 }
@@ -530,6 +562,7 @@ export async function replaceStudentData(
   data = structuredClone(data);
   meta = structuredClone(meta);
   expected = structuredClone(expected);
+  if (Object.keys(meta).some(k => k.startsWith("atomicTestJournal:v1:"))) return false;
   const stores = Object.keys(data) as SyncedStore[];
   const verified: Partial<Record<SyncedStore, unknown[]>> = {};
   const conflicts = meta[`noteConflicts:${studentId}`];
@@ -1686,7 +1719,7 @@ export async function deleteSyncedLeaf(
   const table = storeName === "tests" ? "test" : "prerequisite";
   const logKey = ids.join("|");
   const db = await openDb();
-  const tx = db.transaction([storeName, "deletions", "pendingUpdates"], "readwrite");
+  const tx = db.transaction(storeName === "tests" ? [storeName, "deletions", "pendingUpdates", "meta"] : [storeName, "deletions", "pendingUpdates"], "readwrite");
   const store = tx.objectStore(storeName);
   const logs = tx.objectStore("deletions");
   let failure: unknown;
@@ -1706,8 +1739,12 @@ export async function deleteSyncedLeaf(
     }
     const owner = row.studentId;
     const logReq = logs.get([table, logKey]);
-    logReq.onsuccess = () => {
+    const journals = storeName === "tests" ? atomicJournalReads(tx) : undefined;
+    let remaining = journals ? 3 : 1;
+    const checked = () => {
+      if (--remaining !== 0) return;
       try {
+        if (journals && !atomicJournalAllows(journals, owner)) throw new Error("未確定の一括保存操作があるため端末データを保持しました");
         const previous = logReq.result as Deletion | undefined;
         if (previous && previous.studentId !== owner) {
           throw new Error("削除ログの所有者が一致しません");
@@ -1719,6 +1756,8 @@ export async function deleteSyncedLeaf(
         logs.put(log);
       } catch (error) { abort(error); }
     };
+    logReq.onsuccess = checked;
+    if (journals) journals.keys.onsuccess = journals.values.onsuccess = checked;
   };
   await committed;
 }
@@ -1733,7 +1772,7 @@ export async function deleteTestBatch(testIds: readonly string[]): Promise<boole
     throw new Error("削除対象のキーが不正です");
   }
   const db = await openDb();
-  const tx = db.transaction(["tests", "deletions", "pendingUpdates"], "readwrite");
+  const tx = db.transaction(["tests", "deletions", "pendingUpdates", "meta"], "readwrite");
   const tests = tx.objectStore("tests");
   const logs = tx.objectStore("deletions");
   let failure: unknown;
@@ -1745,7 +1784,8 @@ export async function deleteTestBatch(testIds: readonly string[]): Promise<boole
   try {
     const rows = ids.map(id => tests.get(id));
     const previous = ids.map(id => logs.get(["test", id]));
-    const reads = [...rows, ...previous];
+    const journals = atomicJournalReads(tx);
+    const reads = [...rows, ...previous, journals.keys, journals.values];
     let remaining = reads.length;
     const checked = () => {
       if (--remaining !== 0) return;
@@ -1754,6 +1794,7 @@ export async function deleteTestBatch(testIds: readonly string[]): Promise<boole
         if (selected.some(row => !row)) return;
         const owner = selected[0]!.studentId;
         if (typeof owner !== "string" || !owner.trim()) throw new Error("削除対象の所有者を確認できません");
+        if (!atomicJournalAllows(journals, owner)) throw new Error("未確定の一括保存操作があるため端末データを保持しました");
         const requireOwner = (row: { studentId: string }, relation: string) => {
           if (row.studentId !== owner) throw new Error("削除対象の所有者が一致しません（" + relation + "）");
         };
@@ -1813,7 +1854,7 @@ async function deleteLocalTree(rootStore: "subjects" | "learningItems", id: stri
     throw new Error("削除対象のキーが不正です");
   }
   const db = await openDb();
-  const stores: StoreName[] = ["subjects", "learningItems", "prerequisites", "notes", "tests", "materials", "materialContents", "deletions", "pendingUpdates"];
+  const stores: StoreName[] = ["subjects", "learningItems", "prerequisites", "notes", "tests", "materials", "materialContents", "deletions", "pendingUpdates", "meta"];
   const tx = db.transaction(stores, "readwrite");
   const os = (name: StoreName) => tx.objectStore(name);
   let failure: unknown;
@@ -1843,7 +1884,8 @@ async function deleteLocalTree(rootStore: "subjects" | "learningItems", id: stri
       const testsReq = children("tests");
       const materialsReq = children("materials");
       const logsReq = os("deletions").getAll();
-      const reads = [parentReq, itemsReq, linksReq, notesReq, testsReq, materialsReq, logsReq];
+      const journals = atomicJournalReads(tx);
+      const reads = [parentReq, itemsReq, linksReq, notesReq, testsReq, materialsReq, logsReq, journals.keys, journals.values];
       let remaining = reads.length;
       const checked = () => {
         if (--remaining !== 0) return;
@@ -1851,6 +1893,7 @@ async function deleteLocalTree(rootStore: "subjects" | "learningItems", id: stri
           const requireOwner = (row: { studentId: string } | undefined, relation: string) => {
             if (!row || row.studentId !== owner) throw new Error("削除対象の所有者が一致しません（" + relation + "）");
           };
+          if (!atomicJournalAllows(journals, owner)) throw new Error("未確定の一括保存操作があるため端末データを保持しました");
           requireOwner(parentReq.result as Subject | undefined, "subject");
           const items = new Map((itemsReq.result as LearningItem[]).map(i => [i.itemId, i]));
           const targets = Array.from(items.values()).filter(i => wholeSubject ? i.subjectId === subjectId : i.itemId === id);

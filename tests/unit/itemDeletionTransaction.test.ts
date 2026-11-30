@@ -92,7 +92,7 @@ describe("SYNC-07d-2a：学習項目の一括削除", () => {
     try {
       await manager.deleteItem("i1");
       expect(spy).toHaveBeenCalledOnce();
-      expect(spy).toHaveBeenCalledWith([...stores.filter(s => s !== "meta"), "pendingUpdates"], "readwrite");
+      expect(spy).toHaveBeenCalledWith([...stores.filter(s => s !== "meta"), "pendingUpdates", "meta"], "readwrite");
     } finally { spy.mockRestore(); }
     expect(committedAtSync).toBe(true);
     expect(observedAtSync).toBe(true);

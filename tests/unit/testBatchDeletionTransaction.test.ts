@@ -60,7 +60,7 @@ describe("SYNC-07d-3：テスト一括削除", () => {
     try {
       await manager.deleteTests(["t1", "t2"]);
       expect(spy).toHaveBeenCalledOnce();
-      expect(spy).toHaveBeenCalledWith(["tests", "deletions", "pendingUpdates"], "readwrite");
+      expect(spy).toHaveBeenCalledWith(["tests", "deletions", "pendingUpdates", "meta"], "readwrite");
     } finally { spy.mockRestore(); }
     expect(observedAtSync).toBe(true);
     expect(sync.pushChanges).toHaveBeenCalledOnce();
