@@ -9,6 +9,7 @@ import { atomicSnapshotTables } from "../../src/lib/atomicSnapshot";
 import { withSyncExclusive, SYNC_EXCLUSIVE_LOCK } from "../../src/lib/syncExclusive";
 import type { AtomicTestRequest } from "../../src/lib/atomicTestOperation";
 import { createSessionBoundAtomicTransport } from "../../src/lib/atomicSessionTransport";
+import { runObservedAtomicSession, type AtomicSessionObservation } from "../../src/lib/atomicSessionObservation";
 const sid="student-a", other="student-b", at="2026-11-30T00:00:00.123456Z", rev="a".repeat(32);
 const fixture=()=>{
   const test={studentId:sid,testId:"t1",itemId:"i1",testType:"ESSAY",questionCount:1,createdAt:at,lastTakenAt:at,updatedAt:at,questions:[{studentId:sid,questionId:"q1",testId:"t1",number:1,questionText:"Q",modelAnswer:"A",explanation:null,updatedAt:at}],attempts:[{studentId:sid,attemptId:"a1",testId:"t1",attemptNo:1,takenAt:at,updatedAt:at,answers:[{studentId:sid,answerId:"r1",attemptId:"a1",questionId:"q1",studentAnswer:"A",correct:null,answeredAt:at,updatedAt:at}]}]};
@@ -162,4 +163,24 @@ describe("第35f2弾：認証世代固定と観測済み失効（未接続）",(
   it("送信後に同一学生の別世代になれば確定しない",async()=>{const r=await create(),{auth,rpc,t}=setup();rpc.send.mockImplementationOnce(async req=>{auth.getAtomicSyncSession.mockResolvedValue(session("session-b"));return {version:1,operationId:req.operationId,kind:req.kind,testId:"t1",status:"created"};});const before=await snapshot();await expect(replayStagedAtomicTest(sid,"t1",t)).rejects.toThrow();expect(rpc.readVerifiedSnapshot).not.toHaveBeenCalled();expect(await snapshot()).toEqual(before);});
   it("遠隔再取得中の失効通知でackしない",async()=>{await create();const {rpc,t,lifetime}=setup();rpc.readVerifiedSnapshot.mockImplementationOnce(async()=>{lifetime.abort();const f=remote();return {raw:f.raw,tests:f.data.tests};});const before=await snapshot();await expect(replayStagedAtomicTest(sid,"t1",t)).rejects.toThrow();expect(await snapshot()).toEqual(before);});
   it("固定した同一世代の再送は既存の送達検査とackを通る",async()=>{const r=await create(),{rpc,t,lifetime,expected}=setup();expected.sessionId="changed-after-construction";expect(await replayStagedAtomicTest(sid,"t1",t)).toBe("acknowledged");expect(rpc.send).toHaveBeenCalledWith(r.operation.request,session(),lifetime.signal);expect(await loadAtomicTestJournal(sid,"t1")).toBeUndefined();});
+});
+
+
+describe("第35f3弾：観測寿命と再送・ackの連携（未接続）",()=>{
+  const setup=()=>{
+    const identity={studentId:sid,sessionId:"session-a"};
+    const auth={getAtomicSyncSession:vi.fn(async()=>({...identity,token:"synthetic-token"}))};
+    const final=remote();
+    const rpc={send:vi.fn(async(r:AtomicTestRequest)=>({version:1,operationId:r.operationId,kind:r.kind,testId:"t1",status:"created"})),readVerifiedSnapshot:vi.fn(async()=>({raw:final.raw,tests:final.data.tests}))};
+    let invalidate!:()=>void;
+    const cleanup=vi.fn();
+    const source:AtomicSessionObservation={subscribe(listener){invalidate=()=>listener(null);return cleanup;}};
+    let held=false;
+    const request=vi.fn(async(name:string,_options:unknown,cb:(lock:{name:string}|null)=>Promise<unknown>)=>{expect(name).toBe(SYNC_EXCLUSIVE_LOCK);if(held)return cb(null);held=true;try{return await cb({name});}finally{held=false;}});
+    vi.stubGlobal("navigator",{locks:{request}});
+    return {rpc,cleanup,request,held:()=>held,invalidate:()=>invalidate(),run:()=>runObservedAtomicSession(identity,auth,rpc,t=>replayStagedAtomicTestExclusive(sid,"t1",t),[source])};
+  };
+  afterEach(()=>vi.unstubAllGlobals());
+  it("一回の共通ロックで確定し完了後に購読解除する",async()=>{const r=await create(),s=setup();s.rpc.send.mockImplementationOnce(async req=>{expect(s.held()).toBe(true);return receipt(r);});expect(await s.run()).toBe("acknowledged");expect(s.request).toHaveBeenCalledOnce();expect(s.cleanup).toHaveBeenCalledOnce();expect(s.held()).toBe(false);expect(await loadAtomicTestJournal(sid,"t1")).toBeUndefined();});
+  it("外部通知が未確定ack中に届けば全変更を巻き戻して購読解除する",async()=>{await create();const s=setup(),before=await snapshot(),original=IDBObjectStore.prototype.delete;const spy=vi.spyOn(IDBObjectStore.prototype,"delete").mockImplementation(function(this:IDBObjectStore,k:IDBValidKey|IDBKeyRange){const req=original.call(this,k);if(this.name==="meta"&&k===mk)req.addEventListener("success",()=>s.invalidate(),{once:true});return req;});try{await expect(s.run()).rejects.toThrow();}finally{spy.mockRestore();}expect(await snapshot()).toEqual(before);expect(s.cleanup).toHaveBeenCalledOnce();expect(s.held()).toBe(false);});
 });
