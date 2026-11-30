@@ -12,6 +12,7 @@ import type { Student } from "../beans/Student";
 import type { NeonAuthClient } from "../boundary/NeonAuthClient";
 import { AppError } from "./common";
 import { clearStudentData } from "../dao/idb";
+import { withSyncExclusive } from "../lib/syncExclusive";
 
 /** 画面に出す文を持ったエラー。Controller がそのまま画面に渡す */
 export class AccountError extends AppError {}
@@ -19,7 +20,7 @@ export class AccountError extends AppError {}
 /** SyncManager のうち AccountManager が使う部分（ログインで受け取る・ログアウトの前に送る） */
 export interface PullOnLogin {
   readonly enabled: boolean;
-  pullAll(): Promise<void>; pullIfStale(): Promise<void>; forgetPull(studentId: string): Promise<void>; sendAll(expectedStudentId?: string): Promise<boolean>;
+  pullAll(expectedStudentId?: string): Promise<void>; pullIfStale(): Promise<void>; forgetPull(studentId: string): Promise<void>; sendAll(expectedStudentId?: string): Promise<boolean>;
 }
 
 /** logout() の結果。done＝ログアウトした、unsent＝アカウントに送れていない変更があるので、消さずに止めた */
@@ -38,7 +39,7 @@ export class AccountManager {
     if (!emailOk(m)) throw new AccountError("メールアドレスの形が正しくありません");
     if (!this.checkPassword(p)) throw new AccountError("パスワードは8〜16文字で、英字と数字の両方を含めてください");
     if (p !== nfkc(passConfirm)) throw new AccountError("パスワードが一致しません");
-    const r = await this.authClient.signUp(m, p); // メールの重複は Neon Auth がエラーで返す
+    const r = await this.withAccountTransition(() => this.authClient.signUp(m, p)); // メールの重複は Neon Auth がエラーで返す
     if (!r.ok) throw new AccountError(r.error);
     return r.student; // 新規登録はアカウントにデータがないので pullAll はしない
   }
@@ -46,14 +47,15 @@ export class AccountManager {
   /** ログインして、続けてアカウントのデータを受け取る */
   async login(mail: string, pass: string): Promise<Student> {
     if (!nfkc(mail) || !pass) throw new AccountError("入力されていない項目があります");
-    const r = await this.authClient.signIn(nfkc(mail).toLowerCase(), nfkc(pass));
+    const r = await this.withAccountTransition(() => this.authClient.signIn(nfkc(mail).toLowerCase(), nfkc(pass)));
     if (!r.ok) throw new AccountError(r.error);
-    await this.pull();
+    // 最新化は自分で共通ロックを取得するため、認証変更のロック外で実行する。
+    await this.pull(r.student.studentId);
     return r.student;
   }
 
   /** Google でログインする。ページが移動するので、戻ってきた後は getCurrentStudent() で分かる */
-  async loginWithGoogle(): Promise<void> { await this.authClient.signInWithGoogle(); }
+  async loginWithGoogle(): Promise<void> { await this.withAccountTransition(() => this.authClient.signInWithGoogle()); }
 
   /**
    * ログアウトする。ふだんは端末のデータは消さない。
@@ -63,19 +65,29 @@ export class AccountManager {
    *   3. 確認して force を true にして呼び直したら、送れなくても消す
    */
   async logout(clearLocal = false, force = false): Promise<LogoutResult> {
-    const s = await this.authClient.getSession();
+    const initial = await this.readTransitionSession();
+    const s = initial?.student;
     if (clearLocal && s) {
+      // sendAllは自分で同期ロックを取得する。ここではまだ認証変更のロックを保持しない。
       const sent = (await this.syncManager?.sendAll(s.studentId)) ?? false;
       if (!sent && !force) return "unsent";
-      // 別アカウントへ切り替わっていたらforceでも消去しない。
-      if ((await this.authClient.getSession())?.studentId !== s.studentId) return "unsent";
-      // forceでもDAOの送達保護は迂回しない。失敗時は消去もログアウトも完了扱いにしない。
-      try { await clearStudentData(s.studentId); }
-      catch { return "unsent"; }
     }
-    if (s) await this.syncManager?.forgetPull(s.studentId).catch(() => {}); // 11/23：次のログインでは必ず受け取り直す
-    await this.authClient.signOut();
-    return "done";
+    return this.withAccountTransition(async (): Promise<LogoutResult> => {
+      const latest = await this.readTransitionSession();
+      // 学生と取得可能な認証世代の両方を再照合。世代の取得不能への変化も拒否する。
+      if (initial?.student.studentId !== latest?.student.studentId || initial?.sessionId !== latest?.sessionId) {
+        if (clearLocal) return "unsent";
+        throw new AccountError("ログイン状態が変わったためログアウトを中止しました");
+      }
+      if (clearLocal && s) {
+        // forceでもDAOの送達保護は迂回しない。
+        try { await clearStudentData(s.studentId); }
+        catch { return "unsent"; }
+      }
+      if (s) await this.syncManager?.forgetPull(s.studentId).catch(() => {});
+      await this.authClient.signOut();
+      return "done";
+    });
   }
 
   /**
@@ -102,6 +114,20 @@ export class AccountManager {
   /** 8〜16文字で、英字と数字を両方含むか（Neon Auth が確認するか分からないので自分たちで確認する） */
   checkPassword(pass: string): boolean { return pass.length >= 8 && pass.length <= 16 && /[A-Za-z]/.test(pass) && /\d/.test(pass); }
 
+  /** アプリ内の認証変更を旧/新同期と共通の排他で囲む。非対応環境の旧動作のみ維持。 */
+  private async withAccountTransition<T>(run: () => Promise<T>): Promise<T> {
+    try { return await withSyncExclusive(run, false); }
+    catch (e) {
+      if (e instanceof AccountError) throw e;
+      throw new AccountError("同期中または認証状態を確認できないため操作を保留しました。時間をおいて試してください");
+    }
+  }
+
+  private async readTransitionSession() {
+    try { return await this.authClient.getSessionForTransition(); }
+    catch { throw new AccountError("ログイン状態を確認できないため操作を中止しました"); }
+  }
+
   /** 受け取りに失敗しても、端末のデータでそのまま使えるようにする */
-  private async pull() { try { await this.syncManager?.pullAll(); } catch { /* 同期の失敗はログインの失敗にしない */ } }
+  private async pull(expectedStudentId: string) { try { await this.syncManager?.pullAll(expectedStudentId); } catch { /* 同期の失敗はログインの失敗にしない */ } }
 }

@@ -20,6 +20,9 @@ export type SyncSession = {
   studentId: string;
   token: string;
 };
+/** 未接続の原子的同期用。認証応答に世代IDがなければ利用不可。JWTを世代IDにしない。 */
+export type AtomicSyncSession = SyncSession & { sessionId: string };
+export type TransitionSession = { student: Student; sessionId: string | null };
 
 const MSG = {
   wrong: "メールアドレスまたはパスワードが違います", // どちらが違うかは示さない
@@ -32,6 +35,7 @@ const MSG = {
 // ---------- Neon Auth の型（@neon/neon-js の auth で使う分だけ） ----------
 type NeonUser = { id: string; email: string; createdAt?: string | Date };
 type NeonRes<T> = { data: T | null; error: { code?: string; message?: string; status?: number } | null };
+type NeonSession = { token: string; id?: unknown; userId?: unknown };
 interface NeonAuth {
   signUp: { email(a: { name: string; email: string; password: string }): Promise<NeonRes<{ user: NeonUser }>> };
   signIn: {
@@ -39,7 +43,7 @@ interface NeonAuth {
     social(a: { provider: "google"; callbackURL: string }): Promise<unknown>;
   };
   signOut(): Promise<unknown>;
-  getSession(): Promise<NeonRes<{ user: NeonUser; session: { token: string } }>>;
+  getSession(): Promise<NeonRes<{ user: NeonUser; session: NeonSession }>>;
 }
 const toStudent = (u: NeonUser): Student => new Student({ studentId: u.id, mail: u.email, registeredAt: u.createdAt ? new Date(u.createdAt).toISOString() : now() });
 
@@ -121,6 +125,34 @@ export class NeonAuthClient {
     } catch {
       return null;
     }
+  }
+
+  /** 認証応答内の世代IDと所有者を照合。実SDKが値を返さない場合は新経路を許可しない。 */
+  async getAtomicSyncSession(): Promise<AtomicSyncSession | null> {
+    if (!this.neon) return null;
+    try {
+      const r = await (await this.auth()).getSession();
+      if (r.error || !r.data) return null;
+      const sid = r.data.user?.id, session = r.data.session;
+      if (typeof sid !== "string" || !sid.trim() || !session || session.userId !== sid ||
+          typeof session.id !== "string" || !session.id.trim() || typeof session.token !== "string" || !session.token.trim() || session.id === session.token) return null;
+      return { studentId: sid, sessionId: session.id, token: session.token };
+    } catch { return null; }
+  }
+
+  /** 既存ログアウト用。認証エラーを未ログインへ変換しない。世代IDのない旧環境はnullで区別。 */
+  async getSessionForTransition(): Promise<TransitionSession | null> {
+    if (!this.neon) return null;
+    try {
+      const r = await (await this.auth()).getSession();
+      if (r.error) throw new Error(MSG.net);
+      if (!r.data) return null;
+      const u = r.data.user, session = r.data.session;
+      if (!u || typeof u.id !== "string" || !u.id.trim() || !session ||
+          (session.userId !== undefined && session.userId !== u.id)) throw new Error(MSG.net);
+      const sessionId = session.userId === u.id && typeof session.id === "string" && !!session.id.trim() && session.id !== session.token ? session.id : null;
+      return { student: toStudent(u), sessionId };
+    } catch { throw new Error(MSG.net); }
   }
 
   // ---------- ここから private ----------
