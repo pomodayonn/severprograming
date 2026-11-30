@@ -876,11 +876,11 @@ export class SyncManager {
       throw new SyncError("クラウド削除の安全性を確認できないため同期を保留しました。端末の変更は保持されています");
     }
     // 2) 親から順に送る（外部キーがあるので、科目 → 学習項目 → 前提項目・ノート・テスト の順）
-    const subjectVersions = await this.upsertRoot(sid,"subject", subjects.map(x => ({ subject_id: x.subjectId, subject_name: x.subjectName, created_at: x.createdAt })));
+    const subjectVersions = await this.syncEditableRoot(sid,"subject", subjects.map(x => ({ subject_id: x.subjectId, subject_name: x.subjectName, created_at: x.createdAt })), snapshot.rootSyncBases?.subjects);
     await acknowledge(candidates.subjects.map(c => c.pending), subjectVersions);
-    const itemVersions = await this.upsertRoot(sid,"learning_item", items.map(x => ({ item_id: x.itemId, subject_id: x.subjectId, item_name: x.itemName, created_at: x.createdAt })));
+    const itemVersions = await this.syncEditableRoot(sid,"learning_item", items.map(x => ({ item_id: x.itemId, subject_id: x.subjectId, item_name: x.itemName, created_at: x.createdAt })), snapshot.rootSyncBases?.learningItems);
     await acknowledge(candidates.learningItems.map(c => c.pending), itemVersions);
-    await this.upsertRoot(sid,"prerequisite", prereqs.map(x => ({ item_id: x.itemId, prereq_item_id: x.prereqItemId })));
+    await this.insertPrerequisites(sid, prereqs.map(x => ({ item_id: x.itemId, prereq_item_id: x.prereqItemId })));
     await acknowledge(candidates.prerequisites.map(c => c.pending));
 
     // ノート：削除を伴わない場合だけ送信する。クラウドの部品・単語は消さない。
@@ -996,12 +996,90 @@ export class SyncManager {
       return false;
     }
   }
-  /** ルートの保存応答を照合してから未送信版を消費する。CAS・後続の遠隔変更は保証しない。 */
-  private async upsertRoot(sid: string, table: "subject" | "learning_item" | "prerequisite", rows: Row[]): Promise<Map<string, string>> {
+  /** 科目・学習項目：取得済み基準版でCAS。基準なしはINSERTのみとし、既存行は更新しない。 */
+  private async syncEditableRoot(sid: string, table: "subject" | "learning_item", rows: Row[], rawBases: unknown): Promise<Map<string, string>> {
     const versions = new Map<string, string>();
     if (!rows.length) return versions;
+    const fail = (): never => { throw new SyncError(`クラウドの保存応答を確認できません（${table}）。遠隔基準版の不明・更新競合の可能性があります。端末の変更は保持されています`); };
+    const validId = (id: unknown): id is string => typeof id === "string" && /^[A-Za-z0-9_-]+$/.test(id);
+    const key = table === "subject" ? "subject_id" : "item_id";
+    const name = table === "subject" ? "subject_name" : "item_name";
+    const bases = new Map<string, string>();
+    if (rawBases !== undefined) {
+      if (!Array.isArray(rawBases)) return fail();
+      for (const b of rawBases) {
+        if (!b || typeof b !== "object" || typeof b.key !== "string" || !isRootSyncVersion(b.version)) return fail();
+        let id: unknown;
+        try { id = JSON.parse(b.key); } catch { return fail(); }
+        if (!validId(id) || JSON.stringify(id) !== b.key || bases.has(id)) return fail();
+        bases.set(id, b.version);
+      }
+    }
+    const expected = new Map<string, Row>();
+    for (const row of rows) {
+      const id = row[key];
+      if (!validId(id) || expected.has(id) || typeof row[name] !== "string" || !isRootSyncVersion(row.created_at) ||
+          (table === "learning_item" && !validId(row.subject_id))) return fail();
+      expected.set(id, row);
+    }
+    // UTC時刻の表記差は許容するが、ミリ秒未満の差を無視しない。
+    const micros = (v: string): string => (v.match(/\.(\d{1,6})/)?.[1] ?? "").padEnd(6, "0").slice(3);
+    const sameDate = (a: unknown, b: unknown): boolean => isRootSyncVersion(a) && isRootSyncVersion(b) && Date.parse(a) === Date.parse(b) && micros(a) === micros(b);
+    const check = (value: unknown, local: Row): string => {
+      if (!value || typeof value !== "object") return fail();
+      const r = value as Row;
+      if (r.student_id !== sid || !isRootSyncVersion(r.updated_at)) return fail();
+      for (const [field, v] of Object.entries(local)) {
+        if (field === "created_at" ? !sameDate(v, r[field]) : v !== r[field]) return fail();
+      }
+      return r.updated_at;
+    };
+    const readSame = async (id: string, local: Row): Promise<string> => {
+      let remote: unknown;
+      try { remote = await this.request(sid, "GET", `/${table}?select=*&${key}=eq.${enc(id)}`); }
+      catch { return fail(); }
+      if (!Array.isArray(remote) || remote.length !== 1) return fail();
+      return check(remote[0], local);
+    };
+    // 既知の版は更新対象の名前だけを変更。主キー・所有者・作成日時・所属は変更しない。
+    for (const [id, local] of expected) {
+      const base = bases.get(id);
+      if (base === undefined) continue;
+      const filter = `/${table}?${key}=eq.${enc(id)}&student_id=eq.${enc(sid)}&updated_at=eq.${enc(base)}&created_at=eq.${enc(local.created_at as string)}` +
+        (table === "learning_item" ? `&subject_id=eq.${enc(local.subject_id as string)}` : "");
+      const saved = await this.request(sid, "PATCH", filter, { [name]: local[name] }, "return=representation");
+      if (!Array.isArray(saved) || saved.length > 1) return fail();
+      // 応答喪失後の再試行等では、現在の内容が完全一致する場合のみ送達を認める。
+      const version = saved.length === 1 ? check(saved[0], local) : await readSame(id, local);
+      versions.set(JSON.stringify(id), version);
+    }
+    // 基準なしの旧行に現在の遠隔版を勝手に採用して上書きしない。重複はDO NOTHING。
+    const inserts = [...expected].filter(([id]) => !bases.has(id));
+    if (inserts.length) {
+      const saved = await this.request(sid, "POST", "/" + table, inserts.map(([, row]) => row), "resolution=ignore-duplicates,return=representation");
+      if (!Array.isArray(saved) || saved.length > inserts.length) return fail();
+      const insertById = new Map(inserts);
+      for (const r of saved) {
+        if (!r || typeof r !== "object" || !validId(r[key])) return fail();
+        const local = insertById.get(r[key]);
+        const k = JSON.stringify(r[key]);
+        if (!local || versions.has(k)) return fail();
+        versions.set(k, check(r, local));
+      }
+      for (const [id, local] of inserts) {
+        const k = JSON.stringify(id);
+        if (!versions.has(k)) versions.set(k, await readSame(id, local));
+      }
+    }
+    if (versions.size !== expected.size) return fail();
+    return versions;
+  }
+  /** 前提関係は変更可能な値がないため、INSERTと重複時の存在照合だけを行う。 */
+  private async insertPrerequisites(sid: string, rows: Row[]): Promise<void> {
+    if (!rows.length) return;
+    const table = "prerequisite";
     const fail = (): never => { throw new SyncError(`クラウドの保存応答を確認できません（${table}）。端末の変更は保持されています`); };
-    const keys = table === "subject" ? ["subject_id"] : table === "learning_item" ? ["item_id"] : ["item_id", "prereq_item_id"];
+    const keys = ["item_id", "prereq_item_id"];
     const keyOf = (row: Row): string => {
       const values = keys.map(k => row[k]);
       if (values.some(v => typeof v !== "string" || !v.trim())) return fail();
@@ -1013,13 +1091,10 @@ export class SyncManager {
       if (expected.has(key)) return fail();
       expected.set(key, row);
     }
-    const path = table === "prerequisite" ? "/prerequisite?on_conflict=item_id,prereq_item_id" : "/" + table;
-    // 前提関係の複合キーには編集可能な値がない。同じ関係は更新せず、存在を確認する。
-    const insertOnly = table === "prerequisite";
-    if (insertOnly && rows.some(row => keys.some(k => typeof row[k] !== "string" || !/^[A-Za-z0-9_-]+$/.test(row[k] as string)))) return fail();
-    const saved = await this.request(sid, "POST", path, rows,
-      insertOnly ? "resolution=ignore-duplicates,return=representation" : "resolution=merge-duplicates,return=representation");
-    if (!Array.isArray(saved) || saved.length > expected.size || (!insertOnly && saved.length !== expected.size)) return fail();
+    const path = "/prerequisite?on_conflict=item_id,prereq_item_id";
+    if (rows.some(row => keys.some(k => typeof row[k] !== "string" || !/^[A-Za-z0-9_-]+$/.test(row[k] as string)))) return fail();
+    const saved = await this.request(sid, "POST", path, rows, "resolution=ignore-duplicates,return=representation");
+    if (!Array.isArray(saved) || saved.length > expected.size) return fail();
     const seen = new Set<string>();
     for (const row of saved) {
       if (!row || typeof row !== "object" || row.student_id !== sid) return fail();
@@ -1033,26 +1108,18 @@ export class SyncManager {
               !Number.isFinite(Date.parse(value)) || Date.parse(value) !== Date.parse(actual)) return fail();
         } else if (actual !== value) return fail();
       }
-      // サーバーの版を保存する。端末の更新時刻からは作らない。
-      if (!insertOnly) {
-        if (!isRootSyncVersion(row.updated_at)) return fail();
-        versions.set(JSON.stringify(row[keys[0]]), row.updated_at);
-      }
       seen.add(key);
     }
     // INSERT ... ON CONFLICT DO NOTHING では既存行は応答に含まれない。
     // RLSで不可視の行や別所有者との衝突を成功にせず、正確な複合キーで存在確認する。
-    if (insertOnly) {
-      for (const [key, row] of expected) {
-        if (seen.has(key)) continue;
-        const existing = await this.request(sid, "GET", "/prerequisite?select=student_id,item_id,prereq_item_id&item_id=eq." + enc(row.item_id as string) + "&prereq_item_id=eq." + enc(row.prereq_item_id as string));
-        if (!Array.isArray(existing) || existing.length !== 1 || !existing[0] ||
-            existing[0].student_id !== sid || keyOf(existing[0]) !== key) return fail();
-        seen.add(key);
-      }
+    for (const [key, row] of expected) {
+      if (seen.has(key)) continue;
+      const existing = await this.request(sid, "GET", "/prerequisite?select=student_id,item_id,prereq_item_id&item_id=eq." + enc(row.item_id as string) + "&prereq_item_id=eq." + enc(row.prereq_item_id as string));
+      if (!Array.isArray(existing) || existing.length !== 1 || !existing[0] ||
+          existing[0].student_id !== sid || keyOf(existing[0]) !== key) return fail();
+      seen.add(key);
     }
     if (seen.size !== expected.size) return fail();
-    return versions;
   }
   /** 所有者を固定してデータを追加・更新する */
   private async upsert(

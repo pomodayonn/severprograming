@@ -118,7 +118,7 @@ beforeEach(() => {
   explicitPending = undefined;
   vi.mocked(readTrackedPushSnapshot).mockImplementation(async sid => {
     const captured = await readPushSnapshot(sid);
-    return { ...captured, allDeletions: captured.deletions, pendingUpdates: structuredClone(explicitPending ?? fixturePending(captured)) };
+    return { ...captured, allDeletions: captured.deletions, pendingUpdates: structuredClone(explicitPending ?? fixturePending(captured)), rootSyncBases: { subjects: structuredClone(meta.get(`rootSyncBases:${sid}:subjects`)), learningItems: structuredClone(meta.get(`rootSyncBases:${sid}:learningItems`)) } };
   });
   vi.mocked(acknowledgePendingUpdate).mockImplementation(async entry => {
     if (explicitPending === undefined) return true;
@@ -241,6 +241,96 @@ describe("ルート保存応答と未送信版の照合", () => {
     expect(acknowledgePendingUpdate).toHaveBeenCalledTimes(2);
     expect(vi.mocked(acknowledgePendingUpdate).mock.calls.map(([, version]) => version)).toEqual(["2026-11-26T00:00:00.123456+00:00", "2026-11-26T00:00:00.123456+00:00"]);
     expect(explicitPending).toEqual([]);
+  });
+});
+
+describe("R8：科目・学習項目の遠隔CAS", () => {
+  const base = "2026-11-25T00:00:00.123456+00:00";
+  const next = "2026-11-26T00:00:00.654321+00:00";
+  const basisKey = `rootSyncBases:${studentId}:subjects`;
+  const localRow = () => ({ subject_id: subject.subjectId, subject_name: subject.subjectName, student_id: studentId, created_at: subject.createdAt, updated_at: next });
+  const prepare = () => { explicitPending = fixturePending(snapshot); return [...explicitPending]; };
+  it("基準版付きの科目は正確な版を条件に名前だけをPATCHする", async () => {
+    const { sync, fetchMock } = setup();
+    prepare();
+    meta.set(basisKey, [{ key: JSON.stringify(subject.subjectId), version: base }]);
+    fetchMock.mockImplementationOnce(async (url, init) => {
+      const query = new URL(url).searchParams;
+      expect(init?.method).toBe("PATCH");
+      expect(query.get("subject_id")).toBe("eq." + subject.subjectId);
+      expect(query.get("student_id")).toBe("eq." + studentId);
+      expect(query.get("updated_at")).toBe("eq." + base);
+      expect(query.get("created_at")).toBe("eq." + subject.createdAt);
+      expect(JSON.parse(String(init?.body))).toEqual({ subject_name: subject.subjectName, student_id: studentId });
+      return new Response(JSON.stringify([localRow()]), { status: 200 });
+    });
+    await sync.pushChanges();
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(explicitPending).toEqual([]);
+    expect(vi.mocked(acknowledgePendingUpdate).mock.calls[0][1]).toBe(next);
+  });
+  it.each(["different", "deleted", "owner"] as const)("既知版のCAS失敗 %s では上書き・再INSERT・版消費をしない", async mode => {
+    const { sync, fetchMock } = setup();
+    const pending = prepare();
+    meta.set(basisKey, [{ key: JSON.stringify(subject.subjectId), version: base }]);
+    fetchMock.mockResolvedValueOnce(new Response("[]", { status: 200 }));
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(mode === "deleted" ? [] : [{ ...localRow(), ...(mode === "different" ? { subject_name: "別端末" } : { student_id: "other" }) }]), { status: 200 }));
+    await expect(sync.pushChanges()).rejects.toThrow("クラウドの保存応答");
+    expect(fetchMock.mock.calls.map(([, init]) => init?.method)).toEqual(["PATCH", "GET"]);
+    expect(explicitPending).toEqual(pending);
+    expect(acknowledgePendingUpdate).not.toHaveBeenCalled();
+  });
+  it("既知版のCASが空でも読戻しが完全一致する再試行は版を消費する", async () => {
+    const { sync, fetchMock } = setup();
+    prepare();
+    meta.set(basisKey, [{ key: JSON.stringify(subject.subjectId), version: base }]);
+    fetchMock.mockResolvedValueOnce(new Response("[]", { status: 200 }));
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify([localRow()]), { status: 200 }));
+    await sync.pushChanges();
+    expect(fetchMock.mock.calls.map(([, init]) => init?.method)).toEqual(["PATCH", "GET"]);
+    expect(explicitPending).toEqual([]);
+    expect(vi.mocked(acknowledgePendingUpdate).mock.calls[0][1]).toBe(next);
+  });
+  it.each(["same", "different", "missing"] as const)("基準なしの重複INSERT %s は既存行を更新しない", async mode => {
+    const { sync, fetchMock } = setup();
+    const pending = prepare();
+    fetchMock.mockImplementationOnce(async (_url, init) => {
+      expect(new Headers(init?.headers).get("Prefer")).toBe("resolution=ignore-duplicates,return=representation");
+      return new Response("[]", { status: 201 });
+    });
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(mode === "missing" ? [] : [{ ...localRow(), ...(mode === "different" ? { subject_name: "遠隔" } : {}) }]), { status: 200 }));
+    if (mode === "same") { await sync.pushChanges(); expect(explicitPending).toEqual([]); }
+    else { await expect(sync.pushChanges()).rejects.toThrow("クラウドの保存応答"); expect(explicitPending).toEqual(pending); expect(acknowledgePendingUpdate).not.toHaveBeenCalled(); }
+    expect(fetchMock.mock.calls.map(([, init]) => init?.method)).toEqual(["POST", "GET"]);
+  });
+  it("不正な基準版一覧ならHTTPを開始せず保持する", async () => {
+    const { sync, fetchMock } = setup();
+    const pending = prepare();
+    meta.set(basisKey, [{ key: JSON.stringify(subject.subjectId), version: "invalid" }]);
+    await expect(sync.pushChanges()).rejects.toThrow("遠隔基準版");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(explicitPending).toEqual(pending);
+  });
+  it("学習項目は所属と版を条件に名前だけを更新する", async () => {
+    const { sync, fetchMock } = setup();
+    snapshot.subjects = [new Subject({ ...subject, updatedAt: previousSync })];
+    const item = new LearningItem({ studentId, itemId: "i1", subjectId: subject.subjectId, itemName: "新名称", createdAt: previousSync, updatedAt });
+    snapshot.learningItems = [item];
+    prepare();
+    meta.set(`rootSyncBases:${studentId}:learningItems`, [{ key: JSON.stringify(item.itemId), version: base }]);
+    fetchMock.mockImplementationOnce(async (url, init) => {
+      const p = new URL(url);
+      expect(p.pathname).toBe("/learning_item");
+      expect(p.searchParams.get("item_id")).toBe("eq.i1");
+      expect(p.searchParams.get("subject_id")).toBe("eq." + subject.subjectId);
+      expect(p.searchParams.get("updated_at")).toBe("eq." + base);
+      expect(init?.method).toBe("PATCH");
+      expect(JSON.parse(String(init?.body))).toEqual({ student_id: studentId, item_name: item.itemName });
+      return new Response(JSON.stringify([{ student_id: studentId, item_id: item.itemId, subject_id: item.subjectId, item_name: item.itemName, created_at: item.createdAt, updated_at: next }]), { status: 200 });
+    });
+    await sync.pushChanges();
+    expect(explicitPending).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 });
 

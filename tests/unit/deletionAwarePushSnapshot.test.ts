@@ -5,7 +5,7 @@ import { openDb, put, putTracked, getAll, readPushSnapshot, readTrackedPushSnaps
 
 const sid = "student-a", other = "student-b";
 const at = "2026-11-25T00:00:00.000Z";
-const stores: StoreName[] = ["subjects", "learningItems", "prerequisites", "notes", "tests", "deletions", "pendingUpdates"];
+const stores: StoreName[] = ["subjects", "learningItems", "prerequisites", "notes", "tests", "deletions", "pendingUpdates", "meta"];
 const log = { table: "subject", key: "s1", studentId: sid, at, revision: "a".repeat(32) };
 const snapshotAll = () => Promise.all(stores.map(store => getAll(store)));
 

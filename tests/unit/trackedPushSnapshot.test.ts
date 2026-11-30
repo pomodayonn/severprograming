@@ -1,11 +1,11 @@
 // SYNC-07f-b1: fake-indexeddbのみ。実ブラウザ・外部サービスに接続しない。
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { openDb, put, putTracked, getAll, deleteSyncedLeaf, readPushSnapshot, readTrackedPushSnapshot, type StoreName } from "../../src/dao/idb";
+import { openDb, put, putTracked, getAll, acknowledgePendingUpdate, deleteSyncedLeaf, readPushSnapshot, readTrackedPushSnapshot, type StoreName } from "../../src/dao/idb";
 
 const sid = "student-a", other = "student-b";
 const at = "2026-11-25T00:00:00.000Z";
-const stores: StoreName[] = ["subjects", "learningItems", "prerequisites", "notes", "tests", "deletions", "pendingUpdates"];
+const stores: StoreName[] = ["subjects", "learningItems", "prerequisites", "notes", "tests", "deletions", "pendingUpdates", "meta"];
 const subject = { subjectId: "s1", studentId: sid, subjectName: "合成科目", updatedAt: at };
 const test = { testId: "t1", studentId: sid, itemId: "i1", questions: [], attempts: [], updatedAt: at };
 const snapshotAll = () => Promise.all(stores.map(store => getAll(store)));
@@ -22,7 +22,7 @@ beforeEach(async () => {
 });
 
 describe("SYNC-07f-b1: 版付き送信スナップショット", () => {
-  it("7ストアを1つのreadonly txで取得し、指定学生のログと版だけ返す", async () => {
+  it("8ストアを1つのreadonly txで取得し、指定学生のログと版だけ返す", async () => {
     const entries = [
       await putTracked("subjects", subject),
       await putTracked("learningItems", { itemId: "i1", subjectId: "s1", studentId: sid }),
@@ -61,6 +61,22 @@ describe("SYNC-07f-b1: 版付き送信スナップショット", () => {
     expect(await snapshotAll()).toEqual(before);
   });
 
+  it("送信本体・未送信版・遠隔基準版を同じ読取txで固定する", async () => {
+    const key = `rootSyncBases:${sid}:subjects`;
+    const version = "2026-11-26T00:00:00.123456+00:00";
+    const entry = await putTracked("subjects", subject);
+    await put("meta", [{ key: entry.key, version: at }], key);
+    await put("meta", [{ key: entry.key, version }], `rootSyncBases:${other}:subjects`);
+    const reading = readTrackedPushSnapshot(sid);
+    await Promise.resolve();
+    const [before, ack] = await Promise.all([reading, acknowledgePendingUpdate(entry, version)]);
+    expect(ack).toBe(true);
+    expect(before.pendingUpdates).toEqual([entry]);
+    expect(before.rootSyncBases?.subjects).toEqual([{ key: entry.key, version: at }]);
+    const after = await readTrackedPushSnapshot(sid);
+    expect(after.pendingUpdates).toEqual([]);
+    expect(after.rootSyncBases?.subjects).toEqual([{ key: entry.key, version }]);
+  });
   it("同じ時刻の再編集と時計後退でも現在の版と本体を取得する", async () => {
     const first = await putTracked("subjects", subject);
     const second = await putTracked("subjects", { ...subject, subjectName: "同時刻" });
@@ -132,12 +148,13 @@ describe("SYNC-07f-b1: 版付き送信スナップショット", () => {
   it("最後の読取成功後でもtxがabortすれば結果を返さない", async () => {
     await putTracked("subjects", subject);
     const before = await snapshotAll();
-    const original = IDBIndex.prototype.getAll;
+    // 遠隔基準版も読み取るため、最後に登録されたmetaのget成功後にabortする。
+    const original = IDBObjectStore.prototype.get;
     let observed = false;
-    const spy = vi.spyOn(IDBIndex.prototype, "getAll").mockImplementation(function(this: IDBIndex, ...args: Parameters<IDBIndex["getAll"]>) {
+    const spy = vi.spyOn(IDBObjectStore.prototype, "get").mockImplementation(function(this: IDBObjectStore, ...args: Parameters<IDBObjectStore["get"]>) {
       const req = original.apply(this, args);
-      if (this.objectStore.name === "pendingUpdates") {
-        req.addEventListener("success", () => { observed = true; this.objectStore.transaction.abort(); }, { once: true });
+      if (this.name === "meta" && args[0] === `rootSyncBases:${sid}:learningItems`) {
+        req.addEventListener("success", () => { observed = true; this.transaction.abort(); }, { once: true });
       }
       return req;
     });
