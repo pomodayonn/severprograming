@@ -356,6 +356,42 @@ export function AppProvider({ children }: { children: ReactNode }) {
           if (aRef.current !== owner) return;
           confirmed = await sync.sendAll(sid);
           if (aRef.current !== owner) return;
+        } else {
+          const history = await sync.inspectTestHistoryMerge(sid);
+          if (aRef.current !== owner) return;
+          if (history) {
+            const renumber = history.renumbered.length ? `\n番号が重複した端末のみの受験を次の番号へ変更します：\n${history.renumbered.map(r => `第${r.from}回 → 第${r.to}回（${r.id}）`).join("\n")}` : "";
+            const choice = await ask(`クラウドにこの端末にない受験履歴があります（受験番号：${history.added.join("、")}）。クラウドの受験番号と双方の受験ID・解答・採点結果を保持します。${renumber}\n履歴を統合して同期を再試行しますか？`, [
+              { label: "履歴を追加して再試行", value: "merge" }, { label: "後で選ぶ", value: "cancel", primary: true },
+            ]);
+            if (aRef.current !== owner || choice !== "merge") return;
+            await sync.resolveTestHistoryMerge(sid, history);
+            if (aRef.current !== owner) return;
+            await readLatest();
+            if (aRef.current !== owner) return;
+            confirmed = await sync.sendAll(sid);
+            if (aRef.current !== owner) return;
+            toast(confirmed ? "受験履歴を統合し同期しました" : "受験履歴を端末に保持しました。同期は未確認です。");
+            return;
+          }
+          const testConflict = await sync.inspectTestConflict(sid);
+          if (aRef.current !== owner) return;
+          if (testConflict) {
+            const names = { questionText: "問題文", modelAnswer: "模範解答", explanation: "解説", studentAnswer: "未採点解答" };
+            const summary = testConflict.edits.map(e => `${names[e.field]}（${e.id}）\n端末：${JSON.stringify(e.mine)}\nクラウド：${JSON.stringify(e.theirs)}`).join("\n\n");
+            const choice = await ask(`テストの本文がクラウドと異なります。以下のすべての差分に対して、どちらの内容を採用するか選択してください。受験・採点済み解答は変更しません。\n\n${summary}`, [
+              { label: "すべて端末の内容を送る", value: "mine" },
+              { label: "すべてクラウドの内容にする", value: "theirs" },
+              { label: "後で選ぶ", value: "cancel", primary: true },
+            ]);
+            if (aRef.current !== owner || (choice !== "mine" && choice !== "theirs")) return;
+            await sync.resolveTestConflict(sid, testConflict, choice);
+            if (aRef.current !== owner) return;
+            await readLatest();
+            if (aRef.current !== owner) return;
+            confirmed = await sync.sendAll(sid);
+            if (aRef.current !== owner) return;
+          }
         }
       }
       toast(confirmed ? "同期処理が完了しました" : "同期は未確認です。端末のデータは保持されています。必要に応じて再度同期を再試行してください。");
@@ -390,7 +426,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   return (
     <C.Provider value={value}>
       {children}
-      {dlg && <div className="ov"><div className="dlg" role="dialog"><p>{dlg.msg}</p><div className="row">{dlg.buttons.map(b => <button key={b.value} className={"btn" + (b.danger ? " danger" : b.primary ? " pri" : " line")} onClick={() => { dlg.res(b.value); setDlg(null); }}>{b.label}</button>)}</div></div></div>}
+      {dlg && <div className="ov"><div className="dlg" role="dialog"><p style={{ whiteSpace: "pre-wrap", maxHeight: "55vh", overflow: "auto", overflowWrap: "anywhere" }}>{dlg.msg}</p><div className="row">{dlg.buttons.map(b => <button key={b.value} className={"btn" + (b.danger ? " danger" : b.primary ? " pri" : " line")} onClick={() => { dlg.res(b.value); setDlg(null); }}>{b.label}</button>)}</div></div></div>}
       {pop && <div className="ov"><div className="dlg" role="dialog"><h3>{pop.title}</h3>
         <input autoFocus className="inp" value={pop.val} onChange={e => setPop({ ...pop, val: e.target.value, err: "" })} onKeyDown={e => { if (e.key === "Enter") submitPop(); }} placeholder="50文字まで" />
         {pop.err && <div className="err">{pop.err}</div>}

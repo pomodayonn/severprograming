@@ -37,6 +37,8 @@ import {
   readTrackedPushSnapshot,
   acknowledgePendingUpdate,
   commitRootNameResolution,
+  commitTestConflictResolution,
+  commitTestHistoryMerge,
   type PendingUpdate,
   type PushSnapshot,
   put,
@@ -53,6 +55,8 @@ vi.mock("../../src/dao/idb", async importOriginal => ({
   readTrackedPushSnapshot: vi.fn(),
   acknowledgePendingUpdate: vi.fn(),
   commitRootNameResolution: vi.fn(),
+  commitTestConflictResolution: vi.fn(),
+  commitTestHistoryMerge: vi.fn(),
   put: vi.fn(),
   del: vi.fn(),
   replaceStudentData: vi.fn(),
@@ -120,7 +124,7 @@ beforeEach(() => {
   explicitPending = undefined;
   vi.mocked(readTrackedPushSnapshot).mockImplementation(async sid => {
     const captured = await readPushSnapshot(sid);
-    return { ...captured, allDeletions: captured.deletions, pendingUpdates: structuredClone(explicitPending ?? fixturePending(captured)), rootSyncBases: { subjects: structuredClone(meta.get(`rootSyncBases:${sid}:subjects`)), learningItems: structuredClone(meta.get(`rootSyncBases:${sid}:learningItems`)) } };
+    return { ...captured, allDeletions: captured.deletions, pendingUpdates: structuredClone(explicitPending ?? fixturePending(captured)), rootSyncBases: { subjects: structuredClone(meta.get(`rootSyncBases:${sid}:subjects`)), learningItems: structuredClone(meta.get(`rootSyncBases:${sid}:learningItems`)) }, testSyncBases: structuredClone(meta.get(`testSyncBases:${sid}`)) };
   });
   vi.mocked(acknowledgePendingUpdate).mockImplementation(async (entry, _remoteVersion, proof) => {
     if (explicitPending !== undefined) {
@@ -677,18 +681,17 @@ function testRemoteFixture() {
     const path = new URL(url).pathname;
     if (!Object.prototype.hasOwnProperty.call(rows, path)) return undefined;
     if (init?.method === "GET") return new Response(JSON.stringify(rows[path]), { status: 200 });
-    if (path === "/answer" && init?.method === "PATCH") {
+    if (init?.method === "PATCH") {
       const q = new URL(url).searchParams;
-      const matching = rows[path].filter(r => q.get("correct") === "is.null" && r.correct === null &&
-        ["answer_id", "student_id", "attempt_id", "question_id", "updated_at", "answered_at"].every(k => q.get(k) === "eq." + r[k]));
+      const matching = rows[path].filter(r => [...q.entries()].every(([k, v]) => v === "is.null" ? r[k] === null : v === "eq." + r[k]));
       for (const row of matching) Object.assign(row, JSON.parse(String(init.body)), { updated_at: "2026-11-27T00:00:00.123456+00:00" });
       return new Response(JSON.stringify(matching), { status: 200 });
     }
     if (init?.method === "POST") {
       const incoming = JSON.parse(String(init.body)) as Record<string, unknown>[];
       const prefer = new Headers(init.headers).get("Prefer") ?? "";
-      if ((path === "/attempt" || path === "/answer") && prefer.includes("resolution=ignore-duplicates")) {
-        const key = path === "/attempt" ? "attempt_id" : "answer_id";
+      if (prefer.includes("resolution=ignore-duplicates")) {
+        const key = path.slice(1) + "_id";
         for (const row of incoming) if (!rows[path].some(saved => saved[key] === row[key])) rows[path].push(row);
       } else if (path === "/answer") {
         for (const row of incoming) {
@@ -842,8 +845,7 @@ describe("SYNC-14a：送信前の子データ検証", () => {
     const existing = { ...gradedRemote(), updated_at: previousSync };
     remoteTests.rows["/answer"] = [existing];
     await sync.pushChanges();
-    const call = fetchMock.mock.calls.find(([url, init]) => new URL(url).pathname === "/answer" && init?.method === "POST")!;
-    expect(new Headers(call[1]?.headers).get("Prefer")).toBe("resolution=ignore-duplicates,return=minimal");
+    expect(fetchMock.mock.calls.some(([url, init]) => new URL(url).pathname === "/answer" && init?.method !== "GET")).toBe(false);
     expect(remoteTests.rows["/answer"]).toEqual([existing]);
     expect(testAcknowledged()).toBe(true);
   });
@@ -863,11 +865,22 @@ describe("SYNC-14a：送信前の子データ検証", () => {
     expect(testAcknowledged()).toBe(false);
   });
   const ungradedRemote = () => ({ ...gradedRemote(), correct: null, updated_at: "2026-11-26T00:00:00.123456+00:00" });
+  const seedTestBase = (remoteTests: ReturnType<typeof testRemoteFixture>, f: Fixture) => {
+    const version = ungradedRemote().updated_at;
+    remoteTests.rows["/test"] = [{ test_id: f.test.testId, student_id: studentId, item_id: f.test.itemId, test_type: f.test.testType, question_count: f.test.questionCount, created_at: f.test.createdAt, last_taken_at: f.test.lastTakenAt, updated_at: version }];
+    remoteTests.rows["/question"] = [{ question_id: f.question.questionId, student_id: studentId, test_id: f.test.testId, number: f.question.number, question_text: f.question.questionText, model_answer: f.question.modelAnswer, explanation: f.question.explanation, updated_at: version }];
+    remoteTests.rows["/attempt"] = [{ attempt_id: f.attempt.attemptId, student_id: studentId, test_id: f.test.testId, attempt_no: f.attempt.attemptNo, taken_at: f.attempt.takenAt, updated_at: version }];
+    remoteTests.rows["/answer"] = [ungradedRemote()];
+    meta.set(`testSyncBases:${studentId}`, [{ testId: f.test.testId, versions: [
+      { table: "test", id: f.test.testId, version }, { table: "question", id: f.question.questionId, version },
+      { table: "attempt", id: f.attempt.attemptId, version }, { table: "answer", id: f.answer.answerId, version },
+    ] }]);
+  };
   it("未採点解答の正規編集は観測版・未採点・参照を条件に本文だけ保存する", async () => {
     const { sync, fetchMock, remoteTests, f } = childSetup();
     f.answer.correct = null;
     f.answer.studentAnswer = "編集後";
-    remoteTests.rows["/answer"] = [ungradedRemote()];
+    seedTestBase(remoteTests, f);
     await sync.pushChanges();
     const call = fetchMock.mock.calls.find(([url, init]) => new URL(url).pathname === "/answer" && init?.method === "PATCH")!;
     const q = new URL(call[0]).searchParams;
@@ -905,7 +918,7 @@ describe("SYNC-14a：送信前の子データ検証", () => {
   it.each(["version", "graded", "deleted"] as const)("未採点解答の事前照合後の%s変更ではPATCHを成功扱いしない", async mode => {
     const { sync, fetchMock, remoteTests, f } = childSetup();
     f.answer.correct = null; f.answer.studentAnswer = "編集後";
-    remoteTests.rows["/answer"] = [ungradedRemote()];
+    seedTestBase(remoteTests, f);
     explicitPending = fixturePending(snapshot);
     const pending = explicitPending.find(p => p.store === "tests")!;
     const changed = { ...ungradedRemote(), updated_at: mode === "version" ? "2026-11-26T00:00:00.123457+00:00" : ungradedRemote().updated_at,
@@ -970,6 +983,156 @@ describe("SYNC-14a：送信前の子データ検証", () => {
     await sync.pushChanges();
     expect(acknowledgePendingUpdate).toHaveBeenCalledWith(sent, undefined, undefined, { local: structuredClone(f.test), bases: undefined, versions: null });
   });
+  it.each(["test", "question", "answer"] as const)("保存済み基準版で%sの変更だけをPATCHする", async table => {
+    const { sync, fetchMock, remoteTests, f } = childSetup();
+    f.answer.correct = null;
+    seedTestBase(remoteTests, f);
+    if (table === "test") f.test.lastTakenAt = "2026-11-28T00:00:00Z";
+    if (table === "question") f.question.questionText = "変更後の問題";
+    if (table === "answer") f.answer.studentAnswer = "変更後の解答";
+    await sync.pushChanges();
+    const writes = fetchMock.mock.calls.filter(([url, init]) => ["/test", "/question", "/attempt", "/answer"].includes(new URL(url).pathname) && init?.method !== "GET");
+    expect(writes).toHaveLength(1);
+    expect(writes[0][1]?.method).toBe("PATCH");
+    expect(new URL(writes[0][0]).pathname).toBe("/" + table);
+    expect(new URL(writes[0][0]).searchParams.get("updated_at")).toBe("eq." + ungradedRemote().updated_at);
+    expect(testAcknowledged()).toBe(true);
+  });
+  it.each(["question", "answer"] as const)("編集開始後に%sの遠隔版が変わっていれば書込前に停止", async table => {
+    const { sync, fetchMock, remoteTests, f } = childSetup();
+    f.answer.correct = null; seedTestBase(remoteTests, f);
+    if (table === "question") f.question.questionText = "端末の問題"; else f.answer.studentAnswer = "端末の解答";
+    remoteTests.rows["/" + table][0].updated_at = "2026-11-26T00:00:00.123457+00:00";
+    if (table === "question") remoteTests.rows["/question"][0].question_text = "別端末の問題"; else remoteTests.rows["/answer"][0].student_answer = "別端末の解答";
+    await expect(sync.pushChanges()).rejects.toThrow("クラウドのテスト送達");
+    expect(fetchMock.mock.calls.some(([url, init]) => ["/test", "/question", "/attempt", "/answer"].includes(new URL(url).pathname) && init?.method !== "GET")).toBe(false);
+    expect(testAcknowledged()).toBe(false);
+  });
+  it("不明な旧基準を観測版で補って問題を上書きしない", async () => {
+    const { sync, fetchMock, remoteTests, f } = childSetup();
+    f.answer.correct = null; seedTestBase(remoteTests, f);
+    meta.delete(`testSyncBases:${studentId}`); f.question.questionText = "端末の問題";
+    await expect(sync.pushChanges()).rejects.toThrow("クラウドのテスト送達");
+    expect(fetchMock.mock.calls.some(([url, init]) => ["/test", "/question", "/attempt", "/answer"].includes(new URL(url).pathname) && init?.method !== "GET")).toBe(false);
+  });
+  it("既知の削除済み問題を再INSERTしない", async () => {
+    const { sync, fetchMock, remoteTests, f } = childSetup();
+    f.answer.correct = null; seedTestBase(remoteTests, f); remoteTests.rows["/question"] = [];
+    await expect(sync.pushChanges()).rejects.toThrow("クラウドのテスト送達");
+    expect(fetchMock.mock.calls.some(([url, init]) => ["/test", "/question", "/attempt", "/answer"].includes(new URL(url).pathname) && init?.method !== "GET")).toBe(false);
+  });
+  it("事前照合後に問題の遠隔版が変わった場合はPATCHで上書きしない", async () => {
+    const { sync, fetchMock, remoteTests, f } = childSetup();
+    f.answer.correct = null; seedTestBase(remoteTests, f); f.question.questionText = "端末の問題";
+    const original = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) => {
+      if (new URL(url).pathname === "/question" && init?.method === "PATCH") Object.assign(remoteTests.rows["/question"][0], { updated_at: "2026-11-26T00:00:00.123457+00:00", question_text: "別端末の問題" });
+      return original(url, init);
+    });
+    await expect(sync.pushChanges()).rejects.toThrow("クラウドのテスト送達");
+    expect(remoteTests.rows["/question"][0].question_text).toBe("別端末の問題");
+    expect(testAcknowledged()).toBe(false);
+  });
+  it.each(["mine", "theirs"] as const)("本文の競合を比較して%sの明示的解決だけを端末txへ渡す", async choice => {
+    const { sync, fetchMock, remoteTests, f } = childSetup();
+    f.answer.correct = null; seedTestBase(remoteTests, f);
+    f.question.questionText = "端末の問題";
+    const version = "2026-11-26T00:00:00.123457+00:00";
+    Object.assign(remoteTests.rows["/question"][0], { question_text: "クラウドの問題", updated_at: version });
+    explicitPending = fixturePending(snapshot);
+    const c = await sync.inspectTestConflict(studentId);
+    expect(c?.edits).toEqual([{ table: "question", id: "q1", field: "questionText", mine: "端末の問題", theirs: "クラウドの問題" }]);
+    expect(c?.versions).toContainEqual({ table: "question", id: "q1", version });
+    expect(commitTestConflictResolution).not.toHaveBeenCalled();
+    expect(fetchMock.mock.calls.every(([, init]) => init?.method === "GET")).toBe(true);
+    vi.mocked(commitTestConflictResolution).mockResolvedValue(true);
+    await sync.resolveTestConflict(studentId, c!, choice);
+    expect(commitTestConflictResolution).toHaveBeenCalledWith(c!.pending, c!.snapshot, c!.versions, c!.edits, choice);
+    expect(fetchMock.mock.calls.every(([, init]) => init?.method === "GET")).toBe(true);
+  });
+  it("旧基準不明の未採点解答も本文を比較し、確認中の遠隔変更なら解決しない", async () => {
+    const { sync, remoteTests, f } = childSetup();
+    f.answer.correct = null; seedTestBase(remoteTests, f);
+    meta.delete(`testSyncBases:${studentId}`); f.answer.studentAnswer = "端末の解答";
+    const c = await sync.inspectTestConflict(studentId);
+    expect(c?.edits).toContainEqual({ table: "answer", id: "a1", field: "studentAnswer", mine: "端末の解答", theirs: "HTTP" });
+    remoteTests.rows["/answer"][0].student_answer = "新しい遠隔解答";
+    await expect(sync.resolveTestConflict(studentId, c!, "mine")).rejects.toThrow("確認中にクラウド");
+    expect(commitTestConflictResolution).not.toHaveBeenCalled();
+  });
+  it("遠隔で問題が欠落したテストは本文競合として再登録しない", async () => {
+    const { sync, remoteTests, f } = childSetup();
+    f.answer.correct = null; seedTestBase(remoteTests, f); remoteTests.rows["/question"] = [];
+    expect(await sync.inspectTestConflict(studentId)).toBeNull();
+    expect(commitTestConflictResolution).not.toHaveBeenCalled();
+  });
+  it("採点済み解答の相違は本文競合として解決しない", async () => {
+    const { sync, remoteTests, f } = childSetup();
+    f.answer.correct = null; seedTestBase(remoteTests, f); remoteTests.rows["/answer"][0].correct = true;
+    await expect(sync.inspectTestConflict(studentId)).rejects.toThrow("クラウドのテスト送達");
+    expect(commitTestConflictResolution).not.toHaveBeenCalled();
+  });
+  it("端末txが解決を拒否したときは同期再開扱いにしない", async () => {
+    const { sync, remoteTests, f } = childSetup();
+    f.answer.correct = null; seedTestBase(remoteTests, f); meta.delete(`testSyncBases:${studentId}`); f.answer.studentAnswer = "端末";
+    const c = await sync.inspectTestConflict(studentId);
+    expect(c).not.toBeNull();
+    vi.mocked(commitTestConflictResolution).mockResolvedValue(false);
+    await expect(sync.resolveTestConflict(studentId, c!, "theirs")).rejects.toThrow("確認中に端末");
+  });
+  describe("追加受験履歴の確認", () => {
+    function extraHistory() {
+      const {sync,fetchMock,remoteTests,f}=childSetup();
+      f.answer.correct=null;seedTestBase(remoteTests,f);
+      const later="2026-11-27T00:00:00.123456+00:00";
+      remoteTests.rows["/test"][0].last_taken_at=later;
+      remoteTests.rows["/attempt"].push({...remoteTests.rows["/attempt"][0],attempt_id:"r2",attempt_no:2,taken_at:later,updated_at:later});
+      remoteTests.rows["/answer"].push({...remoteTests.rows["/answer"][0],attempt_id:"r2",answer_id:"a2",answered_at:later,updated_at:later});
+      const original=fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async(url,init)=>{
+        const u=new URL(url);
+        if(u.pathname==="/answer"&&init?.method==="GET"&&u.searchParams.get("attempt_id")?.startsWith("eq."))return new Response(JSON.stringify(remoteTests.rows["/answer"].filter(r=>"eq."+r.attempt_id===u.searchParams.get("attempt_id"))),{status:200});
+        return original(url,init);
+      });
+      return {sync,fetchMock,remoteTests,f};
+    }
+    it("追加履歴の確認と再確認は読取だけで端末txに渡す",async()=>{
+      const {sync,fetchMock}=extraHistory();const c=await sync.inspectTestHistoryMerge(studentId);
+      expect(c?.added).toEqual([2]);expect(commitTestHistoryMerge).not.toHaveBeenCalled();
+      vi.mocked(commitTestHistoryMerge).mockResolvedValue(true);
+      await sync.resolveTestHistoryMerge(studentId,c!);
+      expect(commitTestHistoryMerge).toHaveBeenCalledWith(c!.pending,c!.snapshot,expect.objectContaining({testId:"t1"}));
+      expect(fetchMock.mock.calls.every(([,init])=>init?.method==="GET")).toBe(true);
+    });
+    function numberedConflict(){
+      const context=extraHistory(), {f}=context;
+      const later="2026-11-27T00:00:00.123456+00:00";
+      const attempt=new Attempt({...f.attempt,attemptId:"r3",attemptNo:2,takenAt:later,answers:[new Answer({...f.answer,answerId:"a3",attemptId:"r3",answeredAt:later})]});
+      f.test.attempts.push(attempt);f.test.lastTakenAt=later;
+      return context;
+    }
+    it("番号重複の再割り当て計画を確認に渡し遠隔へ書かない",async()=>{
+      const {sync,fetchMock}=numberedConflict();const c=await sync.inspectTestHistoryMerge(studentId);
+      expect(c?.renumbered).toEqual([{id:"r3",from:2,to:3}]);
+      vi.mocked(commitTestHistoryMerge).mockResolvedValue(true);
+      await sync.resolveTestHistoryMerge(studentId,c!);
+      expect(commitTestHistoryMerge).toHaveBeenCalledOnce();expect(fetchMock.mock.calls.every(([,init])=>init?.method==="GET")).toBe(true);
+    });
+    it("表示した番号計画が変更されていれば端末txを呼ばない",async()=>{
+      const {sync}=numberedConflict();const c=await sync.inspectTestHistoryMerge(studentId);expect(c).not.toBeNull();
+      c!.renumbered[0].to=4;
+      await expect(sync.resolveTestHistoryMerge(studentId,c!)).rejects.toThrow("統合計画が一致しません");expect(commitTestHistoryMerge).not.toHaveBeenCalled();
+    });
+    it("確認後に追加履歴が変化すれば保存を拒否する",async()=>{
+      const {sync,remoteTests}=extraHistory();const c=await sync.inspectTestHistoryMerge(studentId);expect(c).not.toBeNull();
+      remoteTests.rows["/answer"][1].student_answer="確認後の変更";
+      await expect(sync.resolveTestHistoryMerge(studentId,c!)).rejects.toThrow("確認中にクラウド");expect(commitTestHistoryMerge).not.toHaveBeenCalled();
+    });
+    it("異なる所有者の追加解答を統合しない",async()=>{
+      const {sync,remoteTests}=extraHistory();remoteTests.rows["/answer"][1].student_id="other-student";
+      expect(await sync.inspectTestHistoryMerge(studentId)).toBeNull();expect(commitTestHistoryMerge).not.toHaveBeenCalled();
+    });
+  });
   it("全テーブルの送達照合が済んでからテストの未送信版を消費する", async () => {
     const { sync, fetchMock } = childSetup();
     await sync.pushChanges();
@@ -998,8 +1161,7 @@ describe("SYNC-14a：送信前の子データ検証", () => {
       attempt_no: f.attempt.attemptNo, taken_at: f.attempt.takenAt, updated_at: previousSync };
     remoteTests.rows["/attempt"] = [existing];
     await sync.pushChanges();
-    const call = fetchMock.mock.calls.find(([url, init]) => new URL(url).pathname === "/attempt" && init?.method === "POST")!;
-    expect(new Headers(call[1]?.headers).get("Prefer")).toContain("resolution=ignore-duplicates");
+    expect(fetchMock.mock.calls.some(([url, init]) => new URL(url).pathname === "/attempt" && init?.method !== "GET")).toBe(false);
     expect(remoteTests.rows["/attempt"]).toEqual([existing]);
     expect(vi.mocked(acknowledgePendingUpdate).mock.calls.some(([entry]) => entry.store === "tests")).toBe(true);
   });

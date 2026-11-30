@@ -1365,7 +1365,7 @@ function receivedTestSyncBases(sid: string, values: unknown[]): TestSyncBase[] {
   }
   return bases;
 }
-function validTestSyncBase(value: unknown): value is TestSyncBase {
+export function validTestSyncBase(value: unknown): value is TestSyncBase {
   if (!value || typeof value !== "object") return false;
   const b = value as TestSyncBase;
   if (!validTestSyncId(b.testId) || !Array.isArray(b.versions)) return false;
@@ -1380,6 +1380,202 @@ function validTestSyncBase(value: unknown): value is TestSyncBase {
   }
   return root === 1;
 }
+export interface TestConflictEdit {
+  table: "question" | "answer";
+  id: string;
+  field: "questionText" | "modelAnswer" | "explanation" | "studentAnswer";
+  mine: string | null;
+  theirs: string | null;
+}
+/** 明示的に確認した本文だけを解決し、遠隔基準・本体・新しい未送信版を一括保存する。 */
+export async function commitTestConflictResolution(sent: PendingUpdate, snapshot: DeletionAwarePushSnapshot,
+  versions: TestSyncVersion[], edits: TestConflictEdit[], choice: "mine" | "theirs"): Promise<boolean> {
+  sent = structuredClone(sent); snapshot = structuredClone(snapshot);
+  versions = structuredClone(versions); edits = structuredClone(edits);
+  if (sent.store !== "tests" || !/^[a-f0-9]{32}$/.test(sent.revision) || !edits.length || (choice !== "mine" && choice !== "theirs")) return false;
+  const sid = sent.studentId;
+  const matches = snapshot.tests.filter(t => JSON.stringify(t.testId) === sent.key && t.studentId === sid);
+  if (matches.length !== 1 || !snapshot.pendingUpdates.some(p => sameStoredValue(p, sent))) return false;
+  const local = matches[0], graph = testSyncGraph(sid, local);
+  if (!graph || !validTestSyncBase({ testId: graph.testId, versions }) || versions.length !== graph.rows.length) return false;
+  const keys = new Set(graph.rows.map(testSyncIdentity));
+  if (versions.some(v => !keys.has(testSyncIdentity(v)))) return false;
+  const bases = snapshot.testSyncBases === undefined ? [] : snapshot.testSyncBases;
+  if (!Array.isArray(bases) || !bases.every(validTestSyncBase) || new Set(bases.map(b => b.testId)).size !== bases.length ||
+      bases.some(b => b.testId === graph.testId && b.versions.some(v => !keys.has(testSyncIdentity(v))))) return false;
+  const plan = prepareLocalPushPlan(sid, snapshot);
+  if (plan.status !== "local-only" || !plan.candidates.tests.some(c => sameStoredValue(c.pending, sent))) return false;
+  const item = snapshot.learningItems.find(i => i.itemId === local.itemId && i.studentId === sid);
+  const subject = item && snapshot.subjects.find(s => s.subjectId === item.subjectId && s.studentId === sid);
+  if (!item || !subject) return false;
+  const next = structuredClone(local), changed = new Set<string>(), time = new Date().toISOString();
+  for (const e of edits) {
+    const key = JSON.stringify([e.table, e.id, e.field]);
+    if (changed.has(key) || e.mine === e.theirs) return false;
+    changed.add(key);
+    if (e.table === "question") {
+      const q = next.questions.find(q => q.questionId === e.id);
+      if (!q || (e.field !== "questionText" && e.field !== "modelAnswer" && e.field !== "explanation") ||
+          q[e.field] !== e.mine || (e.field === "explanation" ? e.theirs !== null && typeof e.theirs !== "string" : typeof e.theirs !== "string")) return false;
+      if (choice === "theirs") {
+        if (e.field === "explanation") q.explanation = e.theirs;
+        else if (typeof e.theirs === "string") q[e.field] = e.theirs;
+        q.updatedAt = time;
+      }
+    } else if (e.table === "answer") {
+      const attempt = next.attempts.find(a => a.answers.some(x => x.answerId === e.id));
+      const answer = attempt?.answers.find(x => x.answerId === e.id);
+      if (!attempt || !answer || e.field !== "studentAnswer" || answer.correct !== null || answer.studentAnswer !== e.mine || typeof e.theirs !== "string") return false;
+      if (choice === "theirs") { answer.studentAnswer = e.theirs; answer.updatedAt = time; attempt.updatedAt = time; }
+    } else return false;
+  }
+  if (choice === "theirs") next.updatedAt = time;
+  const db = await openDb();
+  const tx = db.transaction(["tests", "pendingUpdates", "meta", "deletions", "learningItems", "subjects"], "readwrite");
+  let matched = false, failure: unknown;
+  const done = new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(failure ?? tx.error ?? new Error("テスト競合の保存に失敗しました"));
+  });
+  try {
+    const store = tx.objectStore("tests"), pending = tx.objectStore("pendingUpdates"), meta = tx.objectStore("meta");
+    const pk = [sid, sent.store, sent.key], basisKey = testSyncBasesKey(sid);
+    const row = store.get(graph.testId), base = meta.get(basisKey), req = pending.get(pk);
+    const logs = tx.objectStore("deletions").getAll(), parent = tx.objectStore("learningItems").get(item.itemId), root = tx.objectStore("subjects").get(subject.subjectId);
+    const requests = [row, base, req, logs, parent, root];
+    let remaining = requests.length;
+    const check = () => {
+      if (--remaining !== 0) return;
+      try {
+        if (!sameStoredValue(row.result, local) || !sameStoredValue(base.result, snapshot.testSyncBases) || !sameStoredValue(req.result, sent) ||
+            !sameStoredValue(logs.result, snapshot.allDeletions) || !sameStoredValue(parent.result, item) || !sameStoredValue(root.result, subject)) return;
+        if (choice === "theirs") store.put(next);
+        meta.put([...bases.filter(b => b.testId !== graph.testId), { testId: graph.testId, versions }], basisKey);
+        pending.put({ ...sent, revision: deletionRevision() });
+        matched = true;
+      } catch (e) { failure = e; tx.abort(); }
+    };
+    for (const r of requests) r.onsuccess = check;
+  } catch (e) { failure = e; tx.abort(); }
+  await done;
+  return matched;
+}
+
+export interface TestAttemptRenumber { id: string; from: number; to: number }
+/** 共通履歴を保護し、確認対象の端末のみの受験番号衝突だけを解消する計画。 */
+export function planTestHistoryMerge(sid: string, localInput: Test, remoteInput: Test, rawBases: unknown): { next: Test; versions: TestSyncVersion[]; added: number[]; renumbered: TestAttemptRenumber[] } | null {
+  const local = structuredClone(localInput), remote = structuredClone(remoteInput);
+  const lg = testSyncGraph(sid, local), rg = testSyncGraph(sid, remote);
+  if (!lg || !rg || lg.testId !== rg.testId || !rg.rows.every(v => isRootSyncVersion(v.version))) return null;
+  const bases = rawBases === undefined ? [] : rawBases;
+  if (!Array.isArray(bases) || !bases.every(validTestSyncBase) || new Set(bases.map(b => b.testId)).size !== bases.length) return null;
+  const remoteKeys = new Set(rg.rows.map(testSyncIdentity));
+  const localKeys = new Set(lg.rows.map(testSyncIdentity));
+  const base = bases.find(b => b.testId === local.testId);
+  if (base?.versions.some(v => !remoteKeys.has(testSyncIdentity(v)) || !localKeys.has(testSyncIdentity(v)))) return null;
+  const sorted = <T extends { questionId: string }>(rows: T[]) => [...rows].sort((a,b) => a.questionId.localeCompare(b.questionId));
+  const shape = (t: Test) => ({ ...t, questions: sorted(t.questions), attempts: [], lastTakenAt: null });
+  if (!sameStoredValue(shape(local), shape(remote), true) || !Number.isSafeInteger(local.questionCount) || local.questionCount < 1 || local.questionCount > 20 || local.questions.length !== local.questionCount) return null;
+  const qids = new Set(local.questions.map(q => q.questionId)), nums = new Set(local.questions.map(q => q.number));
+  if (nums.size !== local.questionCount || local.questions.some(q => !Number.isSafeInteger(q.number) || q.number < 1 || q.number > local.questionCount || typeof q.questionText !== "string" || typeof q.modelAnswer !== "string" || (q.explanation !== null && typeof q.explanation !== "string"))) return null;
+  const validAttempts = (t: Test) => new Set(t.attempts.map(a => a.attemptNo)).size === t.attempts.length && t.attempts.every(a =>
+    Number.isSafeInteger(a.attemptNo) && a.attemptNo > 0 && isRootSyncVersion(a.takenAt) && a.answers.length === qids.size &&
+    new Set(a.answers.map(x => x.questionId)).size === qids.size && a.answers.every(x => qids.has(x.questionId) && typeof x.studentAnswer === "string" && (x.correct === null || typeof x.correct === "boolean") && isRootSyncVersion(x.answeredAt)));
+  if (!validAttempts(local) || !validAttempts(remote)) return null;
+  const compareDate = (a: string, b: string) => Date.parse(a) - Date.parse(b) || Number((a.match(/\.(\d{1,6})/)?.[1] ?? "").padEnd(6,"0").slice(3)) - Number((b.match(/\.(\d{1,6})/)?.[1] ?? "").padEnd(6,"0").slice(3));
+  const last = (t: Test) => t.attempts.reduce<string | null>((v,a) => v === null || compareDate(a.takenAt,v)>0 ? a.takenAt : v,null);
+  const validLast = (t: Test) => { const v = last(t); return v === null ? t.lastTakenAt === null : isRootSyncVersion(t.lastTakenAt) && compareDate(v,t.lastTakenAt) === 0; };
+  if (!validLast(local)) return null;
+  if (!validLast(remote)) {
+    // 親testのlast_taken_atだけが先に送達され、受験INSERTが競合した場合を扱う。
+    // 時刻を推測・補正しない。端末に実在する未送信受験の最新日時で説明できる場合だけ許す。
+    // 既知の欠落行・問題差分・採点差分などの既存ガードは維持する。
+    const advertised = remote.lastTakenAt, delivered = last(remote);
+    if (!base || !isRootSyncVersion(advertised) || !isRootSyncVersion(local.lastTakenAt) ||
+        compareDate(advertised, local.lastTakenAt) !== 0 ||
+        (delivered !== null && compareDate(advertised, delivered) <= 0)) return null;
+    const known = new Set(base.versions.map(testSyncIdentity));
+    if (local.questions.some(q => !known.has(testSyncIdentity({table:"question", id:q.questionId})))) return null;
+    const explains = local.attempts.some(a => {
+      const key = testSyncIdentity({table:"attempt", id:a.attemptId});
+      return compareDate(a.takenAt, advertised) === 0 && !remoteKeys.has(key) && !known.has(key) &&
+        a.answers.every(x => !known.has(testSyncIdentity({table:"answer", id:x.answerId})) &&
+          !remoteKeys.has(testSyncIdentity({table:"answer", id:x.answerId})));
+    });
+    if (!explains) return null;
+  }
+  const byId = new Map(local.attempts.map(a => [a.attemptId,a]));
+  const remoteIds = new Set(remote.attempts.map(a => a.attemptId));
+  const remoteNumbers = new Set(remote.attempts.map(a => a.attemptNo));
+  const additions: Test["attempts"] = [];
+  for (const a of remote.attempts) {
+    const old = byId.get(a.attemptId);
+    if (old) {
+      // 共通IDは番号も含めて変更しない。採点・本文差分は別工程で解決する。
+      if (!sameStoredValue({...old,answers:sorted(old.answers)}, {...a,answers:sorted(a.answers)}, true)) return null;
+    } else {
+      if (a.answers.some(x => localKeys.has(testSyncIdentity({table:"answer",id:x.answerId})))) return null;
+      additions.push(a);
+    }
+  }
+  if (!additions.length || (!base && lg.rows.some(v => !remoteKeys.has(testSyncIdentity(v))))) return null;
+  const renumbered: TestAttemptRenumber[] = [];
+  // DBのinteger上限を守り、既存番号の穴埋めや遠隔行の番号変更は行わない。
+  let high = [...local.attempts,...remote.attempts].reduce((n,a)=>Math.max(n,a.attemptNo),0);
+  if (high > 2147483647) return null;
+  const baseKeys = new Set((base?.versions ?? []).map(testSyncIdentity));
+  for (const a of [...local.attempts].sort((x,y)=>x.attemptNo-y.attemptNo)) {
+    if (remoteIds.has(a.attemptId) || !remoteNumbers.has(a.attemptNo)) continue;
+    // 既知の問題集合に基づく端末のみの行に限定する。送達済み基準のある受験・解答は再番号付けしない。
+    if (!base || local.questions.some(q=>!baseKeys.has(testSyncIdentity({table:"question",id:q.questionId}))) ||
+        baseKeys.has(testSyncIdentity({table:"attempt",id:a.attemptId})) ||
+        a.answers.some(x=>baseKeys.has(testSyncIdentity({table:"answer",id:x.answerId}))) || high >= 2147483647) return null;
+    const from = a.attemptNo, to = ++high;
+    a.attemptNo = to;
+    renumbered.push({id:a.attemptId,from,to});
+  }
+  const next = { ...local, attempts: [...local.attempts,...additions].sort((a,b)=>a.attemptNo-b.attemptNo) };
+  next.lastTakenAt = last(next);
+  if (!testSyncGraph(sid,next) || !validAttempts(next)) return null;
+  return { next, versions: rg.rows, added: additions.map(a=>a.attemptNo).sort((a,b)=>a-b), renumbered };
+}
+
+/** 確認済み遠隔履歴を追加し、必要な端末のみの番号を再割り当てする。未送信版は消費せず、通常のCASで再送信する。 */
+export async function commitTestHistoryMerge(sent: PendingUpdate, snapshot: DeletionAwarePushSnapshot, remote: Test): Promise<boolean> {
+  sent = structuredClone(sent); snapshot = structuredClone(snapshot); remote = structuredClone(remote);
+  const sid = sent.studentId;
+  if (sent.store !== "tests" || !/^[a-f0-9]{32}$/.test(sent.revision)) return false;
+  const plan = prepareLocalPushPlan(sid,snapshot);
+  if (plan.status !== "local-only") return false;
+  const candidate = plan.candidates.tests.find(c => sameStoredValue(c.pending,sent));
+  if (!candidate) return false;
+  const local = candidate.row, merge = planTestHistoryMerge(sid,local,remote,snapshot.testSyncBases);
+  if (!merge) return false;
+  const next = {...merge.next, updatedAt:new Date().toISOString()};
+  // 別テスト・別所有者の子キーとの衝突も検査する。
+  const proposed = {...snapshot,tests:snapshot.tests.map(t=>t.testId===local.testId?next:t)};
+  if (prepareLocalPushPlan(sid,proposed).status !== "local-only") return false;
+  const bases = (snapshot.testSyncBases ?? []) as TestSyncBase[];
+  const db = await openDb(), tx = db.transaction(["tests","pendingUpdates","meta","deletions","learningItems","subjects"],"readwrite");
+  let matched=false, failure: unknown;
+  const done = new Promise<void>((resolve,reject)=>{tx.oncomplete=()=>resolve();tx.onabort=()=>reject(failure??tx.error??new Error("受験履歴の統合に失敗しました"));});
+  try {
+    const store=tx.objectStore("tests"), pending=tx.objectStore("pendingUpdates"), meta=tx.objectStore("meta");
+    const pk=[sid,sent.store,sent.key], bk=testSyncBasesKey(sid);
+    const checks: [IDBRequest,unknown][] = [[store.getAll(),snapshot.tests],[pending.index("studentId").getAll(sid),snapshot.pendingUpdates],[meta.get(bk),snapshot.testSyncBases],[tx.objectStore("deletions").getAll(),snapshot.allDeletions],[tx.objectStore("learningItems").getAll(),snapshot.learningItems],[tx.objectStore("subjects").getAll(),snapshot.subjects]];
+    let remaining=checks.length;
+    for (const [req] of checks) req.onsuccess=()=>{
+      if (--remaining!==0) return;
+      try {
+        if (checks.some(([r,v])=>!sameStoredValue(r.result,v))) return;
+        store.put(next); meta.put([...bases.filter(b=>b.testId!==local.testId),{testId:local.testId,versions:merge.versions}],bk);
+        pending.put({...sent,revision:deletionRevision()}); matched=true;
+      } catch(e){failure=e;tx.abort();}
+    };
+  } catch(e){failure=e;tx.abort();}
+  await done; return matched;
+}
+
 export interface TestDeliveryProof {
   local: unknown;
   bases: unknown;
