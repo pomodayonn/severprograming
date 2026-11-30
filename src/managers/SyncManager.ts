@@ -37,6 +37,7 @@ import type { LearningItem as Item } from "../beans/LearningItem";
 import type { NoteConflict, NoteConflictListener } from "../interfaces/NoteConflictListener";
 import { del, get, put, replaceStudentData, readPushSnapshot, readTrackedPushSnapshot, selectPendingPushCandidates, prepareLocalPushPlan, commitNoteConflictResolution, acknowledgePendingUpdate, isRootSyncVersion, commitRootNameResolution, type Deletion, type PendingUpdate, type TestSyncVersion, type TestSyncBase, validTestSyncBase, commitTestConflictResolution, type TestConflictEdit, type DeletionAwarePushSnapshot, planTestHistoryMerge, commitTestHistoryMerge } from "../dao/idb";
 import { isPullStale } from "../lib/logic";
+import { withSyncExclusive } from "../lib/syncExclusive";
 import { AppError } from "./common";
 
 type Row = Record<string, unknown>;
@@ -498,9 +499,9 @@ export class SyncManager {
    */
   async pullAll(expectedStudentId?: string): Promise<void> {
     if (!this.enabled) return;
-    if (this.pulling || this.resolvingNote) throw new SyncError("最新化または競合解決中のため最新化を保留しました");
+    if (this.pulling || this.resolvingNote || this.running) throw new SyncError("同期・最新化または競合解決中のため最新化を保留しました");
     this.pulling = true;
-    try { await this.pull(expectedStudentId); }
+    try { await withSyncExclusive(() => this.pull(expectedStudentId), false); }
     finally { this.receiving = false; this.pulling = false; }
   }
 
@@ -519,7 +520,8 @@ export class SyncManager {
     }
     // 送信中の編集も保護するため、先行送信より前の端末データを覚える。
     const before = await readPushSnapshot(sid);
-    await this.pushChanges(student.studentId);
+    // pullAllの共通ロック内で直接送信する。再取得して自分自身を待たない。
+    await this.push(sid);
 
     // 受信開始後は新しい送信を受け付けず、既に待機中の送信があれば最新化を保留する。
     // 端末への保存自体は妨げず、未送信版と既存の置換ガードで保護する。
@@ -659,7 +661,7 @@ export class SyncManager {
     if (!this.enabled) return;
 
     if (this.resolvingNote) throw new SyncError("ノートの競合解決中のため同期を保留しました");
-    if (this.receiving) throw new SyncError("最新化中のため送信を保留しました。端末の変更は保持されています");
+    if (this.pulling || this.receiving) throw new SyncError("最新化中のため送信を保留しました。端末の変更は保持されています");
 
     // 待ち行列に入った時点の学生IDを保持する。
     const requested = expectedStudentId
@@ -681,7 +683,7 @@ export class SyncManager {
         );
       }
 
-      await this.push(sid);
+      await withSyncExclusive(() => this.push(sid), false);
     });
 
     // 先行する同期が失敗しても
@@ -1008,7 +1010,7 @@ export class SyncManager {
   private async withNoteResolution<T>(run: () => Promise<T>): Promise<T> {
     if (this.running || this.resolvingNote || this.pulling) throw new SyncError("同期または競合解決中のためノートを保持しました");
     this.resolvingNote = true;
-    try { return await run(); }
+    try { return await withSyncExclusive(run, false); }
     finally { this.resolvingNote = false; }
   }
 

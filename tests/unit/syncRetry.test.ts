@@ -207,6 +207,36 @@ function setup() {
   return { sync, auth, fetchMock };
 }
 
+
+describe("同一オリジン同期の排他入口",()=>{
+  it.each(["push","pull","conflict"] as const)("別タブがロック中は%sの読取・通信を開始しない",async mode=>{
+    const {sync,fetchMock}=setup();
+    const request=vi.fn(async (_name:string,_options:unknown,cb:(lock:null)=>Promise<unknown>)=>cb(null));
+    vi.stubGlobal("navigator",{locks:{request}});
+    const action=mode==="push"?sync.pushChanges():mode==="pull"?sync.pullAll():sync.inspectRootNameConflict(studentId);
+    await expect(action).rejects.toThrow("保留");
+    expect(request).toHaveBeenCalledOnce();expect(readTrackedPushSnapshot).not.toHaveBeenCalled();expect(readPushSnapshot).not.toHaveBeenCalled();expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("旧送信は遠隔書込とackまでロックを維持する",async()=>{
+    const {sync,fetchMock}=setup();let held=false;
+    const request=vi.fn(async (name:string,_options:unknown,cb:(lock:{name:string;mode:string})=>Promise<unknown>)=>{held=true;try{return await cb({name,mode:"exclusive"});}finally{held=false;}});
+    vi.stubGlobal("navigator",{locks:{request}});
+    fetchMock.mockImplementationOnce(async(_url,init)=>{expect(held).toBe(true);return successfulWrite(init);});
+    const original=vi.mocked(acknowledgePendingUpdate).getMockImplementation()!;
+    vi.mocked(acknowledgePendingUpdate).mockImplementation(async(...args)=>{expect(held).toBe(true);return original(...args);});
+    await sync.pushChanges();expect(request).toHaveBeenCalledOnce();expect(acknowledgePendingUpdate).toHaveBeenCalledOnce();expect(held).toBe(false);
+  });
+  it("最新化は先行送信から受信置換まで単一ロックを維持する",async()=>{
+    const {sync,fetchMock}=setup();let held=false;
+    const request=vi.fn(async(name:string,_options:unknown,cb:(lock:{name:string;mode:string}|null)=>Promise<unknown>)=>{if(held)return cb(null);held=true;try{return await cb({name,mode:"exclusive"});}finally{held=false;}});
+    vi.stubGlobal("navigator",{locks:{request}});
+    snapshot.subjects=[];explicitPending=[];
+    fetchMock.mockImplementation(async()=>{expect(held).toBe(true);return new Response("[]",{status:200});});
+    vi.mocked(replaceStudentData).mockImplementation(async()=>{expect(held).toBe(true);return true;});
+    await sync.pullAll();expect(request).toHaveBeenCalledOnce();expect(replaceStudentData).toHaveBeenCalledOnce();expect(held).toBe(false);
+  });
+});
+
 describe("ルート保存応答と未送信版の照合", () => {
   it.each(["empty-body", "owner", "name", "date", "missing-version", "invalid-version"] as const)("保存応答の%sが不一致なら未送信版を保持する", async mode => {
     const { sync, fetchMock } = setup();
