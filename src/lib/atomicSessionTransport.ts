@@ -8,6 +8,8 @@ type Identity = Pick<AtomicSyncSession, "studentId" | "sessionId">;
 export interface AtomicSessionRpc {
   // この認証応答のJWTだけを使い、内部で別のセッションを取り直さないこと。
   send(request: AtomicTestRequest, session: Readonly<AtomicSyncSession>, signal: AbortSignal): Promise<unknown>;
+  // sync_test_operation_receipt_v1 専用。書込みを行わない。
+  lookupReceipt?(request: AtomicTestRequest, session: Readonly<AtomicSyncSession>, signal: AbortSignal): Promise<unknown>;
   readVerifiedSnapshot(session: Readonly<AtomicSyncSession>, signal: AbortSignal): Promise<{raw:unknown;tests:unknown[]}>;
 }
 const nonempty = (v: unknown): v is string => typeof v === "string" && !!v.trim();
@@ -38,8 +40,13 @@ export function createSessionBoundAtomicTransport(expected: Identity, auth: Pick
       return result;
     } catch { stop(); throw failure(); }
   };
+  const lookup = rpc.lookupReceipt?.bind(rpc);
   return {
     invalidationSignal: signal,
+    ...(lookup ? { lookupReceipt(request: AtomicTestRequest) {
+      const fixed = structuredClone(request);
+      return dispatch(s => lookup(fixed,s,signal));
+    } } : {}),
     async getSession() { const s = await current(); return s ? {studentId:s.studentId,sessionId:s.sessionId} : null; },
     async send(request, createdAtMs) {
       assertAtomicOperationReplayWindow(createdAtMs);

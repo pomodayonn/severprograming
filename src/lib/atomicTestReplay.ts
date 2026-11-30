@@ -15,6 +15,8 @@ export interface AtomicTestReplayTransport {
   getSession(): Promise<{studentId:string;sessionId:string} | null>;
   // 将来の接続では認証済みRPCを使う。要求の配列順も変えない。
   send(request: AtomicTestRequest, createdAtMs: number): Promise<unknown>;
+  // 過去の確定結果の照会のみ。書込みRPCに委譲しない。
+  lookupReceipt?(request: AtomicTestRequest): Promise<unknown>;
   // 同じセッションでreceipt取得後に一括受信し、既存の全10表の検査を通過した原本とBeanを返す。
   readVerifiedSnapshot(): Promise<{raw:unknown;tests:unknown[]}>;
 }
@@ -39,6 +41,36 @@ export async function replayStagedAtomicTest(sid:string, tid:string, transport:A
   const snapshot=structuredClone(await transport.readVerifiedSnapshot());
   if (!await sameSession()) return false;
   return acknowledgeAtomicTestJournal(sid,journal,receipt,snapshot.raw,snapshot.tests,transport.invalidationSignal);
+}
+
+/** 第35g2b弾：期限切れ・応答不明の明示的な照会専用入口（未接続）。
+ * 時刻に依存せず、保存済みの同一要求で照会するだけ。欠落を未実行と断定しない。
+ * 書込みRPC・操作登録・自動再送・旧経路へのフォールバックは行わない。
+ * 真正な照会応答・全10表検証済み原本は世代固定アダプターの契約とする。
+ */
+export function resolveStagedAtomicTestExclusive(sid:string, tid:string, transport:AtomicTestReplayTransport):Promise<"acknowledged"|"newer-pending"|false> {
+  return withSyncExclusive(async ():Promise<"acknowledged"|"newer-pending"|false> => {
+    const signal = transport.invalidationSignal;
+    const lookup = transport.lookupReceipt;
+    // 照会機能や失効通知が未接続の環境では確定しない。
+    if (!signal || signal.aborted || !lookup) return false;
+    const initial = await transport.getSession();
+    if (signal.aborted || !initial || initial.studentId !== sid || typeof initial.sessionId !== "string" || !initial.sessionId.trim()) return false;
+    const generation = initial.sessionId;
+    const sameSession = async () => {
+      if (signal.aborted) return false;
+      const current = await transport.getSession();
+      return !signal.aborted && current?.studentId === sid && current.sessionId === generation;
+    };
+    const journal = await loadAtomicTestJournal(sid,tid);
+    if (!journal || !await sameSession()) return false;
+    const found = structuredClone(await lookup.call(transport,structuredClone(journal.operation.request)));
+    if (!await sameSession() || found === null) return false;
+    const receipt = decodeAtomicTestReceipt(found,journal.operation,sid);
+    const snapshot = structuredClone(await transport.readVerifiedSnapshot());
+    if (!await sameSession()) return false;
+    return acknowledgeAtomicTestJournal(sid,journal,receipt,snapshot.raw,snapshot.tests,signal);
+  });
 }
 
 /** 未接続の再送入口。将来の初回登録→再送の連続ロックからは内側の関数を使う。 */
