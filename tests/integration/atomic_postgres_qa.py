@@ -217,3 +217,39 @@ with held(call(concurrent)):
     rejects('secure concurrent identical operation busy',call(concurrent),'55P03')
 check('secure retry after rollback succeeds',json.loads(user(call(concurrent)))['status']=='created')
 print('PASS: synthetic restricted wrapper checks. Neon auth and production privileges NOT verified.',flush=True)
+
+# 第35g2a弾：追記専用receiptと照会専用RPC。既存の合成DB内だけで検証する。
+sql((ROOT/'db/proposals/sync_test_operation_receipt_v1.sql').read_text(encoding='utf-8'))
+def lookup(req):
+    return 'SELECT public.sync_test_operation_receipt_v1('+j(req)+');'
+
+check('receipt lookup definer has restricted owner',sql("SELECT p.prosecdef AND p.proowner=(SELECT oid FROM pg_roles WHERE rolname='sync_test_executor') FROM pg_proc p WHERE p.oid='public.sync_test_operation_receipt_v1(jsonb)'::regprocedure;")=='t')
+check('receipt roles cannot mutate',sql("SELECT NOT has_table_privilege('authenticated','sync_proposal.test_operation_receipt','UPDATE,DELETE,TRUNCATE') AND NOT has_table_privilege('sync_test_executor','sync_proposal.test_operation_receipt','UPDATE,DELETE,TRUNCATE');")=='t')
+check('receipt guard enabled always',sql("SELECT tgenabled='A' FROM pg_trigger WHERE tgrelid='sync_proposal.test_operation_receipt'::regclass AND tgname='receipt_append_only_v1';")=='t')
+for stmt in ("UPDATE sync_proposal.test_operation_receipt SET committed_at=clock_timestamp();", "DELETE FROM sync_proposal.test_operation_receipt;", "TRUNCATE sync_proposal.test_operation_receipt;"):
+    prev=state()
+    sql(stmt,error='55000')
+    check('receipt mutation rejected: '+stmt.split()[0],state()==prev)
+rejects('receipt lookup anonymous denied',lookup(secured),'42501',role='anonymous')
+rejects('receipt lookup missing identity denied',lookup(secured),'42501',sid='')
+prev=state()
+check('receipt lookup original create after later update',json.loads(user(lookup(secured)))==created and state()==prev)
+upd=request(103,{'expected':old,'desired':new},'update')
+check('receipt lookup update matches historical result',json.loads(user(lookup(upd)))=={'version':1,'operationId':upd['operationId'],'kind':'update','testId':'qa-secure','status':'updated'} and state()==prev)
+rejects('receipt lookup rejects changed request',lookup(changed),'22023')
+rejects('receipt lookup rejects extra envelope field',lookup({**secured,'studentId':'qa-b'}),'22023')
+rejects('receipt lookup rejects invalid operation ID',lookup({**secured,'operationId':'invalid'}),'22023')
+# 所有者Bに同一IDが存在しても、Aの要求でBのreceiptを取得できない。
+rejects('receipt lookup same ID different owner body denied',lookup(secured),'22023',sid='qa-b')
+unique=request(108,graph('qa-receipt-lookup-only'))
+prev=state()
+check('receipt lookup missing returns JSON null without writes',json.loads(user(lookup(unique))) is None and state()==prev)
+with held(call(unique)):
+    rejects('receipt lookup in-flight operation busy',lookup(unique),'55P03')
+check('receipt lookup after rollback remains absent',json.loads(user(lookup(unique))) is None and state()==prev)
+result=json.loads(user(call(unique)))
+prev=state()
+check('receipt lookup after commit returns matching receipt',json.loads(user(lookup(unique)))==result and state()==prev)
+check('receipt lookup other owner without ID returns null',json.loads(user(lookup(unique),'qa-b')) is None and state()==prev)
+rejects('receipt lookup isolation must be read committed','SET TRANSACTION ISOLATION LEVEL REPEATABLE READ; '+lookup(unique),'25000')
+print('PASS: synthetic append-only receipt and lookup checks. NOT a production release approval.',flush=True)
