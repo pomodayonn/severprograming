@@ -331,45 +331,41 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     /** 端末に保存済みのデータについて同期を再試行する */
   const retrySync = useCallback(async () => {
-    const sid = aRef.current?.studentId;
-
+    const owner = aRef.current, sid = owner?.studentId;
     if (!sid || syncBusy.current) return;
-
     syncBusy.current = true;
     setRetrying(true);
-
     try {
-      const r = await controller.handleRequest(
-        rRef.current.s,
-        "retrySyncButton"
-      );
-
-      // 同期中にアカウントが変わった場合は通知しない。
-      if (aRef.current?.studentId !== sid) return;
-
-      if (r.error) {
-        toast(r.error);
-        return;
+      const sync = controller.syncManager;
+      let confirmed = await sync.sendAll(sid);
+      if (aRef.current !== owner) return;
+      if (!confirmed) {
+        const conflict = await sync.inspectRootNameConflict(sid);
+        if (aRef.current !== owner) return;
+        if (conflict) {
+          const kind = conflict.pending.store === "subjects" ? "科目" : "学習項目";
+          const choice = await ask(`${kind}の名称がクラウドと異なります。端末：「${conflict.localName}」／クラウド：「${conflict.remoteName}」。選んだ名称で条件付き同期を再試行します。クラウド名を選ぶと端末の名称が変わります。`, [
+            { label: "端末の名称を送る", value: "mine", primary: true },
+            { label: "クラウドの名称にする", value: "theirs" },
+            { label: "後で選ぶ", value: "cancel" },
+          ]);
+          if (aRef.current !== owner || (choice !== "mine" && choice !== "theirs")) return;
+          await sync.resolveRootNameConflict(sid, conflict, choice);
+          if (aRef.current !== owner) return;
+          await readLatest();
+          if (aRef.current !== owner) return;
+          confirmed = await sync.sendAll(sid);
+          if (aRef.current !== owner) return;
+        }
       }
-
-      const result = r.data as
-        | { syncConfirmed: boolean }
-        | undefined;
-
-      if (result?.syncConfirmed === true) {
-        toast("同期処理が完了しました");
-      } else {
-        toast("同期は未確認です。端末のデータは保持されています。");
-      }
-    } catch {
-      if (aRef.current?.studentId === sid) {
-        toast("同期を再試行できませんでした");
-      }
+      toast(confirmed ? "同期処理が完了しました" : "同期は未確認です。端末のデータは保持されています。必要に応じて再度同期を再試行してください。");
+    } catch (e) {
+      if (aRef.current === owner) toast(e instanceof Error ? e.message : "同期を再試行できませんでした。端末の変更は保持されています");
     } finally {
       syncBusy.current = false;
       setRetrying(false);
     }
-  }, []);
+  }, [ask, readLatest]);
 
   // 関数はすべて同じものを使い回すので、memo した部品は subjects・materials などが変わったときだけ描き直る
     const value = useMemo<Ctx>(() => ({

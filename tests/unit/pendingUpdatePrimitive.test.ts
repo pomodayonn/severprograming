@@ -1,7 +1,7 @@
 // SYNC-07f-a1: fake-indexeddbのみ。実サービス・実データは使用しない。
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { openDb, get, getAll, put, putTracked, acknowledgePendingUpdate, type PendingUpdate, type SyncedStore, type StoreName } from "../../src/dao/idb";
+import { openDb, get, getAll, put, putTracked, acknowledgePendingUpdate, commitRootNameResolution, type PendingUpdate, type SyncedStore, type StoreName } from "../../src/dao/idb";
 
 const sid = "student-a", other = "student-b";
 const at = "2026-11-25T00:00:00.000Z";
@@ -172,6 +172,54 @@ describe("SYNC-07f-a1：未送信管理の基礎", () => {
     await put("meta", [{ key: '"s2"', version: "invalid" }], `rootSyncBases:${sid}:subjects`);
     const before = await snapshot();
     await expect(acknowledgePendingUpdate(sent, at)).rejects.toThrow("遠隔基準版");
+    expect(await snapshot()).toEqual(before);
+  });
+  it.each(["mine", "theirs"] as const)("明示的な名称解決 %s は新しい未送信版と基準を原子的に残す", async choice => {
+    const sent = await putTracked("subjects", subject);
+    const key = `rootSyncBases:${sid}:subjects`;
+    const nextName = choice === "mine" ? subject.subjectName : "クラウド名";
+    expect(await commitRootNameResolution(sent, subject, undefined, [], at, nextName)).toBe(true);
+    expect(await get("subjects", "s1")).toMatchObject({ subjectName: nextName });
+    expect(await get("meta", key)).toEqual([{ key: sent.key, version: at }]);
+    const pending = await get<PendingUpdate>("pendingUpdates", recordKey(sent));
+    expect(pending?.revision).not.toBe(sent.revision);
+    expect(pending).toMatchObject({ studentId: sid, store: "subjects", key: sent.key });
+  });
+  it.each(["edit", "base", "deletion"] as const)("確認後の%s変更では名称解決を拒否する", async mode => {
+    const sent = await putTracked("subjects", subject);
+    if (mode === "edit") await putTracked("subjects", { ...subject, subjectName: "再編集" });
+    if (mode === "base") await put("meta", [{ key: sent.key, version: at }], `rootSyncBases:${sid}:subjects`);
+    if (mode === "deletion") await put("deletions", { table: "test", key: "t1", studentId: sid, at });
+    const before = await snapshot();
+    try {
+      expect(await commitRootNameResolution(sent, subject, undefined, [], at, "クラウド名")).toBe(false);
+      expect(await snapshot()).toEqual(before);
+    } finally {
+      if (mode === "deletion") { const db = await openDb(); const tx = db.transaction("deletions", "readwrite"); const done = new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onabort = () => reject(tx.error); }); tx.objectStore("deletions").clear(); await done; }
+    }
+  });
+  it("学習項目の名称解決は所属を保ち、同じ科目の重複名を拒否する", async () => {
+    const item = { ...cases[1][2], itemName: "端末名" };
+    const sent = await putTracked("learningItems", item);
+    await putTracked("learningItems", { ...item, itemId: "i2", itemName: "既存名" });
+    const before = await snapshot();
+    expect(await commitRootNameResolution(sent, item, undefined, [], at, "既存名")).toBe(false);
+    expect(await snapshot()).toEqual(before);
+    expect(await commitRootNameResolution(sent, item, undefined, [], at, "クラウド名")).toBe(true);
+    expect(await get("learningItems", "i1")).toMatchObject({ subjectId: "s1", studentId: sid, itemName: "クラウド名" });
+    expect(await get("meta", `rootSyncBases:${sid}:learningItems`)).toEqual([{ key: sent.key, version: at }]);
+  });
+  it("名称解決の途中でabortすれば行・基準・未送信版を保持する", async () => {
+    const sent = await putTracked("subjects", subject);
+    const before = await snapshot();
+    const original = IDBObjectStore.prototype.put;
+    const spy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function(this: IDBObjectStore, value: unknown, k?: IDBValidKey) {
+      const req = original.call(this, value, k);
+      if (this.name === "pendingUpdates") req.addEventListener("success", () => this.transaction.abort(), { once: true });
+      return req;
+    });
+    try { await expect(commitRootNameResolution(sent, subject, undefined, [], at, "クラウド名")).rejects.toThrow(); }
+    finally { spy.mockRestore(); }
     expect(await snapshot()).toEqual(before);
   });
   it("一致する版だけ消費し、他の行と版を保持する", async () => {

@@ -35,11 +35,15 @@ import type { TestType } from "../enums/TestType";
 import type { NeonAuthClient } from "../boundary/NeonAuthClient";
 import type { LearningItem as Item } from "../beans/LearningItem";
 import type { NoteConflict, NoteConflictListener } from "../interfaces/NoteConflictListener";
-import { del, get, put, replaceStudentData, readPushSnapshot, readTrackedPushSnapshot, selectPendingPushCandidates, prepareLocalPushPlan, commitNoteConflictResolution, acknowledgePendingUpdate, isRootSyncVersion, type Deletion, type PendingUpdate } from "../dao/idb";
+import { del, get, put, replaceStudentData, readPushSnapshot, readTrackedPushSnapshot, selectPendingPushCandidates, prepareLocalPushPlan, commitNoteConflictResolution, acknowledgePendingUpdate, isRootSyncVersion, commitRootNameResolution, type Deletion, type PendingUpdate } from "../dao/idb";
 import { isPullStale } from "../lib/logic";
 import { AppError } from "./common";
 
 type Row = Record<string, unknown>;
+export interface RootNameConflict {
+  pending: PendingUpdate; local: Row; bases: unknown; allDeletions: unknown[];
+  localName: string; remoteName: string; remoteVersion: string;
+}
 export class SyncError extends AppError {}
 // shape列の欠落が明示された場合だけ互換送信を許す。一般400・認証・通信失敗とは区別。
 class MissingNoteShapeColumn extends SyncError {}
@@ -796,6 +800,63 @@ export class SyncManager {
       }
       return note;
     });
+  }
+
+  /** 再送信が保留されたときだけ、名称が異なる最初の可視行を提示する。書込みはしない。 */
+  async inspectRootNameConflict(sid: string): Promise<RootNameConflict | null> {
+    return this.withNoteResolution(async () => {
+      await this.requireSyncSession(sid);
+      const snapshot = await readTrackedPushSnapshot(sid);
+      const plan = prepareLocalPushPlan(sid, snapshot);
+      if (plan.status !== "local-only") return null;
+      for (const { row, pending } of [...plan.candidates.subjects, ...plan.candidates.learningItems]) {
+        const local = row as unknown as Row;
+        const bases = pending.store === "subjects" ? snapshot.rootSyncBases?.subjects : snapshot.rootSyncBases?.learningItems;
+        if (bases !== undefined && !Array.isArray(bases)) throw new SyncError("遠隔基準版の整合性を確認できません");
+        const remote = await this.readRootConflictRow(sid, pending, local);
+        if (!remote) continue;
+        const localName = local[pending.store === "subjects" ? "subjectName" : "itemName"];
+        if (remote.name === localName || (Array.isArray(bases) && bases.some(b => b?.key === pending.key && b.version === remote.version))) continue;
+        await this.requireSyncSession(sid);
+        return { pending, local, bases, allDeletions: snapshot.allDeletions, localName: localName as string, remoteName: remote.name, remoteVersion: remote.version };
+      }
+      return null;
+    });
+  }
+
+  /** 表示した版を再確認してから端末側で新しい送信版を作る。遠隔への書込みは通常CASのみ。 */
+  async resolveRootNameConflict(sid: string, conflict: RootNameConflict, choice: "mine" | "theirs"): Promise<void> {
+    const c = structuredClone(conflict);
+    await this.withNoteResolution(async () => {
+      if (c.pending.studentId !== sid || (choice !== "mine" && choice !== "theirs")) throw new SyncError("名称競合の解決対象を確認できません");
+      await this.requireSyncSession(sid);
+      const remote = await this.readRootConflictRow(sid, c.pending, c.local);
+      if (!remote || remote.version !== c.remoteVersion || remote.name !== c.remoteName ||
+          c.localName !== c.local[c.pending.store === "subjects" ? "subjectName" : "itemName"]) {
+        throw new SyncError("確認中にクラウドの名称または版が変わりました。もう一度同期を再試行してください");
+      }
+      await this.requireSyncSession(sid);
+      if (!(await commitRootNameResolution(c.pending, c.local, c.bases, c.allDeletions, remote.version, choice === "mine" ? c.localName : remote.name))) {
+        throw new SyncError("確認中に端末の名称・未送信版などが変わりました。端末の変更は保持されています");
+      }
+    });
+  }
+
+  private async readRootConflictRow(sid: string, pending: PendingUpdate, local: Row): Promise<{ name: string; version: string } | null> {
+    if (pending.store !== "subjects" && pending.store !== "learningItems") return null;
+    const subject = pending.store === "subjects";
+    const id = local[subject ? "subjectId" : "itemId"], name = local[subject ? "subjectName" : "itemName"];
+    if (pending.studentId !== sid || local.studentId !== sid || typeof id !== "string" || !/^[A-Za-z0-9_-]+$/.test(id) ||
+        pending.key !== JSON.stringify(id) || typeof name !== "string" || !name.trim() || name.length > 50 || !isRootSyncVersion(local.createdAt)) return null;
+    const rows = await this.request(sid, "GET", `/${subject ? "subject" : "learning_item"}?select=*&${subject ? "subject_id" : "item_id"}=eq.${enc(id)}`);
+    if (!Array.isArray(rows) || rows.length !== 1) return null;
+    const r = rows[0];
+    const subms = (v: string) => (v.match(/\.(\d{1,6})/)?.[1] ?? "").padEnd(6, "0").slice(3);
+    if (!r || typeof r !== "object" || r.student_id !== sid || r[subject ? "subject_id" : "item_id"] !== id ||
+        (!subject && r.subject_id !== local.subjectId) || !isRootSyncVersion(r.created_at) ||
+        Date.parse(r.created_at) !== Date.parse(local.createdAt) || subms(r.created_at) !== subms(local.createdAt) || !isRootSyncVersion(r.updated_at)) return null;
+    const remoteName = r[subject ? "subject_name" : "item_name"];
+    return typeof remoteName === "string" && !!remoteName.trim() && remoteName.length <= 50 ? { name: remoteName, version: r.updated_at } : null;
   }
 
   private async withNoteResolution<T>(run: () => Promise<T>): Promise<T> {
