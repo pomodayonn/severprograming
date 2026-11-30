@@ -443,6 +443,7 @@ function validateOutgoingChildren(sid: string, notes: Note[], tests: Test[]): vo
       const answered = new Set<string>();
       for (const answer of attempt.answers) {
         owner(answer, "answer");
+        if (answer.correct !== null && typeof answer.correct !== "boolean") invalid("answer.correct の不整合");
         parent(answer.attemptId, attempt.attemptId, "answer → attempt");
         if (typeof answer.questionId !== "string" || !answer.questionId.trim() || !questionIds.has(answer.questionId)) {
           throw new SyncError("送信データの親子関係が一致しません（answer → question）");
@@ -1024,7 +1025,13 @@ export class SyncManager {
       // 見えている別端末の追加履歴・参照衝突を先に検出する。GETはCASではない。
       await this.checkTestDelivery(sid, t.testId, rows, false);
       for (const [table, values] of Object.entries(rows)) {
-        await this.upsert(sid, table, values);
+        if (table === "answer") {
+          // 採点済み解答は編集できない。既存行に対しては INSERT ... DO NOTHING。
+          const fixed = rows.answer.filter(a => a.correct !== null);
+          if (fixed.length) await this.request(sid, "POST", "/answer", fixed, "resolution=ignore-duplicates,return=minimal");
+          // 未採点解答の編集は従来どおり。遠隔基準版/CASは別工程で導入する。
+          await this.upsert(sid, "answer", rows.answer.filter(a => a.correct === null));
+        } else await this.upsert(sid, table, values);
         // 受験IDの競合を見逃したまま解答を書かない。最後にも全体を再照合する。
         if (table === "attempt" && values.length) await this.checkTestDelivery(sid, t.testId, rows, true, true);
       }
@@ -1229,7 +1236,9 @@ export class SyncManager {
         if (!r || typeof r !== "object" || r.student_id !== sid || seen.has(r[key])) return fail(table);
         const local = byId.get(r[key]);
         if (!local) return fail(table);
-        const fields = complete ? Object.keys(local) : identity;
+        // 採点済み解答は送信前にも全内容を比較する。未採点への変更も許可しない。
+        const fixedAnswer = table === "answer" && (local.correct !== null || r.correct !== null);
+        const fields = complete || fixedAnswer ? Object.keys(local) : identity;
         if (fields.some(k => !same(k, local[k], r[k]))) return fail(table);
         seen.add(r[key]);
       }

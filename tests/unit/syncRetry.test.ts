@@ -680,9 +680,14 @@ function testRemoteFixture() {
     if (init?.method === "POST") {
       const incoming = JSON.parse(String(init.body)) as Record<string, unknown>[];
       const prefer = new Headers(init.headers).get("Prefer") ?? "";
-      if (path === "/attempt" && prefer.includes("resolution=ignore-duplicates")) {
-        // 競合した既存受験はそのまま保持する。
-        for (const row of incoming) if (!rows[path].some(saved => saved.attempt_id === row.attempt_id)) rows[path].push(row);
+      if ((path === "/attempt" || path === "/answer") && prefer.includes("resolution=ignore-duplicates")) {
+        const key = path === "/attempt" ? "attempt_id" : "answer_id";
+        for (const row of incoming) if (!rows[path].some(saved => saved[key] === row[key])) rows[path].push(row);
+      } else if (path === "/answer") {
+        for (const row of incoming) {
+          const index = rows[path].findIndex(saved => saved.answer_id === row.answer_id);
+          if (index < 0) rows[path].push(row); else rows[path][index] = row;
+        }
       } else rows[path] = incoming;
       return new Response(null, { status: 204 });
     }
@@ -808,6 +813,65 @@ describe("SYNC-14a：送信前の子データ検証", () => {
     await expect(sync.pushChanges()).rejects.toThrow("クラウドのテスト送達");
     expect(testAcknowledged()).toBe(false);
     expect(meta.get(lastSyncKey)).toBe(previousSync);
+  });
+  const gradedRemote = () => ({ answer_id: "a1", student_id: studentId, attempt_id: "r1", question_id: "q1", student_answer: "HTTP", correct: true, answered_at: updatedAt });
+  it.each(["text", "grade", "local-ungraded"] as const)("既存の採点済み解答との%s差異はテスト書込前に停止する", async mode => {
+    const { sync, fetchMock, remoteTests, f } = childSetup();
+    const existing = gradedRemote();
+    if (mode === "text") existing.student_answer = "別の解答";
+    if (mode === "grade") existing.correct = false;
+    if (mode === "local-ungraded") f.answer.correct = null;
+    remoteTests.rows["/answer"] = [existing];
+    explicitPending = fixturePending(snapshot);
+    const pending = explicitPending.find(p => p.store === "tests")!;
+    await expect(sync.pushChanges()).rejects.toThrow("クラウドのテスト送達");
+    expect(fetchMock.mock.calls.some(([url, init]) => init?.method === "POST" && ["/test", "/question", "/attempt", "/answer"].includes(new URL(url).pathname))).toBe(false);
+    expect(remoteTests.rows["/answer"]).toEqual([existing]);
+    expect(explicitPending).toContainEqual(pending);
+    expect(testAcknowledged()).toBe(false);
+  });
+  it("一致する採点済み解答は既存行を更新せず確認する", async () => {
+    const { sync, fetchMock, remoteTests } = childSetup();
+    const existing = { ...gradedRemote(), updated_at: previousSync };
+    remoteTests.rows["/answer"] = [existing];
+    await sync.pushChanges();
+    const call = fetchMock.mock.calls.find(([url, init]) => new URL(url).pathname === "/answer" && init?.method === "POST")!;
+    expect(new Headers(call[1]?.headers).get("Prefer")).toBe("resolution=ignore-duplicates,return=minimal");
+    expect(remoteTests.rows["/answer"]).toEqual([existing]);
+    expect(testAcknowledged()).toBe(true);
+  });
+  it("事前照合後の採点済み解答ID衝突でも上書きせず未送信版を保持する", async () => {
+    const { sync, fetchMock, remoteTests } = childSetup();
+    const existing = { ...gradedRemote(), student_answer: "別端末の解答", correct: false };
+    explicitPending = fixturePending(snapshot);
+    const pending = explicitPending.find(p => p.store === "tests")!;
+    const original = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) => {
+      if (new URL(url).pathname === "/answer" && init?.method === "POST") remoteTests.rows["/answer"] = [existing];
+      return original(url, init);
+    });
+    await expect(sync.pushChanges()).rejects.toThrow("クラウドのテスト送達");
+    expect(remoteTests.rows["/answer"]).toEqual([existing]);
+    expect(explicitPending).toContainEqual(pending);
+    expect(testAcknowledged()).toBe(false);
+  });
+  it("未採点解答の正規編集は従来の送信経路で保存する", async () => {
+    const { sync, fetchMock, remoteTests, f } = childSetup();
+    f.answer.correct = null;
+    f.answer.studentAnswer = "編集後";
+    remoteTests.rows["/answer"] = [{ ...gradedRemote(), correct: null }];
+    await sync.pushChanges();
+    const call = fetchMock.mock.calls.find(([url, init]) => new URL(url).pathname === "/answer" && init?.method === "POST")!;
+    expect(new Headers(call[1]?.headers).get("Prefer")).toBe("resolution=merge-duplicates,return=minimal");
+    expect(remoteTests.rows["/answer"][0]).toMatchObject({ student_answer: "編集後", correct: null });
+    expect(testAcknowledged()).toBe(true);
+  });
+  it("不正な採点値はHTTP送信前に拒否する", async () => {
+    const { sync, fetchMock, f } = childSetup();
+    f.answer.correct = "invalid" as unknown as boolean;
+    await expect(sync.pushChanges()).rejects.toThrow("answer.correct の不整合");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(testAcknowledged()).toBe(false);
   });
   it("全テーブルの送達照合が済んでからテストの未送信版を消費する", async () => {
     const { sync, fetchMock } = childSetup();
