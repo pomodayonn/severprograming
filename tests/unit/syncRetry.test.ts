@@ -539,7 +539,12 @@ function testRemoteFixture() {
     if (!Object.prototype.hasOwnProperty.call(rows, path)) return undefined;
     if (init?.method === "GET") return new Response(JSON.stringify(rows[path]), { status: 200 });
     if (init?.method === "POST") {
-      rows[path] = JSON.parse(String(init.body));
+      const incoming = JSON.parse(String(init.body)) as Record<string, unknown>[];
+      const prefer = new Headers(init.headers).get("Prefer") ?? "";
+      if (path === "/attempt" && prefer.includes("resolution=ignore-duplicates")) {
+        // 競合した既存受験はそのまま保持する。
+        for (const row of incoming) if (!rows[path].some(saved => saved.attempt_id === row.attempt_id)) rows[path].push(row);
+      } else rows[path] = incoming;
       return new Response(null, { status: 204 });
     }
     return undefined;
@@ -687,6 +692,34 @@ describe("SYNC-14a：送信前の子データ検証", () => {
     expect(vi.mocked(acknowledgePendingUpdate).mock.calls.some(([entry]) => entry.store === "notes")).toBe(false);
     expect(meta.get(lastSyncKey)).toBe(previousSync);
   });
+  it("既存の同一受験は重複送信でも書き換えず送達確認できる", async () => {
+    const { sync, fetchMock, remoteTests, f } = childSetup();
+    const existing = { attempt_id: f.attempt.attemptId, student_id: studentId, test_id: f.test.testId,
+      attempt_no: f.attempt.attemptNo, taken_at: f.attempt.takenAt, updated_at: previousSync };
+    remoteTests.rows["/attempt"] = [existing];
+    await sync.pushChanges();
+    const call = fetchMock.mock.calls.find(([url, init]) => new URL(url).pathname === "/attempt" && init?.method === "POST")!;
+    expect(new Headers(call[1]?.headers).get("Prefer")).toContain("resolution=ignore-duplicates");
+    expect(remoteTests.rows["/attempt"]).toEqual([existing]);
+    expect(vi.mocked(acknowledgePendingUpdate).mock.calls.some(([entry]) => entry.store === "tests")).toBe(true);
+  });
+  it("事前照合後に同じ受験IDが競合しても既存受験を上書きせず未送信版を保持する", async () => {
+    const { sync, fetchMock, remoteTests, f } = childSetup();
+    explicitPending = fixturePending(snapshot);
+    const pending = explicitPending.find(entry => entry.store === "tests")!;
+    const existing = { attempt_id: f.attempt.attemptId, student_id: studentId, test_id: f.test.testId,
+      attempt_no: f.attempt.attemptNo + 1, taken_at: f.attempt.takenAt };
+    const original = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) => {
+      if (new URL(url).pathname === "/attempt" && init?.method === "POST") remoteTests.rows["/attempt"] = [existing];
+      return original(url, init);
+    });
+    await expect(sync.pushChanges()).rejects.toThrow("クラウドのテスト送達");
+    expect(remoteTests.rows["/attempt"]).toEqual([existing]);
+    expect(fetchMock.mock.calls.some(([url, init]) => new URL(url).pathname === "/answer" && init?.method === "POST")).toBe(false);
+    expect(explicitPending).toContainEqual(pending);
+    expect(vi.mocked(acknowledgePendingUpdate).mock.calls.some(([entry]) => entry.store === "tests")).toBe(false);
+  });
   it("正常なノート・テストの子データは送信できる", async () => {
     const { sync, fetchMock } = childSetup();
     await sync.pushChanges();
@@ -817,6 +850,38 @@ describe("SYNC-14b：送信前のルート参照検証", () => {
     expect(explicitPending).toContainEqual(expected);
     expect(vi.mocked(acknowledgePendingUpdate).mock.calls.some(([entry]) => entry.store === store)).toBe(false);
     expect(fetchMock.mock.calls.some(([url, init]) => init?.method === "POST" && new URL(url).pathname === "/note")).toBe(false);
+  });
+  it.each(["same", "missing", "other-owner"] as const)("前提関係の重複INSERT後の存在確認: %s", async mode => {
+    const { sync, fetchMock, f } = rootSetup();
+    explicitPending = fixturePending(snapshot);
+    const pending = explicitPending.find(entry => entry.store === "prerequisites")!;
+    expect(pending).toBeDefined();
+    const existing = { student_id: mode === "other-owner" ? "other" : studentId,
+      item_id: f.link.itemId, prereq_item_id: f.link.prereqItemId };
+    const original = fetchMock.getMockImplementation()!;
+    let checked = false;
+    fetchMock.mockImplementation(async (url, init) => {
+      const parsed = new URL(url);
+      if (parsed.pathname !== "/prerequisite") return original(url, init);
+      if (init?.method === "POST") {
+        expect(new Headers(init.headers).get("Prefer")).toContain("resolution=ignore-duplicates");
+        return new Response("[]", { status: 201 });
+      }
+      expect(init?.method).toBe("GET");
+      expect(parsed.searchParams.get("item_id")).toBe("eq." + f.link.itemId);
+      expect(parsed.searchParams.get("prereq_item_id")).toBe("eq." + f.link.prereqItemId);
+      checked = true;
+      return new Response(JSON.stringify(mode === "missing" ? [] : [existing]), { status: 200 });
+    });
+    if (mode === "same") {
+      await sync.pushChanges();
+      expect(explicitPending).not.toContainEqual(pending);
+    } else {
+      await expect(sync.pushChanges()).rejects.toThrow("クラウドの保存応答");
+      expect(explicitPending).toContainEqual(pending);
+      expect(vi.mocked(acknowledgePendingUpdate).mock.calls.some(([entry]) => entry.store === "prerequisites")).toBe(false);
+    }
+    expect(checked).toBe(true);
   });
   it("同期済みの親を検証に使い、再送せずに子だけ送る", async () => {
     const { sync, fetchMock } = rootSetup();
