@@ -191,7 +191,8 @@ function sameVersions(a: TestSyncBase, b: TestSyncBase): boolean {
  * 遠隔全4表が要求と一致した時だけ、対象の基準・pending・journalを同一txで確定する。
  * 後続編集があれば旧操作のみ確定し、新しいpendingと端末本体は保持する。
  */
-export async function acknowledgeAtomicTestJournal(sid: string, sent: AtomicTestJournal, receipt: unknown, raw: unknown, receivedTests: unknown[]): Promise<"acknowledged" | "newer-pending" | false> {
+export async function acknowledgeAtomicTestJournal(sid: string, sent: AtomicTestJournal, receipt: unknown, raw: unknown, receivedTests: unknown[], invalidationSignal?: AbortSignal): Promise<"acknowledged" | "newer-pending" | false> {
+  if (invalidationSignal?.aborted) return false;
   let record: AtomicTestJournal, remote: AtomicTestCreate, actual: AtomicTestBaselines, remoteBean: unknown, subjectId: string;
   try {
     if (!owner(sid) || !obj(sent) || !id(sent.testId)) return false;
@@ -210,11 +211,19 @@ export async function acknowledgeAtomicTestJournal(sid: string, sent: AtomicTest
   } catch { return false; }
   const tid = record.testId, itemId = remote.tables.test[0].item_id as string;
   const db = await openDb();
+  if (invalidationSignal?.aborted) return false;
   const tx = db.transaction(["tests","pendingUpdates","meta","deletions","learningItems","subjects"],"readwrite");
   return new Promise((resolve,reject)=>{
     let result: "acknowledged" | "newer-pending" | false = false, failure: unknown;
-    tx.oncomplete = ()=>resolve(result);
-    tx.onabort = ()=>reject(failure ?? tx.error ?? new Error("一括保存の送達確認が中止されました"));
+    const invalidate = () => {
+      // まだ確定していないtxだけを中止する。既にcommit済みの結果は取り消せない。
+      try { tx.abort(); } catch (e) { if (!(e instanceof DOMException) || e.name !== "InvalidStateError") throw e; }
+    };
+    const cleanup = () => invalidationSignal?.removeEventListener("abort", invalidate);
+    tx.oncomplete = ()=>{ cleanup(); resolve(result); };
+    tx.onabort = ()=>{ cleanup(); reject(failure ?? tx.error ?? new Error("一括保存の送達確認が中止されました")); };
+    invalidationSignal?.addEventListener("abort", invalidate, {once:true});
+    if (invalidationSignal?.aborted) { invalidate(); return; }
     try {
       const meta=tx.objectStore("meta"), pending=tx.objectStore("pendingUpdates"), pk=[sid,"tests",JSON.stringify(tid)];
       const journal=meta.get(key(sid,tid)), row=tx.objectStore("tests").get(tid), p=pending.get(pk);
@@ -226,6 +235,7 @@ export async function acknowledgeAtomicTestJournal(sid: string, sent: AtomicTest
       let remaining=reads.length;
       const check=()=>{
         if (--remaining!==0) return;
+        if (invalidationSignal?.aborted) { invalidate(); return; }
         let nextFull: AtomicTestBaselines, nextVersions: TestSyncBase[], nextVerified: Row, sameRevision: boolean;
         try {
           if (canonical(readRecord(journal.result,sid,tid))!==canonical(record) || !obj(p.result) || !rev(p.result.revision) ||
@@ -258,6 +268,7 @@ export async function acknowledgeAtomicTestJournal(sid: string, sent: AtomicTest
           nextVerified={...history,tests:[...oldTests.filter(t=>t.testId!==tid),sameRevision?row.result:remoteBean]};
         } catch { return; }
         try {
+          if (invalidationSignal?.aborted) { invalidate(); return; }
           meta.put(nextFull,fullKey); meta.put(nextVersions,versionKey); meta.put(nextVerified,verifiedKey);
           if (sameRevision) pending.delete(pk);
           meta.delete(key(sid,tid));

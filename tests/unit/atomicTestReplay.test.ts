@@ -8,6 +8,7 @@ import { atomicTestTables } from "../../src/lib/atomicTestCreate";
 import { atomicSnapshotTables } from "../../src/lib/atomicSnapshot";
 import { withSyncExclusive, SYNC_EXCLUSIVE_LOCK } from "../../src/lib/syncExclusive";
 import type { AtomicTestRequest } from "../../src/lib/atomicTestOperation";
+import { createSessionBoundAtomicTransport } from "../../src/lib/atomicSessionTransport";
 const sid="student-a", other="student-b", at="2026-11-30T00:00:00.123456Z", rev="a".repeat(32);
 const fixture=()=>{
   const test={studentId:sid,testId:"t1",itemId:"i1",testType:"ESSAY",questionCount:1,createdAt:at,lastTakenAt:at,updatedAt:at,questions:[{studentId:sid,questionId:"q1",testId:"t1",number:1,questionText:"Q",modelAnswer:"A",explanation:null,updatedAt:at}],attempts:[{studentId:sid,attemptId:"a1",testId:"t1",attemptNo:1,takenAt:at,updatedAt:at,answers:[{studentId:sid,answerId:"r1",attemptId:"a1",questionId:"q1",studentAnswer:"A",correct:null,answeredAt:at,updatedAt:at}]}]};
@@ -140,4 +141,25 @@ describe("第35e3弾：既存テストの初回update前検査（未接続）",(
   it("遠隔検査中にログイン世代が変われば登録しない",async()=>{const b=await prepare(),t=transport();lock();t.readVerifiedSnapshot.mockReset().mockImplementationOnce(async()=>{t.getSession.mockResolvedValue({studentId:sid,sessionId:"session-b"});return asSnapshot(fixture());});const before=await snapshot();expect(await send(b,t)).toBe(false);expect(t.send).not.toHaveBeenCalled();expect(await snapshot()).toEqual(before);});
   it("失敗後は新しい基準を作らず保存済みupdateのみ再送する",async()=>{const b=await prepare(),t=transport();lock();t.send.mockRejectedValueOnce(new Error("network"));await expect(send(b,t)).rejects.toThrow("network");const j=await loadAtomicTestJournal(sid,"t1");expect(j).toBeDefined();expect(await updateOrReplayAtomicTestExclusive(sid,"t1","b".repeat(32),{},t)).toBe("acknowledged");expect(t.send.mock.calls).toEqual([[j?.operation.request],[j?.operation.request]]);expect(t.readVerifiedSnapshot).toHaveBeenCalledTimes(2);});
   it("保存済みcreateをupdate入口で送らない",async()=>{const j=await create(),t=transport();lock();await expect(send({},t)).rejects.toThrow();expect(t.send).not.toHaveBeenCalled();expect(t.readVerifiedSnapshot).not.toHaveBeenCalled();expect(await loadAtomicTestJournal(sid,"t1")).toEqual(j);});
+});
+
+
+describe("第35f2弾：認証世代固定と観測済み失効（未接続）",()=>{
+  const session=(sessionId="session-a",token="token-a",studentId=sid)=>({studentId,sessionId,token});
+  const setup=()=>{
+    const lifetime=new AbortController(), expected={studentId:sid,sessionId:"session-a"};
+    const auth={getAtomicSyncSession:vi.fn(async():Promise<ReturnType<typeof session>|null>=>session())};
+    const final=remote();
+    const rpc={send:vi.fn(async(r:AtomicTestRequest,_s:Readonly<ReturnType<typeof session>>,_signal:AbortSignal)=>({version:1,operationId:r.operationId,kind:r.kind,testId:"t1",status:"created"})),readVerifiedSnapshot:vi.fn(async(_s:Readonly<ReturnType<typeof session>>,_signal:AbortSignal)=>({raw:final.raw,tests:final.data.tests}))};
+    const t=createSessionBoundAtomicTransport(expected,auth,rpc,lifetime);
+    return {lifetime,expected,auth,rpc,t};
+  };
+  it("同一世代のJWT更新を許容し通信時のJWTを使用する",async()=>{const r=await create(),{auth,rpc,t,lifetime}=setup();auth.getAtomicSyncSession.mockResolvedValueOnce(session()).mockResolvedValue(session("session-a","token-b"));expect(await t.getSession()).toEqual({studentId:sid,sessionId:"session-a"});await t.send(r.operation.request);expect(rpc.send).toHaveBeenCalledWith(r.operation.request,session("session-a","token-b"),lifetime.signal);});
+  it.each([session("session-b"),session("session-a","token-a",other),null])("別世代・別学生・欠落を拒否し復活しない %#",async changed=>{const r=await create(),{auth,rpc,t,lifetime}=setup();auth.getAtomicSyncSession.mockResolvedValueOnce(changed);await expect(t.send(r.operation.request)).rejects.toThrow();expect(lifetime.signal.aborted).toBe(true);expect(await t.getSession()).toBeNull();expect(rpc.send).not.toHaveBeenCalled();});
+  it("認証取得例外では通信せず失効扱いにする",async()=>{const r=await create(),{auth,rpc,t,lifetime}=setup();auth.getAtomicSyncSession.mockRejectedValueOnce(new Error("network"));await expect(t.send(r.operation.request)).rejects.toThrow();expect(lifetime.signal.aborted).toBe(true);expect(rpc.send).not.toHaveBeenCalled();});
+  it("開始前に失効通知済みなら認証読取も通信もしない",async()=>{const r=await create(),{auth,rpc,t,lifetime}=setup();lifetime.abort();expect(await replayStagedAtomicTest(sid,"t1",t)).toBe(false);expect(auth.getAtomicSyncSession).not.toHaveBeenCalled();expect(rpc.send).not.toHaveBeenCalled();expect(await loadAtomicTestJournal(sid,"t1")).toEqual(r);});
+  it("送信中の失効通知では成功応答でも確定しない",async()=>{const r=await create(),{rpc,t,lifetime}=setup();rpc.send.mockImplementationOnce(async req=>{lifetime.abort();return {version:1,operationId:req.operationId,kind:req.kind,testId:"t1",status:"created"};});const before=await snapshot();await expect(replayStagedAtomicTest(sid,"t1",t)).rejects.toThrow();expect(rpc.readVerifiedSnapshot).not.toHaveBeenCalled();expect(await snapshot()).toEqual(before);});
+  it("送信後に同一学生の別世代になれば確定しない",async()=>{const r=await create(),{auth,rpc,t}=setup();rpc.send.mockImplementationOnce(async req=>{auth.getAtomicSyncSession.mockResolvedValue(session("session-b"));return {version:1,operationId:req.operationId,kind:req.kind,testId:"t1",status:"created"};});const before=await snapshot();await expect(replayStagedAtomicTest(sid,"t1",t)).rejects.toThrow();expect(rpc.readVerifiedSnapshot).not.toHaveBeenCalled();expect(await snapshot()).toEqual(before);});
+  it("遠隔再取得中の失効通知でackしない",async()=>{await create();const {rpc,t,lifetime}=setup();rpc.readVerifiedSnapshot.mockImplementationOnce(async()=>{lifetime.abort();const f=remote();return {raw:f.raw,tests:f.data.tests};});const before=await snapshot();await expect(replayStagedAtomicTest(sid,"t1",t)).rejects.toThrow();expect(await snapshot()).toEqual(before);});
+  it("固定した同一世代の再送は既存の送達検査とackを通る",async()=>{const r=await create(),{rpc,t,lifetime,expected}=setup();expected.sessionId="changed-after-construction";expect(await replayStagedAtomicTest(sid,"t1",t)).toBe("acknowledged");expect(rpc.send).toHaveBeenCalledWith(r.operation.request,session(),lifetime.signal);expect(await loadAtomicTestJournal(sid,"t1")).toBeUndefined();});
 });
