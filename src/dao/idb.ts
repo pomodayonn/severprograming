@@ -405,6 +405,7 @@ export async function clearStudentData(
     meta.delete(`noteBases:${studentId}`);
     meta.delete(`noteConflicts:${studentId}`);
     meta.delete(`verifiedSnapshot:${studentId}`);
+    for (const store of ["subjects", "learningItems"] as const) meta.delete(rootSyncBasesKey(studentId, store));
   };
   checkUnresolvedSync(tx, studentId, allowed => {
     if (allowed) checkVerifiedHistory(tx, studentId, Object.keys(pendingKeyPaths) as SyncedStore[], undefined, ok => { if (ok) apply(); });
@@ -597,6 +598,10 @@ export async function replaceStudentData(
     }
     // 受信データと送達確認用の値を同じtxで保存する。旧行から勝手に基準を作らない。
     ms.put(verified, `verifiedSnapshot:${studentId}`);
+    // 基準版は今回受信した遠隔行からのみ作る。端末の編集日時や旧行から推定しない。
+    for (const store of ["subjects", "learningItems"] as const) {
+      if (stores.includes(store)) ms.put(receivedRootSyncBases(store, verified[store] ?? []), rootSyncBasesKey(studentId, store));
+    }
     applied = true;
   };
 
@@ -1173,12 +1178,59 @@ export async function putTracked(storeName: SyncedStore, input: unknown): Promis
   return entry;
 }
 
-/** 送達確認は呼出側の責務。指定された版だけを消費する。まだ同期からは呼ばない。 */
-export async function acknowledgePendingUpdate(sent: PendingUpdate): Promise<boolean> {
+/** 科目・学習項目の遠隔基準版。時刻は比較用に丸めずサーバーの文字列を保持する。 */
+export type RootSyncStore = "subjects" | "learningItems";
+export interface RootSyncBase { key: string; version: string; }
+const rootSyncBasesKey = (studentId: string, store: RootSyncStore): string => `rootSyncBases:${studentId}:${store}`;
+export function isRootSyncVersion(value: unknown): value is string {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value));
+}
+function isRootSyncKey(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  try {
+    const id: unknown = JSON.parse(value);
+    return typeof id === "string" && /^[A-Za-z0-9_-]+$/.test(id) && JSON.stringify(id) === value;
+  } catch { return false; }
+}
+function receivedRootSyncBases(store: RootSyncStore, rows: unknown[]): RootSyncBase[] {
+  const key = store === "subjects" ? "subjectId" : "itemId";
+  const result: RootSyncBase[] = [];
+  for (const value of rows) {
+    if (!value || typeof value !== "object") continue;
+    const row = value as Record<string, unknown>;
+    if (typeof row[key] === "string" && isRootSyncKey(JSON.stringify(row[key])) && isRootSyncVersion(row.updatedAt)) {
+      result.push({ key: JSON.stringify(row[key]), version: row.updatedAt });
+    }
+  }
+  return result;
+}
+function mergeRootSyncBase(previous: unknown, entry: RootSyncBase): RootSyncBase[] {
+  if (previous === undefined) return [entry];
+  if (!Array.isArray(previous)) throw new Error("遠隔基準版の整合性を確認できません");
+  const seen = new Set<string>();
+  const result: RootSyncBase[] = [];
+  for (const row of previous) {
+    if (!row || typeof row !== "object" || !isRootSyncKey(row.key) || !isRootSyncVersion(row.version) || seen.has(row.key)) {
+      throw new Error("遠隔基準版の整合性を確認できません");
+    }
+    seen.add(row.key);
+    if (row.key !== entry.key) result.push({ key: row.key, version: row.version });
+  }
+  result.push(entry);
+  return result;
+}
+
+/** 送達確認は呼出側の責務。科目・学習項目では確認した遠隔版と未送信版の消費を同一txで行う。 */
+export async function acknowledgePendingUpdate(sent: PendingUpdate, remoteVersion?: string): Promise<boolean> {
   const expected = structuredClone(sent);
   const key = [expected.studentId, expected.store, expected.key];
+  const rootStore = expected.store === "subjects" || expected.store === "learningItems" ? expected.store : undefined;
+  if (remoteVersion !== undefined && (!rootStore || !isRootSyncVersion(remoteVersion) || !isRootSyncKey(expected.key))) {
+    throw new Error("遠隔基準版の形式を確認できません");
+  }
+  const basisKey = rootStore && remoteVersion !== undefined ? rootSyncBasesKey(expected.studentId, rootStore) : undefined;
   const db = await openDb();
-  const tx = db.transaction("pendingUpdates", "readwrite");
+  const tx = db.transaction(basisKey ? ["pendingUpdates", "meta"] : "pendingUpdates", "readwrite");
   let failure: unknown;
   let matched = false;
   const committed = new Promise<void>((resolve, reject) => {
@@ -1187,12 +1239,16 @@ export async function acknowledgePendingUpdate(sent: PendingUpdate): Promise<boo
   });
   try {
     const pending = tx.objectStore("pendingUpdates");
+    const basis = basisKey ? tx.objectStore("meta").get(basisKey) : undefined;
     const req = pending.get(key);
     req.onsuccess = () => {
       try {
         const current = req.result as PendingUpdate | undefined;
         if (current && current.studentId === expected.studentId && current.store === expected.store &&
             current.key === expected.key && current.revision === expected.revision) {
+          if (basisKey && basis && remoteVersion !== undefined) {
+            tx.objectStore("meta").put(mergeRootSyncBase(basis.result, { key: expected.key, version: remoteVersion }), basisKey);
+          }
           pending.delete(key);
           matched = true;
         }
