@@ -1,5 +1,6 @@
 // 第34弾：未接続の操作ジャーナル。送信・ack・削除はまだ行わない。
-import { openDb } from "./idb";
+import { openDb, get } from "./idb";
+import { atomicTestBaselineKey, selectAtomicTestBaseline, sameAtomicTestBaseline } from "../lib/atomicTestBaseline";
 import { prepareAtomicTestOperation, resumeAtomicTestOperation, type AtomicTestOperation, type AtomicTestRequest } from "../lib/atomicTestOperation";
 import { validateAtomicTestCreate } from "../lib/atomicTestCreate";
 
@@ -59,15 +60,18 @@ export async function stageAtomicTestJournal(sid: string, pendingRevision: strin
       const row = tx.objectStore("tests").get(tid);
       const pending = tx.objectStore("pendingUpdates").get([sid,"tests",JSON.stringify(tid)]);
       const old = meta.get(key(sid,tid));
-      let remaining = 3;
+      const basis = operation.request.kind === "update" ? meta.get(atomicTestBaselineKey(sid)) : undefined;
+      let remaining = basis ? 4 : 3;
       const check = () => {
         if (--remaining !== 0) return;
         try {
           if (old.result !== undefined || canonical(pending.result) !== canonical({studentId:sid,store:"tests",key:JSON.stringify(tid),revision:pendingRevision}) || canonical(localGraph(row.result,sid)) !== canonical(desired(operation))) return fail();
+          if (operation.request.kind === "update" && (!basis || !sameAtomicTestBaseline(selectAtomicTestBaseline(basis.result,sid,tid),operation.request.body.expected))) return fail();
           meta.add(record,key(sid,tid));
         } catch(e) { failure=e; tx.abort(); }
       };
       row.onsuccess = pending.onsuccess = old.onsuccess = check;
+      if (basis) basis.onsuccess = check;
     } catch(e) { failure=e; tx.abort(); }
   });
 }
@@ -87,4 +91,10 @@ export async function loadAtomicTestJournal(sid: string, tid: string): Promise<A
       catch(e) { reject(e); }
     };
   });
+}
+
+/** 完全基準は原本付き受信txの記録だけ。取得値は送信許可ではない。 */
+export async function loadAtomicTestBaseline(sid: string, tid: string) {
+  if (!owner(sid) || !id(tid)) return fail();
+  return selectAtomicTestBaseline(await get("meta",atomicTestBaselineKey(sid)),sid,tid);
 }

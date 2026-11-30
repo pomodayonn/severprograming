@@ -13,6 +13,7 @@ import type { Link } from "../lib/logic";
 import type { Test } from "../beans/Test";
 import type { Subject } from "../beans/Subject";
 import type { Note } from "../beans/Note";
+import { atomicTestBaselineKey, atomicTestBaselinePrefix, collectAtomicTestBaselines, type AtomicTestBaselines } from "../lib/atomicTestBaseline";
 // 前に使っていた "runndesu" という名前のデータベースは、services/db.ts の removeOldData() が消している
 export const DB_NAME = "runndesu-data";
 const DB_VERSION = 3; // SYNC-07f-a1: 未送信管理ストアの追加（開発ブランチのみ）
@@ -412,6 +413,7 @@ export async function clearStudentData(
     meta.delete(`noteConflicts:${studentId}`);
     meta.delete(`verifiedSnapshot:${studentId}`);
     meta.delete(testSyncBasesKey(studentId));
+    meta.delete(atomicTestBaselineKey(studentId));
     for (const store of ["subjects", "learningItems"] as const) meta.delete(rootSyncBasesKey(studentId, store));
   };
   checkUnresolvedSync(tx, studentId, allowed => {
@@ -556,14 +558,22 @@ export async function replaceStudentData(
   studentId: string,
   data: Record<SyncedStore, unknown[]>,
   meta: Record<string, unknown> = {},
-  expected?: PushSnapshot
+  expected?: PushSnapshot,
+  atomicTestSnapshot?: unknown
 ): Promise<boolean> {
   // 呼出側の変更が照合と書込みの間に入らないよう、受信値を固定する。
   data = structuredClone(data);
   meta = structuredClone(meta);
   expected = structuredClone(expected);
-  if (Object.keys(meta).some(k => k.startsWith("atomicTestJournal:v1:"))) return false;
+  if (Object.keys(meta).some(k => k.startsWith("atomicTestJournal:v1:") || k.startsWith(atomicTestBaselinePrefix))) return false;
   const stores = Object.keys(data) as SyncedStore[];
+  // 呼出側は認証済みRPCの原本を渡す。旧GETや端末データから基準を推定しない。
+  let completeTestBases: AtomicTestBaselines | undefined;
+  if (atomicTestSnapshot !== undefined) {
+    if (!stores.includes("tests")) return false;
+    try { completeTestBases = collectAtomicTestBaselines(studentId, structuredClone(atomicTestSnapshot), data.tests); }
+    catch { return false; }
+  }
   const verified: Partial<Record<SyncedStore, unknown[]>> = {};
   const conflicts = meta[`noteConflicts:${studentId}`];
   if (conflicts !== undefined && (!Array.isArray(conflicts) || !conflicts.every(id => typeof id === "string"))) return false;
@@ -638,7 +648,11 @@ export async function replaceStudentData(
     }
     // 受信データと送達確認用の値を同じtxで保存する。旧行から勝手に基準を作らない。
     ms.put(verified, `verifiedSnapshot:${studentId}`);
-    if (stores.includes("tests")) ms.put(receivedTestSyncBases(studentId, verified.tests ?? []), testSyncBasesKey(studentId));
+    if (stores.includes("tests")) {
+      ms.put(receivedTestSyncBases(studentId, verified.tests ?? []), testSyncBasesKey(studentId));
+      if (completeTestBases) ms.put(completeTestBases, atomicTestBaselineKey(studentId));
+      else ms.delete(atomicTestBaselineKey(studentId));
+    }
     // 基準版は今回受信した遠隔行からのみ作る。端末の編集日時や旧行から推定しない。
     for (const store of ["subjects", "learningItems"] as const) {
       if (stores.includes(store)) ms.put(receivedRootSyncBases(store, verified[store] ?? []), rootSyncBasesKey(studentId, store));
@@ -1484,6 +1498,7 @@ export async function commitTestConflictResolution(sent: PendingUpdate, snapshot
             !sameStoredValue(logs.result, snapshot.allDeletions) || !sameStoredValue(parent.result, item) || !sameStoredValue(root.result, subject)) return;
         if (choice === "theirs") store.put(next);
         meta.put([...bases.filter(b => b.testId !== graph.testId), { testId: graph.testId, versions }], basisKey);
+        meta.delete(atomicTestBaselineKey(sid));
         pending.put({ ...sent, revision: deletionRevision() });
         matched = true;
       } catch (e) { failure = e; tx.abort(); }
@@ -1602,6 +1617,7 @@ export async function commitTestHistoryMerge(sent: PendingUpdate, snapshot: Dele
       try {
         if (checks.some(([r,v])=>!sameStoredValue(r.result,v))) return;
         store.put(next); meta.put([...bases.filter(b=>b.testId!==local.testId),{testId:local.testId,versions:merge.versions}],bk);
+        meta.delete(atomicTestBaselineKey(sid));
         pending.put({...sent,revision:deletionRevision()}); matched=true;
       } catch(e){failure=e;tx.abort();}
     };
@@ -1648,6 +1664,7 @@ async function acknowledgeTestDelivery(sent: PendingUpdate, proof: TestDeliveryP
         const merged = bases.filter(b => b.testId !== graph.testId);
         if (proof.versions !== null) merged.push({ testId: graph.testId, versions: proof.versions });
         meta.put(merged, basisKey);
+        meta.delete(atomicTestBaselineKey(sent.studentId));
         pending.delete(key);
         matched = true;
       } catch (error) { failure = error; tx.abort(); }
@@ -1676,7 +1693,7 @@ export async function acknowledgePendingUpdate(sent: PendingUpdate, remoteVersio
   }
   const basisKey = rootStore && remoteVersion !== undefined ? rootSyncBasesKey(expected.studentId, rootStore) : undefined;
   const db = await openDb();
-  const tx = db.transaction(basisKey ? ["pendingUpdates", "meta"] : "pendingUpdates", "readwrite");
+  const tx = db.transaction(basisKey || expected.store === "tests" ? ["pendingUpdates", "meta"] : "pendingUpdates", "readwrite");
   let failure: unknown;
   let matched = false;
   const committed = new Promise<void>((resolve, reject) => {
@@ -1695,6 +1712,7 @@ export async function acknowledgePendingUpdate(sent: PendingUpdate, remoteVersio
           if (basisKey && basis && remoteVersion !== undefined) {
             tx.objectStore("meta").put(mergeRootSyncBase(basis.result, { key: expected.key, version: remoteVersion }), basisKey);
           }
+          if (expected.store === "tests") tx.objectStore("meta").delete(atomicTestBaselineKey(expected.studentId));
           pending.delete(key);
           matched = true;
         }
