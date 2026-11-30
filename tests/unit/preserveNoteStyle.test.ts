@@ -181,8 +181,13 @@ function setup() {
     extraPart: false,
     extraWord: false,
     missingAfterSave: false,
+    wrongParent: false,
+    changedParentVersion: false,
+    changedParentSavedAt: false,
+    changedPartField: "" as "" | "text" | "style" | "shape",
   };
-  let remoteParts: unknown[] = [];
+  let remoteParts: Record<string, unknown>[] = [];
+  let remoteNote: Record<string, unknown>[] = [];
 
   const fetchMock = vi.fn(
     async (url: string, init?: RequestInit) => {
@@ -220,12 +225,16 @@ function setup() {
         return new Response(JSON.stringify(rows), { status: 200 });
       }
 
-      // ノート本体の保存
+      // ノート本体の保存と読戻し
       if (method === "POST" && path === "/note") {
-        return new Response(
-          JSON.stringify([{ updated_at: updatedAt }]),
-          { status: 200 }
-        );
+        remoteNote = body.map((row: Record<string, unknown>) => ({ ...row, updated_at: updatedAt }));
+        return new Response(JSON.stringify(failures.wrongParent ? [{ ...remoteNote[0], student_id: "other" }] : remoteNote), { status: 200 });
+      }
+      if (method === "GET" && parsed.pathname === "/note") {
+        return new Response(JSON.stringify(remoteNote.map(row => ({ ...row,
+          ...(failures.changedParentVersion ? { updated_at: "2026-11-27T00:00:00.000Z" } : {}),
+          ...(failures.changedParentSavedAt ? { last_saved_at: null } : {}),
+        }))), { status: 200 });
       }
 
       // ノート部品の保存
@@ -235,7 +244,11 @@ function setup() {
           failures.missingShape = true;
           return missingShapeResponse("POST");
         }
-        if (!failures.partSave && !failures.missingAfterSave) remoteParts = body;
+        if (!failures.partSave && !failures.missingAfterSave) {
+          remoteParts = body;
+          const field = failures.changedPartField;
+          if (field) remoteParts[field === "shape" ? 1 : 0][field] = "changed";
+        }
         return new Response(null, {
           status: failures.partSave ? 400 : 204,
         });
@@ -417,6 +430,33 @@ describe("P0：ノートの遠隔削除を保留", () => {
   });
 });
 
+
+describe("ノート送達の内容・本体版確認", () => {
+  it("本体の保存応答が別所有者なら子を書かず未送信版を保持する", async () => {
+    const { sync, calls, failures } = setup();
+    failures.wrongParent = true;
+    expect(await sync.sendAll()).toBe(false);
+    expect(calls.filter(c => c.method === "POST").map(c => c.path)).toEqual(["/note"]);
+    expect(acknowledgePendingUpdate).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
+  });
+  it.each(["changedParentVersion", "changedParentSavedAt"] as const)("本体の読戻しで%sを検出すると未送信版を保持する", async key => {
+    const { sync, calls, failures } = setup();
+    failures[key] = true;
+    expect(await sync.sendAll()).toBe(false);
+    expect(calls.some(c => c.method === "GET" && c.path.startsWith("/note?"))).toBe(true);
+    expect(acknowledgePendingUpdate).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
+  });
+  it.each(["text", "style", "shape"] as const)("部品の%sが送信値と異なる場合は未送信版を保持する", async field => {
+    const { sync, calls, failures } = setup();
+    failures.changedPartField = field;
+    expect(await sync.sendAll()).toBe(false);
+    expect(calls.some(c => c.method === "POST" && c.path === "/note_part")).toBe(true);
+    expect(acknowledgePendingUpdate).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
+  });
+});
 
 describe("shape列だけがない旧環境の互換送信", () => {
   it.each(["missingShape", "shapeDisappearsOnPost"] as const)("%sでも図形と書式を保持して送信する", async key => {

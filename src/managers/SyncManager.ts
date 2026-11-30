@@ -901,16 +901,20 @@ export class SyncManager {
       await this.checkNoteChildren(sid, note, false);
       // return=representation：保存したあとの行（Neon が入れた updated_at）を返してもらい、次に送るときのために覚えておく
       const base = bases[note.noteId];
-      const [saved] = (base
+      const savedRows = (base
         // 前回見た更新日時のときだけ書き換える。「確かめる」と「保存する」を1回の通信でするので、通信が増えず、その間に別の端末が保存するすき間もない
         ? await this.request(sid,"PATCH", `/note?note_id=eq.${enc(note.noteId)}&updated_at=eq.${enc(base)}`, { item_id: note.itemId, last_saved_at: note.lastSavedAt }, "return=representation")
         // 基準版のないノートはINSERTのみ。既存行との衝突時に上書きしない。
-        : await this.request(sid,"POST", "/note", [{ note_id: note.noteId, item_id: note.itemId, last_saved_at: note.lastSavedAt }], "return=representation")) as Row[];
-      if (!saved) { // 1行も書き換わらなかった＝アカウントの更新日時が変わっていた（別の端末で保存された）
+        : await this.request(sid,"POST", "/note", [{ note_id: note.noteId, item_id: note.itemId, last_saved_at: note.lastSavedAt }], "return=representation"));
+      if (!Array.isArray(savedRows) || savedRows.length > 1 || (!base && savedRows.length !== 1)) {
+        throw new SyncError("クラウドのノート本体の送達を確認できません。端末の変更は保持されています");
+      }
+      if (savedRows.length === 0) { // 1行も書き換わらなかった＝アカウントの更新日時が変わっていた（別の端末で保存された）
         if (!conflicts.includes(note.noteId)) { conflicts = [...conflicts, note.noteId]; await this.setConflicts(sid, conflicts); }
         found.push(note.noteId);
         continue;
       }
+      const savedVersion = this.requireNoteDelivery(sid, note, savedRows);
       const partRows = note.parts.map(p => ({ part_id: p.partId, note_id: note.noteId, part_type: p.partType, frame_type: p.frameType, shape: p.partType === PartType.SHAPE ? NotePart.shapeOf(p) : null, x: Math.round(p.x), y: Math.round(p.y), width: Math.max(1, Math.round(p.width)), height: Math.max(1, Math.round(p.height)), color: p.color, text: p.partType === PartType.SHAPE && ["", "rect", "ellipse"].includes(p.text) ? NotePart.shapeOf(p) : p.text, heading_level: p.headingLevel, style: p.style ?? "" }));
       // shapeだけが明示的に欠落した場合のみtextで代替。styleは必ず保持する。
       const withoutShape = () => partRows.map(({ shape, ...row }) => {
@@ -927,9 +931,16 @@ export class SyncManager {
         shapeAvailable = false;
         await this.upsert(sid,"note_part", withoutShape());
       }
-      await this.upsert(sid,"word", note.parts.flatMap(p => p.words.map(w => ({ word_id: w.wordId, part_id: p.partId, term: w.term, meaning: w.meaning }))));
-      await this.checkNoteChildren(sid, note, true);
-      bases[note.noteId] = s(saved.updated_at); await this.setBases(sid, bases);
+      const wordRows = note.parts.flatMap(p => p.words.map(w => ({ word_id: w.wordId, part_id: p.partId, term: w.term, meaning: w.meaning })));
+      await this.upsert(sid,"word", wordRows);
+      await this.checkNoteChildren(sid, note, true, shapeAvailable ? partRows : withoutShape(), wordRows);
+      // 親行の版も再確認する。複数HTTPの照合であり、原子的な保証ではない。
+      const remoteNote = await this.request(sid, "GET", "/note?select=*&note_id=eq." + enc(note.noteId));
+      if (this.requireNoteDelivery(sid, note, remoteNote) !== savedVersion) {
+        throw new SyncError("クラウドのノートが送信中に変更されました。端末の変更は保持されています");
+      }
+      await this.requireSyncSession(sid);
+      bases[note.noteId] = savedVersion; await this.setBases(sid, bases);
       if (conflicts.includes(note.noteId)) { conflicts = conflicts.filter(x => x !== note.noteId); await this.setConflicts(sid, conflicts); }
       await acknowledge([pending]);
     }
@@ -1034,27 +1045,49 @@ export class SyncManager {
       await check("answer", "answer_id", expected, "attempt_id=in.(" + [...ids].map(quote).join(",") + ")", ["attempt_id", "question_id", "answered_at"]);
     }
   }
-  /** P0: 見えている部品・単語の余分な行を検出し、削除の代わりに保留する。
-   * 書込後は見えているキーの欠落も拒否する。RLS越しの完全性・内容の送達証明ではない。
+  /** 保存応答と読戻しの本体・所有者・版を確認する。 */
+  private requireNoteDelivery(sid: string, note: Note, value: unknown): string {
+    const fail = (): never => { throw new SyncError("クラウドのノート本体の送達を確認できません。端末の変更は保持されています"); };
+    if (!Array.isArray(value) || value.length !== 1) return fail();
+    const row = value[0];
+    if (!row || typeof row !== "object" || row.student_id !== sid || row.note_id !== note.noteId || row.item_id !== note.itemId ||
+        typeof row.updated_at !== "string" || !Number.isFinite(Date.parse(row.updated_at))) return fail();
+    const saved = row.last_saved_at;
+    if (note.lastSavedAt === null ? saved !== null :
+        typeof saved !== "string" || !Number.isFinite(Date.parse(note.lastSavedAt)) || Date.parse(saved) !== Date.parse(note.lastSavedAt)) return fail();
+    return row.updated_at;
+  }
+  /** 可視の子データを照合する。書込後は実際に送信した全フィールドを照合する。
+   * 旧shape列非対応環境では実際に送ったtext・style等を使う。RLS越しの完全性や原子性は保証しない。
    */
-  private async checkNoteChildren(sid: string, note: Note, complete: boolean): Promise<void> {
-    const check = (value: unknown, keys: Map<string, string>, key: string, parent: string): void => {
-      const fail = (): never => { throw new SyncError("クラウドのノート部品・単語の整合性を確認できないため同期を保留しました"); };
+  private async checkNoteChildren(sid: string, note: Note, complete: boolean, partRows: Row[] = [], wordRows: Row[] = []): Promise<void> {
+    const fail = (): never => { throw new SyncError("クラウドのノート部品・単語の整合性を確認できないため同期を保留しました"); };
+    const validId = (id: unknown): boolean => typeof id === "string" && /^[A-Za-z0-9_-]+$/.test(id);
+    const allWords = note.parts.flatMap(p => p.words);
+    if (!validId(note.noteId) || note.parts.some(p => !validId(p.partId)) || allWords.some(w => !validId(w.wordId)) ||
+        new Set(note.parts.map(p => p.partId)).size !== note.parts.length || new Set(allWords.map(w => w.wordId)).size !== allWords.length) return fail();
+    const check = (value: unknown, keys: Map<string, string>, key: string, parent: string, expected: Row[]): void => {
       if (!Array.isArray(value)) return fail();
       const seen = new Set<string>();
+      const byId = new Map(expected.map(r => [r[key], r]));
       for (const row of value) {
         if (!row || typeof row !== "object" || typeof row[key] !== "string" ||
             row.student_id !== sid || !keys.has(row[key]) || keys.get(row[key]) !== row[parent] ||
             seen.has(row[key])) return fail();
+        if (complete) {
+          const local = byId.get(row[key]);
+          if (!local || Object.keys(local).some(k => local[k] !== row[k])) return fail();
+        }
         seen.add(row[key]);
       }
-      if (complete && seen.size !== keys.size) return fail();
+      if (complete && (seen.size !== keys.size || expected.length !== keys.size)) return fail();
     };
     const parts = new Map(note.parts.map(p => [p.partId, note.noteId]));
-    check(await this.request(sid, "GET", "/note_part?select=part_id,note_id,student_id&note_id=eq." + enc(note.noteId)), parts, "part_id", "note_id");
+    check(await this.request(sid, "GET", "/note_part?select=" + (complete ? "*" : "part_id,note_id,student_id") + "&note_id=eq." + enc(note.noteId)), parts, "part_id", "note_id", partRows);
     for (const group of chunk(note.parts, 20)) {
       const words = new Map(group.flatMap(p => p.words.map(w => [w.wordId, p.partId] as const)));
-      check(await this.request(sid, "GET", "/word?select=word_id,part_id,student_id&part_id=in.(" + group.map(p => quote(p.partId)).join(",") + ")"), words, "word_id", "part_id");
+      const ids = new Set(group.map(p => p.partId));
+      check(await this.request(sid, "GET", "/word?select=" + (complete ? "*" : "word_id,part_id,student_id") + "&part_id=in.(" + group.map(p => quote(p.partId)).join(",") + ")"), words, "word_id", "part_id", wordRows.filter(w => ids.has(w.part_id as string)));
     }
   }
   /**
