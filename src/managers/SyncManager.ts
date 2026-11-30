@@ -1023,14 +1023,25 @@ export class SyncManager {
         answer: t.attempts.flatMap(a => a.answers.map(x => ({ answer_id: x.answerId, attempt_id: a.attemptId, question_id: x.questionId, student_answer: x.studentAnswer, correct: x.correct, answered_at: x.answeredAt }))),
       };
       // 見えている別端末の追加履歴・参照衝突を先に検出する。GETはCASではない。
-      await this.checkTestDelivery(sid, t.testId, rows, false);
+      const observedAnswers = await this.checkTestDelivery(sid, t.testId, rows, false);
       for (const [table, values] of Object.entries(rows)) {
         if (table === "answer") {
-          // 採点済み解答は編集できない。既存行に対しては INSERT ... DO NOTHING。
-          const fixed = rows.answer.filter(a => a.correct !== null);
-          if (fixed.length) await this.request(sid, "POST", "/answer", fixed, "resolution=ignore-duplicates,return=minimal");
-          // 未採点解答の編集は従来どおり。遠隔基準版/CASは別工程で導入する。
-          await this.upsert(sid, "answer", rows.answer.filter(a => a.correct === null));
+          // 新規解答と採点済み解答は重複時に上書きしない。
+          const inserts = rows.answer.filter(a => a.correct !== null || !observedAnswers.has(a.answer_id));
+          if (inserts.length) await this.request(sid, "POST", "/answer", inserts, "resolution=ignore-duplicates,return=minimal");
+          for (const local of rows.answer) {
+            const previous = observedAnswers.get(local.answer_id);
+            if (local.correct !== null || !previous || previous.student_answer === local.student_answer) continue;
+            // 事前照合で観測した版・未採点・参照が一致するときだけ本文を更新する。
+            // これは送信中の競合対策であり、編集開始時の遠隔基準版によるCASではない。
+            const filter = `/answer?answer_id=eq.${enc(local.answer_id as string)}&student_id=eq.${enc(sid)}&attempt_id=eq.${enc(local.attempt_id as string)}&question_id=eq.${enc(local.question_id as string)}&correct=is.null&updated_at=eq.${enc(previous.updated_at as string)}&answered_at=eq.${enc(previous.answered_at as string)}`;
+            const saved = await this.request(sid, "PATCH", filter, { student_answer: local.student_answer }, "return=representation");
+            if (!Array.isArray(saved) || saved.length !== 1 || !saved[0] || saved[0].student_id !== sid ||
+                saved[0].answer_id !== local.answer_id || saved[0].attempt_id !== local.attempt_id ||
+                saved[0].question_id !== local.question_id || saved[0].correct !== null || saved[0].student_answer !== local.student_answer) {
+              throw new SyncError("クラウドのテスト送達を確認できません（answer）。端末の変更は保持されています");
+            }
+          }
         } else await this.upsert(sid, table, values);
         // 受験IDの競合を見逃したまま解答を書かない。最後にも全体を再照合する。
         if (table === "attempt" && values.length) await this.checkTestDelivery(sid, t.testId, rows, true, true);
@@ -1213,7 +1224,8 @@ export class SyncManager {
   }
   /** テスト単位の可視行の事前・事後照合。複数HTTPのため原子的な送達証明ではない。 */
   private async checkTestDelivery(sid: string, testId: string,
-    rows: { test: Row[]; question: Row[]; attempt: Row[]; answer: Row[] }, complete: boolean, attemptOnly = false): Promise<void> {
+    rows: { test: Row[]; question: Row[]; attempt: Row[]; answer: Row[] }, complete: boolean, attemptOnly = false): Promise<Map<unknown, Row>> {
+    const observedAnswers = new Map<unknown, Row>();
     const fail = (table: string): never => {
       throw new SyncError(`クラウドのテスト送達を確認できません（${table}）。端末の変更は保持されています`);
     };
@@ -1240,6 +1252,17 @@ export class SyncManager {
         const fixedAnswer = table === "answer" && (local.correct !== null || r.correct !== null);
         const fields = complete || fixedAnswer ? Object.keys(local) : identity;
         if (fields.some(k => !same(k, local[k], r[k]))) return fail(table);
+        if (!complete && table === "answer") {
+          if (local.correct === null && r.correct === null && local.student_answer !== r.student_answer) {
+            const subms = (v: string) => (v.match(/\.(\d{1,6})/)?.[1] ?? "").padEnd(6, "0").slice(3);
+            if (!validId(local.answer_id) || !validId(local.attempt_id) || !validId(local.question_id) ||
+                typeof local.student_answer !== "string" || typeof r.student_answer !== "string" ||
+                !isRootSyncVersion(r.updated_at) || !isRootSyncVersion(r.answered_at) ||
+                !isRootSyncVersion(local.answered_at) || subms(r.answered_at) !== subms(local.answered_at)) return fail(table);
+          }
+          if (observedAnswers.has(r[key])) return fail(table);
+          observedAnswers.set(r[key], r);
+        }
         seen.add(r[key]);
       }
       if (complete && seen.size !== expected.length) return fail(table);
@@ -1249,12 +1272,13 @@ export class SyncManager {
       await check("question", "question_id", rows.question, "test_id=eq." + enc(testId), ["test_id", "number"]);
     }
     await check("attempt", "attempt_id", rows.attempt, "test_id=eq." + enc(testId), ["test_id", "attempt_no", "taken_at"]);
-    if (attemptOnly) return;
+    if (attemptOnly) return observedAnswers;
     for (const batch of chunk(rows.attempt, 20)) {
       const ids = new Set(batch.map(a => a.attempt_id as string));
       const expected = rows.answer.filter(a => ids.has(a.attempt_id as string));
       await check("answer", "answer_id", expected, "attempt_id=in.(" + [...ids].map(quote).join(",") + ")", ["attempt_id", "question_id", "answered_at"]);
     }
+    return observedAnswers;
   }
   /** 保存応答と読戻しの本体・所有者・版を確認する。 */
   private requireNoteDelivery(sid: string, note: Note, value: unknown): string {

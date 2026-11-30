@@ -677,6 +677,13 @@ function testRemoteFixture() {
     const path = new URL(url).pathname;
     if (!Object.prototype.hasOwnProperty.call(rows, path)) return undefined;
     if (init?.method === "GET") return new Response(JSON.stringify(rows[path]), { status: 200 });
+    if (path === "/answer" && init?.method === "PATCH") {
+      const q = new URL(url).searchParams;
+      const matching = rows[path].filter(r => q.get("correct") === "is.null" && r.correct === null &&
+        ["answer_id", "student_id", "attempt_id", "question_id", "updated_at", "answered_at"].every(k => q.get(k) === "eq." + r[k]));
+      for (const row of matching) Object.assign(row, JSON.parse(String(init.body)), { updated_at: "2026-11-27T00:00:00.123456+00:00" });
+      return new Response(JSON.stringify(matching), { status: 200 });
+    }
     if (init?.method === "POST") {
       const incoming = JSON.parse(String(init.body)) as Record<string, unknown>[];
       const prefer = new Headers(init.headers).get("Prefer") ?? "";
@@ -855,15 +862,80 @@ describe("SYNC-14a：送信前の子データ検証", () => {
     expect(explicitPending).toContainEqual(pending);
     expect(testAcknowledged()).toBe(false);
   });
-  it("未採点解答の正規編集は従来の送信経路で保存する", async () => {
+  const ungradedRemote = () => ({ ...gradedRemote(), correct: null, updated_at: "2026-11-26T00:00:00.123456+00:00" });
+  it("未採点解答の正規編集は観測版・未採点・参照を条件に本文だけ保存する", async () => {
     const { sync, fetchMock, remoteTests, f } = childSetup();
     f.answer.correct = null;
     f.answer.studentAnswer = "編集後";
-    remoteTests.rows["/answer"] = [{ ...gradedRemote(), correct: null }];
+    remoteTests.rows["/answer"] = [ungradedRemote()];
     await sync.pushChanges();
-    const call = fetchMock.mock.calls.find(([url, init]) => new URL(url).pathname === "/answer" && init?.method === "POST")!;
-    expect(new Headers(call[1]?.headers).get("Prefer")).toBe("resolution=merge-duplicates,return=minimal");
+    const call = fetchMock.mock.calls.find(([url, init]) => new URL(url).pathname === "/answer" && init?.method === "PATCH")!;
+    const q = new URL(call[0]).searchParams;
+    expect(q.get("updated_at")).toBe("eq." + ungradedRemote().updated_at);
+    expect(q.get("correct")).toBe("is.null");
+    expect(q.get("answer_id")).toBe("eq.a1");
+    expect(q.get("student_id")).toBe("eq." + studentId);
+    expect(q.get("attempt_id")).toBe("eq.r1");
+    expect(q.get("question_id")).toBe("eq.q1");
+    expect(q.get("answered_at")).toBe("eq." + updatedAt);
+    expect(JSON.parse(String(call[1]?.body))).toEqual({ student_answer: "編集後", student_id: studentId });
+    expect(new Headers(call[1]?.headers).get("Prefer")).toBe("return=representation");
     expect(remoteTests.rows["/answer"][0]).toMatchObject({ student_answer: "編集後", correct: null });
+    expect(testAcknowledged()).toBe(true);
+  });
+  it.each(["graded", "ungraded"] as const)("新規未採点解答と送信中の%s行の衝突では上書きしない", async mode => {
+    const { sync, fetchMock, remoteTests, f } = childSetup();
+    f.answer.correct = null;
+    const existing = { ...ungradedRemote(), correct: mode === "graded" ? true : null, student_answer: "遠隔の解答" };
+    explicitPending = fixturePending(snapshot);
+    const pending = explicitPending.find(p => p.store === "tests")!;
+    const original = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) => {
+      if (new URL(url).pathname === "/answer" && init?.method === "POST") {
+        expect(new Headers(init.headers).get("Prefer")).toBe("resolution=ignore-duplicates,return=minimal");
+        remoteTests.rows["/answer"] = [existing];
+      }
+      return original(url, init);
+    });
+    await expect(sync.pushChanges()).rejects.toThrow("クラウドのテスト送達");
+    expect(remoteTests.rows["/answer"]).toEqual([existing]);
+    expect(explicitPending).toContainEqual(pending);
+    expect(testAcknowledged()).toBe(false);
+  });
+  it.each(["version", "graded", "deleted"] as const)("未採点解答の事前照合後の%s変更ではPATCHを成功扱いしない", async mode => {
+    const { sync, fetchMock, remoteTests, f } = childSetup();
+    f.answer.correct = null; f.answer.studentAnswer = "編集後";
+    remoteTests.rows["/answer"] = [ungradedRemote()];
+    explicitPending = fixturePending(snapshot);
+    const pending = explicitPending.find(p => p.store === "tests")!;
+    const changed = { ...ungradedRemote(), updated_at: mode === "version" ? "2026-11-26T00:00:00.123457+00:00" : ungradedRemote().updated_at,
+      correct: mode === "graded" ? true : null, student_answer: "別端末の編集" };
+    const original = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) => {
+      if (new URL(url).pathname === "/answer" && init?.method === "PATCH") remoteTests.rows["/answer"] = mode === "deleted" ? [] : [changed];
+      return original(url, init);
+    });
+    await expect(sync.pushChanges()).rejects.toThrow("クラウドのテスト送達");
+    expect(remoteTests.rows["/answer"]).toEqual(mode === "deleted" ? [] : [changed]);
+    expect(explicitPending).toContainEqual(pending);
+    expect(testAcknowledged()).toBe(false);
+  });
+  it("異なる未採点解答の観測版が不明ならテスト書込前に停止する", async () => {
+    const { sync, fetchMock, remoteTests, f } = childSetup();
+    f.answer.correct = null; f.answer.studentAnswer = "編集後";
+    remoteTests.rows["/answer"] = [{ ...ungradedRemote(), updated_at: undefined }];
+    await expect(sync.pushChanges()).rejects.toThrow("クラウドのテスト送達");
+    expect(fetchMock.mock.calls.some(([url, init]) => init?.method !== "GET" && ["/test", "/question", "/attempt", "/answer"].includes(new URL(url).pathname))).toBe(false);
+    expect(testAcknowledged()).toBe(false);
+  });
+  it("同一の未採点解答は本文の再書込を行わず送達確認する", async () => {
+    const { sync, fetchMock, remoteTests, f } = childSetup();
+    f.answer.correct = null;
+    const existing = ungradedRemote();
+    remoteTests.rows["/answer"] = [existing];
+    await sync.pushChanges();
+    expect(fetchMock.mock.calls.some(([url, init]) => new URL(url).pathname === "/answer" && init?.method !== "GET")).toBe(false);
+    expect(remoteTests.rows["/answer"]).toEqual([existing]);
     expect(testAcknowledged()).toBe(true);
   });
   it("不正な採点値はHTTP送信前に拒否する", async () => {
