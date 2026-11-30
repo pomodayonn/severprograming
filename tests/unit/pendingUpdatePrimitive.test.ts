@@ -436,6 +436,36 @@ describe("SYNC-07f-a1：未送信管理の基礎", () => {
       if(mode==="overflow") {local.attempts[1].attemptNo=2147483647;remote.attempts[1].attemptNo=2147483647;}
       expect(planTestHistoryMerge(sid,local,remote,mode==="no-base"?undefined:bases)).toBeNull();
     });
+    function partialLastTaken() {
+      const {local,remote,bases}=collision();
+      // 親の日時だけが端末の最新受験に進んだ後、別受験が同番号を確保した状態。
+      remote.attempts[1].takenAt=at; remote.attempts[1].answers[0].answeredAt=at;
+      remote.lastTakenAt=later;
+      return {local,remote,bases};
+    }
+    it("部分送達された最終受験日時は未送信受験で説明できる場合だけ履歴統合できる",()=>{
+      const {local,remote,bases}=partialLastTaken();
+      local.attempts[1].answers[0].correct=true;
+      const before=structuredClone(local), prior=structuredClone(remote);
+      const p=planTestHistoryMerge(sid,local,remote,bases)!;
+      expect(p.renumbered).toEqual([{id:"r2",from:2,to:3}]);
+      expect(p.next.lastTakenAt).toBe(later);
+      expect(p.next.attempts).toEqual([before.attempts[0],prior.attempts[1],{...before.attempts[1],attemptNo:3}]);
+      expect(p.versions.some(v=>v.id==="r2"||v.id==="a2")).toBe(false);
+      expect(local).toEqual(before);expect(remote).toEqual(prior);
+    });
+    it.each(["unexplained","behind","microsecond","no-base","missing-question-base","known-attempt","known-answer"] as const)("部分送達の日時が%sなら統合しない",mode=>{
+      const {local,remote,bases}=partialLastTaken();
+      if(mode==="unexplained") remote.lastTakenAt="2026-11-28T00:00:00.123456+00:00";
+      if(mode==="behind") {remote.attempts[1].takenAt=later;remote.attempts[1].answers[0].answeredAt=later;remote.lastTakenAt=at;}
+      if(mode==="microsecond") remote.lastTakenAt="2026-11-27T00:00:00.123457+00:00";
+      if(mode==="missing-question-base") bases[0].versions=bases[0].versions.filter(v=>v.table!=="question");
+      if(mode==="known-attempt") bases[0].versions.push({table:"attempt",id:"r2",version});
+      if(mode==="known-answer") bases[0].versions.push({table:"answer",id:"a2",version});
+      const before=structuredClone(local),prior=structuredClone(remote);
+      expect(planTestHistoryMerge(sid,local,remote,mode==="no-base"?undefined:bases)).toBeNull();
+      expect(local).toEqual(before);expect(remote).toEqual(prior);
+    });
     it("再番号付けと遠隔基準・未送信版を原子的に保存する",async()=>{
       const {local,remote,bases}=collision();await put("subjects",subject);await put("learningItems",{itemId:"i1",studentId:sid,subjectId:"s1"});
       await put("meta",bases,`testSyncBases:${sid}`);const sent=await putTracked("tests",local), captured=await readTrackedPushSnapshot(sid);

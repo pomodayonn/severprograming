@@ -1485,7 +1485,25 @@ export function planTestHistoryMerge(sid: string, localInput: Test, remoteInput:
   const compareDate = (a: string, b: string) => Date.parse(a) - Date.parse(b) || Number((a.match(/\.(\d{1,6})/)?.[1] ?? "").padEnd(6,"0").slice(3)) - Number((b.match(/\.(\d{1,6})/)?.[1] ?? "").padEnd(6,"0").slice(3));
   const last = (t: Test) => t.attempts.reduce<string | null>((v,a) => v === null || compareDate(a.takenAt,v)>0 ? a.takenAt : v,null);
   const validLast = (t: Test) => { const v = last(t); return v === null ? t.lastTakenAt === null : isRootSyncVersion(t.lastTakenAt) && compareDate(v,t.lastTakenAt) === 0; };
-  if (!validLast(local) || !validLast(remote)) return null;
+  if (!validLast(local)) return null;
+  if (!validLast(remote)) {
+    // 親testのlast_taken_atだけが先に送達され、受験INSERTが競合した場合を扱う。
+    // 時刻を推測・補正しない。端末に実在する未送信受験の最新日時で説明できる場合だけ許す。
+    // 既知の欠落行・問題差分・採点差分などの既存ガードは維持する。
+    const advertised = remote.lastTakenAt, delivered = last(remote);
+    if (!base || !isRootSyncVersion(advertised) || !isRootSyncVersion(local.lastTakenAt) ||
+        compareDate(advertised, local.lastTakenAt) !== 0 ||
+        (delivered !== null && compareDate(advertised, delivered) <= 0)) return null;
+    const known = new Set(base.versions.map(testSyncIdentity));
+    if (local.questions.some(q => !known.has(testSyncIdentity({table:"question", id:q.questionId})))) return null;
+    const explains = local.attempts.some(a => {
+      const key = testSyncIdentity({table:"attempt", id:a.attemptId});
+      return compareDate(a.takenAt, advertised) === 0 && !remoteKeys.has(key) && !known.has(key) &&
+        a.answers.every(x => !known.has(testSyncIdentity({table:"answer", id:x.answerId})) &&
+          !remoteKeys.has(testSyncIdentity({table:"answer", id:x.answerId})));
+    });
+    if (!explains) return null;
+  }
   const byId = new Map(local.attempts.map(a => [a.attemptId,a]));
   const remoteIds = new Set(remote.attempts.map(a => a.attemptId));
   const remoteNumbers = new Set(remote.attempts.map(a => a.attemptNo));
