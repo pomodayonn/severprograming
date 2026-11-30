@@ -1,0 +1,34 @@
+name: Atomic PostgreSQL QA (synthetic)
+on:
+  pull_request:
+    paths:
+      - 'db/schema.sql'
+      - 'db/rls.sql'
+      - 'db/proposals/**'
+      - 'tests/integration/atomic_postgres_qa.py'
+      - '.github/workflows/atomic-postgres-qa.yml'
+permissions:
+  contents: read
+jobs:
+  postgres-synthetic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: sabapro_atomic_qa
+          POSTGRES_PASSWORD: synthetic-ci-only
+        options: >-
+          --health-cmd "pg_isready -U postgres -d sabapro_atomic_qa"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run SQL proposals against disposable PostgreSQL
+        env:
+          QA_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: python3 tests/integration/atomic_postgres_qa.py
