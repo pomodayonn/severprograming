@@ -35,7 +35,7 @@ import type { TestType } from "../enums/TestType";
 import type { NeonAuthClient } from "../boundary/NeonAuthClient";
 import type { LearningItem as Item } from "../beans/LearningItem";
 import type { NoteConflict, NoteConflictListener } from "../interfaces/NoteConflictListener";
-import { del, get, put, replaceStudentData, readPushSnapshot, readTrackedPushSnapshot, selectPendingPushCandidates, prepareLocalPushPlan, commitNoteConflictResolution, acknowledgePendingUpdate, isRootSyncVersion, commitRootNameResolution, type Deletion, type PendingUpdate, type TestSyncVersion, type TestSyncBase, validTestSyncBase } from "../dao/idb";
+import { del, get, put, replaceStudentData, readPushSnapshot, readTrackedPushSnapshot, selectPendingPushCandidates, prepareLocalPushPlan, commitNoteConflictResolution, acknowledgePendingUpdate, isRootSyncVersion, commitRootNameResolution, type Deletion, type PendingUpdate, type TestSyncVersion, type TestSyncBase, validTestSyncBase, commitTestConflictResolution, type TestConflictEdit, type DeletionAwarePushSnapshot } from "../dao/idb";
 import { isPullStale } from "../lib/logic";
 import { AppError } from "./common";
 
@@ -50,6 +50,15 @@ function sameTestField(key: string, a: unknown, b: unknown): boolean {
   const micros = (v: string) => (v.match(/\.(\d{1,6})/)?.[1] ?? "").padEnd(6, "0").slice(3);
   return Date.parse(a) === Date.parse(b) && micros(a) === micros(b);
 }
+function testDeliveryRows(t: Test): Record<TestTable, Row[]> {
+  return {
+        test: [{ test_id: t.testId, item_id: t.itemId, test_type: t.testType, question_count: t.questionCount, created_at: t.createdAt, last_taken_at: t.lastTakenAt }],
+        question: t.questions.map(q => ({ question_id: q.questionId, test_id: t.testId, number: q.number, question_text: q.questionText, model_answer: q.modelAnswer, explanation: q.explanation })),
+        attempt: t.attempts.map(a => ({ attempt_id: a.attemptId, test_id: t.testId, attempt_no: a.attemptNo, taken_at: a.takenAt })),
+        answer: t.attempts.flatMap(a => a.answers.map(x => ({ answer_id: x.answerId, attempt_id: a.attemptId, question_id: x.questionId, student_answer: x.studentAnswer, correct: x.correct, answered_at: x.answeredAt }))),
+      };
+}
+export interface TestContentConflict { pending: PendingUpdate; snapshot: DeletionAwarePushSnapshot; versions: TestSyncVersion[]; edits: TestConflictEdit[] }
 export interface RootNameConflict {
   pending: PendingUpdate; local: Row; bases: unknown; allDeletions: unknown[];
   localName: string; remoteName: string; remoteVersion: string;
@@ -853,6 +862,73 @@ export class SyncManager {
     });
   }
 
+  /** 同一履歴・同一キーの本文競合だけを提示する。欠落・追加履歴・採点差異は保留する。 */
+  async inspectTestConflict(sid: string): Promise<TestContentConflict | null> {
+    return this.withNoteResolution(async () => {
+      await this.requireSyncSession(sid);
+      const snapshot = await readTrackedPushSnapshot(sid);
+      const plan = prepareLocalPushPlan(sid, snapshot);
+      if (plan.status !== "local-only") return null;
+      for (const { row, pending } of plan.candidates.tests) {
+        const conflict = await this.readTestConflict(sid, snapshot, row, pending);
+        if (conflict) { await this.requireSyncSession(sid); return conflict; }
+      }
+      return null;
+    });
+  }
+
+  async resolveTestConflict(sid: string, conflict: TestContentConflict, choice: "mine" | "theirs"): Promise<void> {
+    const c = structuredClone(conflict);
+    await this.withNoteResolution(async () => {
+      if (c.pending.studentId !== sid || (choice !== "mine" && choice !== "theirs")) throw new SyncError("テストの解決対象を確認できません");
+      await this.requireSyncSession(sid);
+      const local = c.snapshot.tests.find(t => t.studentId === sid && JSON.stringify(t.testId) === c.pending.key);
+      const reviewed = local && await this.readTestConflict(sid, c.snapshot, local, c.pending);
+      if (!reviewed || JSON.stringify(reviewed.versions) !== JSON.stringify(c.versions) || JSON.stringify(reviewed.edits) !== JSON.stringify(c.edits)) {
+        throw new SyncError("確認中にクラウドのテストが変わりました。もう一度同期を再試行してください");
+      }
+      await this.requireSyncSession(sid);
+      if (!(await commitTestConflictResolution(c.pending, c.snapshot, c.versions, c.edits, choice))) {
+        throw new SyncError("確認中に端末のテスト・未送信版などが変わりました。端末の変更は保持されています");
+      }
+    });
+  }
+
+  private async readTestConflict(sid: string, snapshot: DeletionAwarePushSnapshot, t: Test, pending: PendingUpdate): Promise<TestContentConflict | null> {
+    if (pending.store !== "tests" || pending.studentId !== sid || t.studentId !== sid || pending.key !== JSON.stringify(t.testId)) return null;
+    const bases = snapshot.testSyncBases === undefined ? [] : snapshot.testSyncBases;
+    if (!Array.isArray(bases) || !bases.every(validTestSyncBase) || new Set(bases.map(b => b.testId)).size !== bases.length) return null;
+    const base = (bases as TestSyncBase[]).find(b => b.testId === t.testId);
+    const baseMap = new Map((base?.versions ?? []).map(v => [testRowKey(v.table, v.id), v.version]));
+    const rows = testDeliveryRows(t), observed = new Map<string, Row>();
+    await this.checkTestDelivery(sid, t.testId, rows, false, false, undefined, observed);
+    const versions: TestSyncVersion[] = [], edits: TestConflictEdit[] = [];
+    let conflict = false;
+    const fields = { question_text: "questionText", model_answer: "modelAnswer", explanation: "explanation", student_answer: "studentAnswer" } as const;
+    for (const table of ["test", "question", "attempt", "answer"] as const) for (const local of rows[table]) {
+      const id = local[testTableKeys[table]];
+      if (typeof id !== "string" || !/^[A-Za-z0-9_-]+$/.test(id)) return null;
+      const k = testRowKey(table, id), remote = observed.get(k);
+      // 履歴の欠落や新規行の混在は別途安全な履歴統合が必要。ここでは再登録しない。
+      if (!remote || !isRootSyncVersion(remote.updated_at)) return null;
+      versions.push({ table, id, version: remote.updated_at });
+      for (const field of Object.keys(local)) {
+        if (sameTestField(field, local[field], remote[field])) continue;
+        const allowed = table === "question" && ["question_text", "model_answer", "explanation"].includes(field) ||
+          table === "answer" && field === "student_answer" && local.correct === null && remote.correct === null;
+        const mine = local[field], theirs = remote[field];
+        if (!allowed || !(table === "question" || table === "answer") ||
+            (field === "explanation" ? mine !== null && typeof mine !== "string" || theirs !== null && typeof theirs !== "string" : typeof mine !== "string" || typeof theirs !== "string")) return null;
+        edits.push({ table, id, field: fields[field as keyof typeof fields], mine: mine as string | null, theirs: theirs as string | null });
+        const version = baseMap.get(k);
+        if (version === undefined || !sameTestField("updated_at", version, remote.updated_at)) conflict = true;
+      }
+    }
+    const keys = new Set(versions.map(v => testRowKey(v.table, v.id)));
+    if (observed.size !== keys.size || versions.length !== keys.size || [...baseMap.keys()].some(k => !keys.has(k)) || !conflict || !edits.length) return null;
+    return { pending, snapshot, versions, edits };
+  }
+
   private async readRootConflictRow(sid: string, pending: PendingUpdate, local: Row): Promise<{ name: string; version: string } | null> {
     if (pending.store !== "subjects" && pending.store !== "learningItems") return null;
     const subject = pending.store === "subjects";
@@ -1027,12 +1103,7 @@ export class SyncManager {
     // テスト：変わったテストは、問題・受験・解答を丸ごと送り直す
     let testBases = snapshot.testSyncBases;
     for (const { row: t, pending } of candidates.tests) {
-      const rows: Record<TestTable, Row[]> = {
-        test: [{ test_id: t.testId, item_id: t.itemId, test_type: t.testType, question_count: t.questionCount, created_at: t.createdAt, last_taken_at: t.lastTakenAt }],
-        question: t.questions.map(q => ({ question_id: q.questionId, test_id: t.testId, number: q.number, question_text: q.questionText, model_answer: q.modelAnswer, explanation: q.explanation })),
-        attempt: t.attempts.map(a => ({ attempt_id: a.attemptId, test_id: t.testId, attempt_no: a.attemptNo, taken_at: a.takenAt })),
-        answer: t.attempts.flatMap(a => a.answers.map(x => ({ answer_id: x.answerId, attempt_id: a.attemptId, question_id: x.questionId, student_answer: x.studentAnswer, correct: x.correct, answered_at: x.answeredAt }))),
-      };
+      const rows = testDeliveryRows(t);
       // 事前照合の遠隔版を勝手に新しい基準に採用しない。テスト内の全候補を検査してから書く。
       const observed = new Map<string, Row>();
       await this.checkTestDelivery(sid, t.testId, rows, false, false, undefined, observed);

@@ -37,6 +37,7 @@ import {
   readTrackedPushSnapshot,
   acknowledgePendingUpdate,
   commitRootNameResolution,
+  commitTestConflictResolution,
   type PendingUpdate,
   type PushSnapshot,
   put,
@@ -53,6 +54,7 @@ vi.mock("../../src/dao/idb", async importOriginal => ({
   readTrackedPushSnapshot: vi.fn(),
   acknowledgePendingUpdate: vi.fn(),
   commitRootNameResolution: vi.fn(),
+  commitTestConflictResolution: vi.fn(),
   put: vi.fn(),
   del: vi.fn(),
   replaceStudentData: vi.fn(),
@@ -1028,6 +1030,53 @@ describe("SYNC-14a：送信前の子データ検証", () => {
     await expect(sync.pushChanges()).rejects.toThrow("クラウドのテスト送達");
     expect(remoteTests.rows["/question"][0].question_text).toBe("別端末の問題");
     expect(testAcknowledged()).toBe(false);
+  });
+  it.each(["mine", "theirs"] as const)("本文の競合を比較して%sの明示的解決だけを端末txへ渡す", async choice => {
+    const { sync, fetchMock, remoteTests, f } = childSetup();
+    f.answer.correct = null; seedTestBase(remoteTests, f);
+    f.question.questionText = "端末の問題";
+    const version = "2026-11-26T00:00:00.123457+00:00";
+    Object.assign(remoteTests.rows["/question"][0], { question_text: "クラウドの問題", updated_at: version });
+    explicitPending = fixturePending(snapshot);
+    const c = await sync.inspectTestConflict(studentId);
+    expect(c?.edits).toEqual([{ table: "question", id: "q1", field: "questionText", mine: "端末の問題", theirs: "クラウドの問題" }]);
+    expect(c?.versions).toContainEqual({ table: "question", id: "q1", version });
+    expect(commitTestConflictResolution).not.toHaveBeenCalled();
+    expect(fetchMock.mock.calls.every(([, init]) => init?.method === "GET")).toBe(true);
+    vi.mocked(commitTestConflictResolution).mockResolvedValue(true);
+    await sync.resolveTestConflict(studentId, c!, choice);
+    expect(commitTestConflictResolution).toHaveBeenCalledWith(c!.pending, c!.snapshot, c!.versions, c!.edits, choice);
+    expect(fetchMock.mock.calls.every(([, init]) => init?.method === "GET")).toBe(true);
+  });
+  it("旧基準不明の未採点解答も本文を比較し、確認中の遠隔変更なら解決しない", async () => {
+    const { sync, remoteTests, f } = childSetup();
+    f.answer.correct = null; seedTestBase(remoteTests, f);
+    meta.delete(`testSyncBases:${studentId}`); f.answer.studentAnswer = "端末の解答";
+    const c = await sync.inspectTestConflict(studentId);
+    expect(c?.edits).toContainEqual({ table: "answer", id: "a1", field: "studentAnswer", mine: "端末の解答", theirs: "HTTP" });
+    remoteTests.rows["/answer"][0].student_answer = "新しい遠隔解答";
+    await expect(sync.resolveTestConflict(studentId, c!, "mine")).rejects.toThrow("確認中にクラウド");
+    expect(commitTestConflictResolution).not.toHaveBeenCalled();
+  });
+  it("遠隔で問題が欠落したテストは本文競合として再登録しない", async () => {
+    const { sync, remoteTests, f } = childSetup();
+    f.answer.correct = null; seedTestBase(remoteTests, f); remoteTests.rows["/question"] = [];
+    expect(await sync.inspectTestConflict(studentId)).toBeNull();
+    expect(commitTestConflictResolution).not.toHaveBeenCalled();
+  });
+  it("採点済み解答の相違は本文競合として解決しない", async () => {
+    const { sync, remoteTests, f } = childSetup();
+    f.answer.correct = null; seedTestBase(remoteTests, f); remoteTests.rows["/answer"][0].correct = true;
+    await expect(sync.inspectTestConflict(studentId)).rejects.toThrow("クラウドのテスト送達");
+    expect(commitTestConflictResolution).not.toHaveBeenCalled();
+  });
+  it("端末txが解決を拒否したときは同期再開扱いにしない", async () => {
+    const { sync, remoteTests, f } = childSetup();
+    f.answer.correct = null; seedTestBase(remoteTests, f); meta.delete(`testSyncBases:${studentId}`); f.answer.studentAnswer = "端末";
+    const c = await sync.inspectTestConflict(studentId);
+    expect(c).not.toBeNull();
+    vi.mocked(commitTestConflictResolution).mockResolvedValue(false);
+    await expect(sync.resolveTestConflict(studentId, c!, "theirs")).rejects.toThrow("確認中に端末");
   });
   it("全テーブルの送達照合が済んでからテストの未送信版を消費する", async () => {
     const { sync, fetchMock } = childSetup();

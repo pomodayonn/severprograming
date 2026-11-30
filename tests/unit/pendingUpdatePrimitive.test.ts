@@ -1,7 +1,7 @@
 // SYNC-07f-a1: fake-indexeddbのみ。実サービス・実データは使用しない。
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { openDb, get, getAll, put, putTracked, acknowledgePendingUpdate, commitRootNameResolution, type PendingUpdate, type SyncedStore, type StoreName } from "../../src/dao/idb";
+import { openDb, get, getAll, put, putTracked, acknowledgePendingUpdate, commitRootNameResolution, commitTestConflictResolution, readTrackedPushSnapshot, type PendingUpdate, type SyncedStore, type StoreName } from "../../src/dao/idb";
 
 const sid = "student-a", other = "student-b";
 const at = "2026-11-25T00:00:00.000Z";
@@ -319,6 +319,50 @@ describe("SYNC-07f-a1：未送信管理の基礎", () => {
         return req;
       });
       try { await expect(acknowledgePendingUpdate(sent, undefined, undefined, { local, bases: undefined, versions })).rejects.toThrow(); }
+      finally { spy.mockRestore(); }
+      expect(await snapshot()).toEqual(before);
+    });
+  });
+  describe("テスト本文競合の原子的解決", () => {
+    const key = `testSyncBases:${sid}`;
+    const version = "2026-11-26T00:00:00.123456+00:00";
+    async function fixture() {
+      await put("subjects", subject);
+      await put("learningItems", { itemId: "i1", studentId: sid, subjectId: "s1" });
+      const row = { testId: "t1", studentId: sid, itemId: "i1", testType: "ESSAY", questionCount: 1, updatedAt: at, createdAt: at, lastTakenAt: null,
+        questions: [{ questionId: "q1", studentId: sid, testId: "t1", number: 1, questionText: "端末", modelAnswer: "解答", explanation: null, updatedAt: at }], attempts: [] };
+      const sent = await putTracked("tests", row);
+      const captured = await readTrackedPushSnapshot(sid);
+      const versions = [{ table: "test" as const, id: "t1", version }, { table: "question" as const, id: "q1", version }];
+      const edits = [{ table: "question" as const, id: "q1", field: "questionText" as const, mine: "端末", theirs: "遠隔" }];
+      return { row, sent, captured, versions, edits };
+    }
+    it.each(["mine", "theirs"] as const)("%sの選択で本文・基準・新しい未送信版を一括保存する", async choice => {
+      const { row, sent, captured, versions, edits } = await fixture();
+      expect(await commitTestConflictResolution(sent, captured, versions, edits, choice)).toBe(true);
+      expect(await get("meta", key)).toEqual([{ testId: "t1", versions }]);
+      expect(await get("tests", "t1")).toMatchObject({ ...row, updatedAt: expect.any(String), questions: [{ ...row.questions[0], questionText: choice === "mine" ? "端末" : "遠隔", updatedAt: expect.any(String) }] });
+      expect(await get("pendingUpdates", recordKey(sent))).toMatchObject({ ...sent, revision: expect.not.stringMatching(sent.revision) });
+    });
+    it.each(["edit", "basis", "parent", "version"] as const)("%sが不一致なら端末本文・基準・版を変更しない", async mode => {
+      const { row, sent, captured, versions, edits } = await fixture();
+      if (mode === "edit") await putTracked("tests", row);
+      if (mode === "basis") await put("meta", [], key);
+      if (mode === "parent") await put("learningItems", { itemId: "i1", studentId: sid, subjectId: "other" });
+      const before = await snapshot();
+      expect(await commitTestConflictResolution(sent, captured, mode === "version" ? versions.slice(0, 1) : versions, edits, "theirs")).toBe(false);
+      expect(await snapshot()).toEqual(before);
+    });
+    it("基準書込後のabortで本文と未送信版も巻き戻す", async () => {
+      const { sent, captured, versions, edits } = await fixture();
+      const before = await snapshot();
+      const original = IDBObjectStore.prototype.put;
+      const spy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function(this: IDBObjectStore, value: unknown, k?: IDBValidKey) {
+        const req = original.call(this, value, k);
+        if (this.name === "meta" && k === key) req.addEventListener("success", () => this.transaction.abort(), { once: true });
+        return req;
+      });
+      try { await expect(commitTestConflictResolution(sent, captured, versions, edits, "theirs")).rejects.toThrow(); }
       finally { spy.mockRestore(); }
       expect(await snapshot()).toEqual(before);
     });

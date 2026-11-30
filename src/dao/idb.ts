@@ -1380,6 +1380,87 @@ export function validTestSyncBase(value: unknown): value is TestSyncBase {
   }
   return root === 1;
 }
+export interface TestConflictEdit {
+  table: "question" | "answer";
+  id: string;
+  field: "questionText" | "modelAnswer" | "explanation" | "studentAnswer";
+  mine: string | null;
+  theirs: string | null;
+}
+/** 明示的に確認した本文だけを解決し、遠隔基準・本体・新しい未送信版を一括保存する。 */
+export async function commitTestConflictResolution(sent: PendingUpdate, snapshot: DeletionAwarePushSnapshot,
+  versions: TestSyncVersion[], edits: TestConflictEdit[], choice: "mine" | "theirs"): Promise<boolean> {
+  sent = structuredClone(sent); snapshot = structuredClone(snapshot);
+  versions = structuredClone(versions); edits = structuredClone(edits);
+  if (sent.store !== "tests" || !/^[a-f0-9]{32}$/.test(sent.revision) || !edits.length || (choice !== "mine" && choice !== "theirs")) return false;
+  const sid = sent.studentId;
+  const matches = snapshot.tests.filter(t => JSON.stringify(t.testId) === sent.key && t.studentId === sid);
+  if (matches.length !== 1 || !snapshot.pendingUpdates.some(p => sameStoredValue(p, sent))) return false;
+  const local = matches[0], graph = testSyncGraph(sid, local);
+  if (!graph || !validTestSyncBase({ testId: graph.testId, versions }) || versions.length !== graph.rows.length) return false;
+  const keys = new Set(graph.rows.map(testSyncIdentity));
+  if (versions.some(v => !keys.has(testSyncIdentity(v)))) return false;
+  const bases = snapshot.testSyncBases === undefined ? [] : snapshot.testSyncBases;
+  if (!Array.isArray(bases) || !bases.every(validTestSyncBase) || new Set(bases.map(b => b.testId)).size !== bases.length ||
+      bases.some(b => b.testId === graph.testId && b.versions.some(v => !keys.has(testSyncIdentity(v))))) return false;
+  const plan = prepareLocalPushPlan(sid, snapshot);
+  if (plan.status !== "local-only" || !plan.candidates.tests.some(c => sameStoredValue(c.pending, sent))) return false;
+  const item = snapshot.learningItems.find(i => i.itemId === local.itemId && i.studentId === sid);
+  const subject = item && snapshot.subjects.find(s => s.subjectId === item.subjectId && s.studentId === sid);
+  if (!item || !subject) return false;
+  const next = structuredClone(local), changed = new Set<string>(), time = new Date().toISOString();
+  for (const e of edits) {
+    const key = JSON.stringify([e.table, e.id, e.field]);
+    if (changed.has(key) || e.mine === e.theirs) return false;
+    changed.add(key);
+    if (e.table === "question") {
+      const q = next.questions.find(q => q.questionId === e.id);
+      if (!q || (e.field !== "questionText" && e.field !== "modelAnswer" && e.field !== "explanation") ||
+          q[e.field] !== e.mine || (e.field === "explanation" ? e.theirs !== null && typeof e.theirs !== "string" : typeof e.theirs !== "string")) return false;
+      if (choice === "theirs") {
+        if (e.field === "explanation") q.explanation = e.theirs;
+        else if (typeof e.theirs === "string") q[e.field] = e.theirs;
+        q.updatedAt = time;
+      }
+    } else if (e.table === "answer") {
+      const attempt = next.attempts.find(a => a.answers.some(x => x.answerId === e.id));
+      const answer = attempt?.answers.find(x => x.answerId === e.id);
+      if (!attempt || !answer || e.field !== "studentAnswer" || answer.correct !== null || answer.studentAnswer !== e.mine || typeof e.theirs !== "string") return false;
+      if (choice === "theirs") { answer.studentAnswer = e.theirs; answer.updatedAt = time; attempt.updatedAt = time; }
+    } else return false;
+  }
+  if (choice === "theirs") next.updatedAt = time;
+  const db = await openDb();
+  const tx = db.transaction(["tests", "pendingUpdates", "meta", "deletions", "learningItems", "subjects"], "readwrite");
+  let matched = false, failure: unknown;
+  const done = new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(failure ?? tx.error ?? new Error("テスト競合の保存に失敗しました"));
+  });
+  try {
+    const store = tx.objectStore("tests"), pending = tx.objectStore("pendingUpdates"), meta = tx.objectStore("meta");
+    const pk = [sid, sent.store, sent.key], basisKey = testSyncBasesKey(sid);
+    const row = store.get(graph.testId), base = meta.get(basisKey), req = pending.get(pk);
+    const logs = tx.objectStore("deletions").getAll(), parent = tx.objectStore("learningItems").get(item.itemId), root = tx.objectStore("subjects").get(subject.subjectId);
+    const requests = [row, base, req, logs, parent, root];
+    let remaining = requests.length;
+    const check = () => {
+      if (--remaining !== 0) return;
+      try {
+        if (!sameStoredValue(row.result, local) || !sameStoredValue(base.result, snapshot.testSyncBases) || !sameStoredValue(req.result, sent) ||
+            !sameStoredValue(logs.result, snapshot.allDeletions) || !sameStoredValue(parent.result, item) || !sameStoredValue(root.result, subject)) return;
+        if (choice === "theirs") store.put(next);
+        meta.put([...bases.filter(b => b.testId !== graph.testId), { testId: graph.testId, versions }], basisKey);
+        pending.put({ ...sent, revision: deletionRevision() });
+        matched = true;
+      } catch (e) { failure = e; tx.abort(); }
+    };
+    for (const r of requests) r.onsuccess = check;
+  } catch (e) { failure = e; tx.abort(); }
+  await done;
+  return matched;
+}
+
 export interface TestDeliveryProof {
   local: unknown;
   bases: unknown;
