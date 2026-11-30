@@ -137,6 +137,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+// return=representation を指定した成功応答は保存済みの行を返す。実際のDBは使用しない。
+function successfulWrite(init?: RequestInit): Response {
+  const prefer = new Headers(init?.headers).get("Prefer") ?? "";
+  return prefer.includes("return=representation")
+    ? new Response(String(init?.body), { status: 200 })
+    : new Response(null, { status: 204 });
+}
+
 function setup() {
    const auth = {
     neon: true,
@@ -173,9 +181,7 @@ function setup() {
         parsed.pathname === "/subject" &&
         init?.method === "POST"
       ) {
-        return new Response(null, {
-          status: 204,
-        });
+        return successfulWrite(init);
       }
 
       throw new Error(
@@ -188,6 +194,53 @@ function setup() {
 
   return { sync, auth, fetchMock };
 }
+
+describe("ルート保存応答と未送信版の照合", () => {
+  it.each(["empty-body", "owner", "name", "date"] as const)("保存応答の%sが不一致なら未送信版を保持する", async mode => {
+    const { sync, fetchMock } = setup();
+    const entries = fixturePending(snapshot);
+    explicitPending = [...entries];
+    fetchMock.mockImplementationOnce(async (_url, init) => {
+      if (mode === "empty-body") return new Response(null, { status: 204 });
+      const rows = JSON.parse(String(init?.body)) as Record<string, unknown>[];
+      if (mode === "owner") rows[0].student_id = "other";
+      if (mode === "name") rows[0].subject_name = "別の科目";
+      if (mode === "date") rows[0].created_at = "invalid";
+      return new Response(JSON.stringify(rows), { status: 200 });
+    });
+    await expect(sync.pushChanges()).rejects.toThrow("クラウドの保存応答");
+    expect(explicitPending).toEqual(entries);
+    expect(acknowledgePendingUpdate).not.toHaveBeenCalled();
+    expect(meta.get(lastSyncKey)).toBe(previousSync);
+  });
+  it.each(["missing", "duplicate"] as const)("複数科目の保存応答が%sなら全件の版を保持する", async mode => {
+    const { sync, fetchMock } = setup();
+    snapshot.subjects = [subject, new Subject({ ...subject, subjectId: "subject-2" })];
+    const entries = fixturePending(snapshot);
+    explicitPending = [...entries];
+    fetchMock.mockImplementationOnce(async (_url, init) => {
+      const rows = JSON.parse(String(init?.body)) as Record<string, unknown>[];
+      return new Response(JSON.stringify(mode === "missing" ? rows.slice(0, 1) : [rows[0], rows[0]]), { status: 200 });
+    });
+    await expect(sync.pushChanges()).rejects.toThrow("クラウドの保存応答");
+    expect(explicitPending).toEqual(entries);
+    expect(acknowledgePendingUpdate).not.toHaveBeenCalled();
+  });
+  it("保存応答の順番・日時表記が異なっても一致した全件の版を消費する", async () => {
+    const { sync, fetchMock } = setup();
+    snapshot.subjects = [subject, new Subject({ ...subject, subjectId: "subject-2" })];
+    explicitPending = fixturePending(snapshot);
+    fetchMock.mockImplementationOnce(async (_url, init) => {
+      const rows = JSON.parse(String(init?.body)) as Record<string, unknown>[];
+      const prefer = new Headers(init?.headers).get("Prefer");
+      expect(prefer).toContain("return=representation");
+      return new Response(JSON.stringify(rows.reverse().map(r => ({ ...r, created_at: String(r.created_at).replace("Z", "+00:00") }))), { status: 200 });
+    });
+    await sync.pushChanges();
+    expect(acknowledgePendingUpdate).toHaveBeenCalledTimes(2);
+    expect(explicitPending).toEqual([]);
+  });
+});
 
 describe("SYNC-10：同期失敗後の再試行", () => {
   it("通信失敗後に同じデータを再送信できる", async () => {
@@ -272,13 +325,11 @@ describe("SYNC-10：同期失敗後の再試行", () => {
 
     // 最初の通信を意図的に待機させる。
     fetchMock.mockImplementationOnce(
-      async () => {
+      async (_url, init) => {
         start();
         await waiting;
 
-        return new Response(null, {
-          status: 204,
-        });
+        return successfulWrite(init);
       }
     );
 
@@ -396,13 +447,11 @@ describe("SYNC-11・12：同期時の所有者管理", () => {
     const { sync, auth, fetchMock } = setup();
 
     fetchMock.mockImplementationOnce(
-      async () => {
+      async (_url, init) => {
         auth.getSyncSession
           .mockResolvedValue(null);
 
-        return new Response(null, {
-          status: 204,
-        });
+        return successfulWrite(init);
       }
     );
 
@@ -432,13 +481,11 @@ describe("SYNC-11・12：同期時の所有者管理", () => {
     );
 
     fetchMock.mockImplementationOnce(
-      async () => {
+      async (_url, init) => {
         start();
         await waiting;
 
-        return new Response(null, {
-          status: 204,
-        });
+        return successfulWrite(init);
       }
     );
 
@@ -534,7 +581,7 @@ describe("SYNC-14a：送信前の子データ検証", () => {
       if (init?.method === "POST") {
         if (path === "/note_part") remoteParts = JSON.parse(String(init.body));
         if (path === "/word") remoteWords = JSON.parse(String(init.body));
-        return new Response(null, { status: 204 });
+        return successfulWrite(init);
       }
       throw new Error("想定外の通信");
     });
@@ -699,7 +746,7 @@ describe("SYNC-14b：送信前のルート参照検証", () => {
     const { sync, fetchMock } = setup();
     const parent = new Subject({ ...subject, updatedAt: previousSync });
     const other = new Subject({ subjectId: "s2", studentId, updatedAt: previousSync });
-    const item = new LearningItem({ itemId: "i1", studentId, subjectId: parent.subjectId, updatedAt: previousSync });
+    const item = new LearningItem({ itemId: "i1", studentId, subjectId: parent.subjectId, createdAt: previousSync, updatedAt: previousSync });
     const prior = new LearningItem({ itemId: "i2", studentId, subjectId: parent.subjectId, updatedAt: previousSync });
     const link = new Prerequisite({ itemId: "i1", prereqItemId: "i2", studentId, updatedAt });
     const note = new Note({ noteId: "n1", itemId: "i1", studentId, updatedAt, lastSavedAt: updatedAt });
@@ -719,7 +766,7 @@ describe("SYNC-14b：送信前のルート参照検証", () => {
       }
       if (new URL(url).pathname === "/note" && init?.method === "GET") return new Response(JSON.stringify(remoteNote), { status: 200 });
       if (new URL(url).pathname === "/note_part" && init?.method === "GET") return new Response("[]", { status: 200 });
-      if (init?.method === "POST") return new Response(null, { status: 204 });
+      if (init?.method === "POST") return successfulWrite(init);
       throw new Error("想定外の通信");
     });
     return { sync, fetchMock, f };
@@ -750,6 +797,26 @@ describe("SYNC-14b：送信前のルート参照検証", () => {
     expect(acknowledgeDeletion).not.toHaveBeenCalled();
     expect(put).not.toHaveBeenCalled();
     expect(meta.get(lastSyncKey)).toBe(previousSync);
+  });
+  it.each([["learning_item", "learningItems", "subject_id"], ["prerequisite", "prerequisites", "prereq_item_id"]] as const)("%sの保存応答で参照先が違えば対象版を消費しない", async (table, store, field) => {
+    const { sync, fetchMock, f } = rootSetup();
+    f.item.updatedAt = updatedAt;
+    explicitPending = fixturePending(snapshot);
+    const expected = explicitPending.find(entry => entry.store === store)!;
+    expect(expected).toBeDefined();
+    const original = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) => {
+      if (init?.method === "POST" && new URL(url).pathname === "/" + table) {
+        const rows = JSON.parse(String(init.body)) as Record<string, unknown>[];
+        rows[0][field] = "different";
+        return new Response(JSON.stringify(rows), { status: 200 });
+      }
+      return original(url, init);
+    });
+    await expect(sync.pushChanges()).rejects.toThrow("クラウドの保存応答");
+    expect(explicitPending).toContainEqual(expected);
+    expect(vi.mocked(acknowledgePendingUpdate).mock.calls.some(([entry]) => entry.store === store)).toBe(false);
+    expect(fetchMock.mock.calls.some(([url, init]) => init?.method === "POST" && new URL(url).pathname === "/note")).toBe(false);
   });
   it("同期済みの親を検証に使い、再送せずに子だけ送る", async () => {
     const { sync, fetchMock } = rootSetup();
@@ -908,9 +975,9 @@ describe("P0-2：実送信と未送信版の接続", () => {
   });
   it("通信中の再編集で版が変われば新版を消費しない", async () => {
     const { sync, fetchMock } = setup(); const sent = entry(), newer = entry("b".repeat(32)); explicitPending = [sent];
-    fetchMock.mockImplementationOnce(async () => {
+    fetchMock.mockImplementationOnce(async (_url, init) => {
       explicitPending = [newer];
-      return new Response(null, { status: 204 });
+      return successfulWrite(init);
     });
     await expect(sync.pushChanges()).rejects.toThrow("未送信記録が変更");
     expect(acknowledgePendingUpdate).toHaveBeenCalledWith(sent);
