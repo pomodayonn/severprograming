@@ -12,6 +12,7 @@ import {
 
 import { SyncManager } from "../../src/managers/SyncManager";
 import { AccountManager } from "../../src/managers/AccountManager";
+import { withSyncExclusive, SYNC_EXCLUSIVE_LOCK } from "../../src/lib/syncExclusive";
 import { Student } from "../../src/beans/Student";
 import type { NeonAuthClient } from "../../src/boundary/NeonAuthClient";
 import { get, clearStudentData, readTrackedPushSnapshot, type DeletionAwarePushSnapshot } from "../../src/dao/idb";
@@ -42,7 +43,11 @@ function setup(enabled = true) {
     signOut: vi.fn().mockResolvedValue(undefined),
   };
 
-  const authClient = auth as unknown as NeonAuthClient;
+  const transition = vi.fn(async () => {
+    const s = await auth.getSession();
+    return s ? { student: s, sessionId: "session-a" } : null;
+  });
+  const authClient = Object.assign(auth, { getSessionForTransition: transition }) as unknown as NeonAuthClient;
 
   const sync = new SyncManager(
     authClient,
@@ -58,7 +63,7 @@ function setup(enabled = true) {
 
   const account = new AccountManager(authClient, sync);
 
-  return { auth, sync, push, account };
+  return { auth, sync, push, account, transition };
 }
 
 const emptySnapshot = (): DeletionAwarePushSnapshot => ({ subjects: [], learningItems: [], prerequisites: [], notes: [], tests: [], deletions: [], allDeletions: [], pendingUpdates: [] });
@@ -261,5 +266,59 @@ describe("P0：端末消去の保護結果", () => {
     expect(await account.logout(true, true)).toBe("unsent");
     expect(clearStudentData).not.toHaveBeenCalled();
     expect(auth.signOut).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("第35f1弾：ログアウトの共通排他", () => {
+  function lock() {
+    let held = false;
+    const request = vi.fn(async (name: string, _options: unknown, cb: (l: {name:string} | null) => Promise<unknown>) => {
+      expect(name).toBe(SYNC_EXCLUSIVE_LOCK);
+      if (held) return cb(null);
+      held = true; try { return await cb({name}); } finally { held = false; }
+    });
+    vi.stubGlobal("navigator", {locks:{request}});
+    return {held:()=>held, request};
+  }
+  it("同期中は保持ログアウトも強制消去も実行しない", async () => {
+    const {account, auth, sync} = setup(); lock();
+    vi.spyOn(sync,"sendAll").mockResolvedValue(false);
+    try {
+      await withSyncExclusive(async () => {
+        await expect(account.logout(false)).rejects.toThrow("保留");
+        await expect(account.logout(true,true)).rejects.toThrow("保留");
+      });
+      expect(auth.signOut).not.toHaveBeenCalled(); expect(clearStudentData).not.toHaveBeenCalled(); expect(sync.forgetPull).not.toHaveBeenCalled();
+    } finally { vi.unstubAllGlobals(); }
+  });
+  it("先行送信のロックを再取得せず、消去とsignOutを同じロックで囲む", async () => {
+    const {account,auth,sync} = setup(), l=lock();
+    vi.spyOn(sync,"sendAll").mockImplementation(async()=>{expect(l.held()).toBe(false);return withSyncExclusive(async()=>true,false);});
+    vi.mocked(clearStudentData).mockImplementationOnce(async()=>{expect(l.held()).toBe(true);});
+    auth.signOut.mockImplementationOnce(async()=>{expect(l.held()).toBe(true);await expect(withSyncExclusive(async()=>{},false)).rejects.toThrow("保留");});
+    try { expect(await account.logout(true)).toBe("done"); expect(l.request).toHaveBeenCalledTimes(3); expect(l.held()).toBe(false); }
+    finally { vi.unstubAllGlobals(); }
+  });
+  it("同じ学生でもログイン世代が変わればforceで消去しない", async () => {
+    const {account,auth,sync,transition}=setup();
+    vi.spyOn(sync,"sendAll").mockResolvedValue(true);
+    transition.mockResolvedValueOnce({student,sessionId:"session-a"}).mockResolvedValueOnce({student,sessionId:"session-b"});
+    expect(await account.logout(true,true)).toBe("unsent"); expect(clearStudentData).not.toHaveBeenCalled();expect(auth.signOut).not.toHaveBeenCalled();
+  });
+  it("保持ログアウトも異なるログイン世代を変更しない", async () => {
+    const {account,auth,transition}=setup();
+    transition.mockResolvedValueOnce({student,sessionId:"session-a"}).mockResolvedValueOnce({student,sessionId:"session-b"});
+    await expect(account.logout(false)).rejects.toThrow("ログイン状態が変わった"); expect(auth.signOut).not.toHaveBeenCalled();
+  });
+  it("認証状態の取得失敗を未ログインに変換してsignOutしない", async () => {
+    const {account,auth,transition}=setup(); transition.mockRejectedValueOnce(new Error("network"));
+    await expect(account.logout(true,true)).rejects.toThrow("ログイン状態を確認できない"); expect(clearStudentData).not.toHaveBeenCalled(); expect(auth.signOut).not.toHaveBeenCalled();
+  });
+  it("消去失敗時にもロックを解放して保持ログアウトできる", async () => {
+    const {account,auth,sync}=setup(), l=lock(); vi.spyOn(sync,"sendAll").mockResolvedValue(true);
+    vi.mocked(clearStudentData).mockRejectedValueOnce(new Error("protected"));
+    try { expect(await account.logout(true,true)).toBe("unsent");expect(l.held()).toBe(false);expect(auth.signOut).not.toHaveBeenCalled();expect(await account.logout(false)).toBe("done"); }
+    finally { vi.unstubAllGlobals(); }
   });
 });
