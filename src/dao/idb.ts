@@ -429,12 +429,14 @@ export async function clearStudentData(
 
 // 未確定操作の所有者を同じtxのmetaで確認する。破損したキーや所有者不一致は全員について保留する。
 // 本人の操作は対象テストにかかわらず破壊的操作を保留する（解決APIができるまでの安全側の方針）。
-function atomicJournalReads(tx: IDBTransaction) {
+/** @internal 初回登録txでも同じ記録範囲を検査する。 */
+export function atomicJournalReads(tx: IDBTransaction) {
   const range = IDBKeyRange.bound("atomicTestJournal:v1:", "atomicTestJournal:v1;", false, true);
   const meta = tx.objectStore("meta");
   return { keys: meta.getAllKeys(range), values: meta.getAll(range) };
 }
-function atomicJournalAllows(reads: ReturnType<typeof atomicJournalReads>, sid: string): boolean {
+/** @internal 初回登録・旧経路の共通ガード。 */
+export function atomicJournalAllows(reads: ReturnType<typeof atomicJournalReads>, sid: string): boolean {
   try {
     const keys = reads.keys.result, values = reads.values.result;
     if (typeof sid !== "string" || !sid.trim() || keys.length !== values.length) return false;
