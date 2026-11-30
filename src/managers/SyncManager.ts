@@ -873,11 +873,11 @@ export class SyncManager {
       throw new SyncError("クラウド削除の安全性を確認できないため同期を保留しました。端末の変更は保持されています");
     }
     // 2) 親から順に送る（外部キーがあるので、科目 → 学習項目 → 前提項目・ノート・テスト の順）
-    await this.upsert(sid,"subject", subjects.map(x => ({ subject_id: x.subjectId, subject_name: x.subjectName, created_at: x.createdAt })));
+    await this.upsertRoot(sid,"subject", subjects.map(x => ({ subject_id: x.subjectId, subject_name: x.subjectName, created_at: x.createdAt })));
     await acknowledge(candidates.subjects.map(c => c.pending));
-    await this.upsert(sid,"learning_item", items.map(x => ({ item_id: x.itemId, subject_id: x.subjectId, item_name: x.itemName, created_at: x.createdAt })));
+    await this.upsertRoot(sid,"learning_item", items.map(x => ({ item_id: x.itemId, subject_id: x.subjectId, item_name: x.itemName, created_at: x.createdAt })));
     await acknowledge(candidates.learningItems.map(c => c.pending));
-    await this.upsert(sid,"prerequisite", prereqs.map(x => ({ item_id: x.itemId, prereq_item_id: x.prereqItemId })), "item_id,prereq_item_id");
+    await this.upsertRoot(sid,"prerequisite", prereqs.map(x => ({ item_id: x.itemId, prereq_item_id: x.prereqItemId })));
     await acknowledge(candidates.prerequisites.map(c => c.pending));
 
     // ノート：削除を伴わない場合だけ送信する。クラウドの部品・単語は消さない。
@@ -987,6 +987,41 @@ export class SyncManager {
       if (!(e instanceof MissingNoteShapeColumn)) throw e;
       await this.request(sid, "GET", "/note_part?select=style&limit=1");
       return false;
+    }
+  }
+  /** ルートの保存応答を照合してから未送信版を消費する。CAS・後続の遠隔変更は保証しない。 */
+  private async upsertRoot(sid: string, table: "subject" | "learning_item" | "prerequisite", rows: Row[]): Promise<void> {
+    if (!rows.length) return;
+    const fail = (): never => { throw new SyncError(`クラウドの保存応答を確認できません（${table}）。端末の変更は保持されています`); };
+    const keys = table === "subject" ? ["subject_id"] : table === "learning_item" ? ["item_id"] : ["item_id", "prereq_item_id"];
+    const keyOf = (row: Row): string => {
+      const values = keys.map(k => row[k]);
+      if (values.some(v => typeof v !== "string" || !v.trim())) return fail();
+      return JSON.stringify(values);
+    };
+    const expected = new Map<string, Row>();
+    for (const row of rows) {
+      const key = keyOf(row);
+      if (expected.has(key)) return fail();
+      expected.set(key, row);
+    }
+    const path = table === "prerequisite" ? "/prerequisite?on_conflict=item_id,prereq_item_id" : "/" + table;
+    const saved = await this.request(sid, "POST", path, rows, "resolution=merge-duplicates,return=representation");
+    if (!Array.isArray(saved) || saved.length !== expected.size) return fail();
+    const seen = new Set<string>();
+    for (const row of saved) {
+      if (!row || typeof row !== "object" || row.student_id !== sid) return fail();
+      const key = keyOf(row);
+      const local = expected.get(key);
+      if (!local || seen.has(key)) return fail();
+      for (const [field, value] of Object.entries(local)) {
+        const actual = row[field];
+        if (field === "created_at") {
+          if (typeof value !== "string" || typeof actual !== "string" ||
+              !Number.isFinite(Date.parse(value)) || Date.parse(value) !== Date.parse(actual)) return fail();
+        } else if (actual !== value) return fail();
+      }
+      seen.add(key);
     }
   }
   /** 所有者を固定してデータを追加・更新する */
