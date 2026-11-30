@@ -2,6 +2,7 @@
 import type { AtomicSyncSession, NeonAuthClient } from "../boundary/NeonAuthClient";
 import type { AtomicTestReplayTransport } from "./atomicTestReplay";
 import type { AtomicTestRequest } from "./atomicTestOperation";
+import { assertAtomicOperationReplayWindow } from "./atomicOperationLifetime";
 
 type Identity = Pick<AtomicSyncSession, "studentId" | "sessionId">;
 export interface AtomicSessionRpc {
@@ -40,7 +41,15 @@ export function createSessionBoundAtomicTransport(expected: Identity, auth: Pick
   return {
     invalidationSignal: signal,
     async getSession() { const s = await current(); return s ? {studentId:s.studentId,sessionId:s.sessionId} : null; },
-    send(request) { const fixed = structuredClone(request); return dispatch(s => rpc.send(fixed,s,signal)); },
+    async send(request, createdAtMs) {
+      assertAtomicOperationReplayWindow(createdAtMs);
+      const fixed = structuredClone(request);
+      return dispatch(s => {
+        // dispatch内の認証取得を待った後、実RPCに渡す直前にも確認する。
+        assertAtomicOperationReplayWindow(createdAtMs);
+        return rpc.send(fixed,s,signal);
+      });
+    },
     readVerifiedSnapshot() { return dispatch(s => rpc.readVerifiedSnapshot(s,signal)); },
   };
 }

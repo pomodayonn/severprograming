@@ -5,8 +5,10 @@ import { decodeAtomicSnapshot } from "../lib/atomicSnapshot";
 import { prepareAtomicTestOperation, resumeAtomicTestOperation, decodeAtomicTestReceipt, type AtomicTestOperation, type AtomicTestRequest } from "../lib/atomicTestOperation";
 import { validateAtomicTestCreate, atomicTestTables, type AtomicTestCreate } from "../lib/atomicTestCreate";
 
+import { isAtomicOperationTimestamp } from "../lib/atomicOperationLifetime";
+
 type Row = Record<string, unknown>;
-export type AtomicTestJournal = { studentId: string; testId: string; pendingRevision: string; operation: AtomicTestOperation };
+export type AtomicTestJournal = { studentId: string; testId: string; pendingRevision: string; createdAtMs: number; operation: AtomicTestOperation };
 const fail = (): never => { throw new Error("一括保存の端末記録を確認できません。未送信データを保持してください"); };
 const obj = (v: unknown): v is Row => v !== null && typeof v === "object" && !Array.isArray(v);
 const rev = (v: unknown): v is string => typeof v === "string" && /^[a-f0-9]{32}$/.test(v);
@@ -16,10 +18,10 @@ const key = (sid: string, tid: string) => `atomicTestJournal:v1:${JSON.stringify
 const canonical = (v: unknown): string => Array.isArray(v) ? "[" + v.map(canonical).join(",") + "]" : obj(v) ? "{" + Object.keys(v).sort().map(k => JSON.stringify(k) + ":" + canonical(v[k])).join(",") + "}" : JSON.stringify(v);
 const desired = (op: AtomicTestOperation) => op.request.kind === "create" ? op.request.body : op.request.body.desired;
 function readRecord(raw: unknown, sid: string, tid: string): AtomicTestJournal {
-  if (!obj(raw) || Object.keys(raw).length !== 4 || raw.studentId !== sid || raw.testId !== tid || !rev(raw.pendingRevision)) return fail();
+  if (!obj(raw) || Object.keys(raw).length !== 5 || raw.studentId !== sid || raw.testId !== tid || !rev(raw.pendingRevision) || !isAtomicOperationTimestamp(raw.createdAtMs)) return fail();
   const operation = resumeAtomicTestOperation(raw.operation, sid);
   if (desired(operation).tables.test[0].test_id !== tid) return fail();
-  return { studentId: sid, testId: tid, pendingRevision: raw.pendingRevision, operation };
+  return { studentId: sid, testId: tid, pendingRevision: raw.pendingRevision, createdAtMs: raw.createdAtMs, operation };
 }
 /** ローカルの実データを送信契約へ変換。所有者・親の不一致は補完しない。 */
 function localGraph(value: unknown, sid: string) {
@@ -61,11 +63,13 @@ export function stagePreflightedAtomicTestUpdate(sid: string, pendingRevision: s
 
 async function stageJournal(sid: string, pendingRevision: string, kind: AtomicTestRequest["kind"], body: unknown, subjectId?: string): Promise<AtomicTestJournal> {
   if (!owner(sid) || !rev(pendingRevision)) return fail();
+  const createdAtMs = Date.now();
+  if (!isAtomicOperationTimestamp(createdAtMs)) return fail();
   const operationId = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2,"0")).join("");
   const operation = prepareAtomicTestOperation(sid, {version:1,operationId,kind,body});
   const tid = desired(operation).tables.test[0].test_id;
   if (!id(tid)) return fail();
-  const record: AtomicTestJournal = {studentId:sid,testId:tid,pendingRevision,operation};
+  const record: AtomicTestJournal = {studentId:sid,testId:tid,pendingRevision,createdAtMs,operation};
   const db = await openDb();
   const tx = db.transaction(subjectId === undefined ? ["tests","pendingUpdates","meta"] : ["tests","pendingUpdates","meta","deletions","learningItems","subjects"], "readwrite");
   return new Promise((resolve,reject) => {

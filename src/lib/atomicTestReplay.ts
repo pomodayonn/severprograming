@@ -6,6 +6,7 @@ import { atomicTestTables, validateAtomicTestCreate } from "./atomicTestCreate";
 import { decodeAtomicSnapshot } from "./atomicSnapshot";
 import { collectAtomicTestBaselines, selectAtomicTestBaseline, sameAtomicTestBaseline } from "./atomicTestBaseline";
 import { validateAtomicTestUpdate } from "./atomicTestUpdate";
+import { assertAtomicOperationReplayWindow } from "./atomicOperationLifetime";
 
 export interface AtomicTestReplayTransport {
   // 観測済みの認証失効を通信・端末確定へ伝える。実アダプターでは必須。
@@ -13,7 +14,7 @@ export interface AtomicTestReplayTransport {
   // sessionId はログイン世代を識別する不変値（JWTそのものではない）。
   getSession(): Promise<{studentId:string;sessionId:string} | null>;
   // 将来の接続では認証済みRPCを使う。要求の配列順も変えない。
-  send(request: AtomicTestRequest): Promise<unknown>;
+  send(request: AtomicTestRequest, createdAtMs: number): Promise<unknown>;
   // 同じセッションでreceipt取得後に一括受信し、既存の全10表の検査を通過した原本とBeanを返す。
   readVerifiedSnapshot(): Promise<{raw:unknown;tests:unknown[]}>;
 }
@@ -28,8 +29,12 @@ export async function replayStagedAtomicTest(sid:string, tid:string, transport:A
   const sessionId=initial.sessionId;
   const sameSession=async()=>{const current=await transport.getSession();return !transport.invalidationSignal?.aborted && current?.studentId===sid && current.sessionId===sessionId;};
   const journal=await loadAtomicTestJournal(sid,tid);
-  if (!journal || !await sameSession()) return false;
-  const receipt=decodeAtomicTestReceipt(await transport.send(structuredClone(journal.operation.request)),journal.operation,sid);
+  if (!journal) return false;
+  assertAtomicOperationReplayWindow(journal.createdAtMs);
+  if (!await sameSession()) return false;
+  // 認証取得中にも期限へ到達し得るので、通信の直前にも確認する。
+  assertAtomicOperationReplayWindow(journal.createdAtMs);
+  const receipt=decodeAtomicTestReceipt(await transport.send(structuredClone(journal.operation.request),journal.createdAtMs),journal.operation,sid);
   if (!await sameSession()) return false;
   const snapshot=structuredClone(await transport.readVerifiedSnapshot());
   if (!await sameSession()) return false;

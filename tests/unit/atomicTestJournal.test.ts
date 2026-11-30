@@ -31,3 +31,10 @@ describe("一括保存操作の端末永続化（未接続）",()=>{
   it("add成功後のabortでは記録が残らず本体・pendingは保持される",async()=>{const original=IDBObjectStore.prototype.add;const spy=vi.spyOn(IDBObjectStore.prototype,"add").mockImplementation(function(this:IDBObjectStore,value:unknown,key?:IDBValidKey){const req=original.call(this,value,key);if(this.name==="meta")req.addEventListener("success",()=>this.transaction.abort(),{once:true});return req;});try{await expect(stage()).rejects.toThrow();}finally{spy.mockRestore();}expect(await load()).toBeUndefined();expect(await get("tests","t1")).toEqual(local());expect(await get("pendingUpdates",pk())).toEqual(pending());});
   it("保存済み完全基準と同じ更新要求を記録する",async()=>{const desired=body(),expected={version:1,tables:{test:desired.tables.test.map(r=>({...r,updated_at:at})),question:desired.tables.question.map(r=>({...r,updated_at:at})),attempt:[],answer:[]}};await put("meta",{studentId:sid,graphs:[expected]},`atomicTestBaselines:v1:${JSON.stringify(sid)}`);const r=await stageAtomicTestJournal(sid,rev,"update",{expected,desired});expect(await load()).toEqual(r);expect(r.operation.request.kind).toBe("update");});
 });
+
+
+describe("第35g1弾：操作記録の作成時刻（未接続）",()=>{
+  it("作成時刻を操作IDと同じ記録に固定し再読込で更新しない",async()=>{const clock=vi.spyOn(Date,"now").mockReturnValue(1800000000000);try{const r=await stage();expect(r.createdAtMs).toBe(1800000000000);clock.mockReturnValue(1800000000001);expect(await load()).toEqual(r);expect(await get("meta",mk())).toEqual(r);}finally{clock.mockRestore();}});
+  it("作成時刻のない旧記録を新規作成へ変換しない",async()=>{const r=await stage();const {createdAtMs:_,...legacy}=r;await put("meta",legacy,mk());await expect(load()).rejects.toThrow();await expect(stage()).rejects.toThrow();expect(await get("meta",mk())).toEqual(legacy);expect(await get("pendingUpdates",pk())).toEqual(pending());});
+  it.each([0,-1,1.5,NaN,Infinity,"1800000000000"])("不正な保存時刻を拒否し記録を上書きしない %#",async value=>{const r=await stage(),bad={...r,createdAtMs:value};await put("meta",bad,mk());await expect(load()).rejects.toThrow();await expect(stage()).rejects.toThrow();expect(await get("meta",mk())).toEqual(bad);});
+});
