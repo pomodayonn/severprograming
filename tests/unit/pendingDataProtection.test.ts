@@ -150,6 +150,42 @@ describe("P0：送達不明の旧行と受信済み基準の保護", () => {
     expect(await get("meta", itemKey)).toBeUndefined();
     expect(await get("meta", otherKey)).toEqual([{ key: '"s1"', version: at }]);
   });
+  const testVersion = "2026-11-26T00:00:00.123456+00:00";
+  const testGraph = () => ({ testId: "t1", itemId: "i1", studentId: sid, updatedAt: testVersion,
+    questions: [{ questionId: "q1", testId: "t1", studentId: sid, updatedAt: testVersion }],
+    attempts: [{ attemptId: "a1", testId: "t1", studentId: sid, updatedAt: testVersion,
+      answers: [{ answerId: "x1", attemptId: "a1", questionId: "q1", studentId: sid, updatedAt: testVersion }] }] });
+  it("受信したテストと全子行の遠隔版を丸めず保存し、自分の基準だけ消去する", async () => {
+    const key = `testSyncBases:${sid}`, otherKey = `testSyncBases:${other}`;
+    const data = same(); data.tests = [testGraph()];
+    await put("meta", ["other"], otherKey);
+    expect(await replaceStudentData(sid, data)).toBe(true);
+    expect(await get("meta", key)).toEqual([{ testId: "t1", versions: [
+      { table: "test", id: "t1", version: testVersion }, { table: "question", id: "q1", version: testVersion },
+      { table: "attempt", id: "a1", version: testVersion }, { table: "answer", id: "x1", version: testVersion },
+    ] }]);
+    await clearStudentData(sid);
+    expect(await get("meta", key)).toBeUndefined();
+    expect(await get("meta", otherKey)).toEqual(["other"]);
+  });
+  it.each(["version", "owner", "parent"] as const)("子行の%sが不明な受信から部分的なテスト基準を作らない", async mode => {
+    const data = same(), t = testGraph(), x = t.attempts[0].answers[0];
+    if (mode === "version") x.updatedAt = "";
+    if (mode === "owner") x.studentId = other;
+    if (mode === "parent") x.questionId = "missing";
+    data.tests = [t];
+    expect(await replaceStudentData(sid, data)).toBe(true);
+    expect(await get("meta", `testSyncBases:${sid}`)).toEqual([]);
+  });
+  it("未送信版があるときはテストの受信基準も書き換えない", async () => {
+    const data = same(), t = testGraph(), key = `testSyncBases:${sid}`;
+    data.tests = [t];
+    expect(await replaceStudentData(sid, data)).toBe(true);
+    const previous = await get("meta", key);
+    await putTracked("tests", { ...t, updatedAt: at });
+    expect(await replaceStudentData(sid, data)).toBe(false);
+    expect(await get("meta", key)).toEqual(previous);
+  });
   it("保留された受信は基準版を更新せず、不明な旧時刻から基準版を作らない", async () => {
     const key = `rootSyncBases:${sid}:subjects`;
     const data = same();

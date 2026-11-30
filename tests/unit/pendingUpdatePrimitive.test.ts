@@ -277,6 +277,52 @@ describe("SYNC-07f-a1：未送信管理の基礎", () => {
       expect(await snapshot()).toEqual(before);
     });
   });
+  describe("テストの送達版の原子的記録", () => {
+    const version = "2026-11-26T00:00:00.123456+00:00";
+    const key = `testSyncBases:${sid}`, local = cases[4][2];
+    const versions = [{ table: "test" as const, id: "t1", version }];
+    const otherBasis = { testId: "t2", versions: [{ table: "test" as const, id: "t2", version: at }] };
+    it("正しい送達版だけを未送信版と一括更新し、他の基準を保持する", async () => {
+      const sent = await putTracked("tests", local);
+      await put("meta", [otherBasis], key);
+      await put("meta", [otherBasis], `testSyncBases:${other}`);
+      expect(await acknowledgePendingUpdate(sent, undefined, undefined, { local, bases: [otherBasis], versions })).toBe(true);
+      expect(await get("meta", key)).toEqual([otherBasis, { testId: "t1", versions }]);
+      expect(await get("meta", `testSyncBases:${other}`)).toEqual([otherBasis]);
+      expect(await get("pendingUpdates", recordKey(sent))).toBeUndefined();
+      expect(await get("tests", "t1")).toEqual(local);
+    });
+    it.each(["edit", "body", "base", "invalid"] as const)("%sの不一致では基準も未送信版も変更しない", async mode => {
+      const sent = await putTracked("tests", local);
+      if (mode === "edit") await putTracked("tests", local);
+      if (mode === "body") await put("tests", { ...local, updatedAt: version });
+      if (mode === "base") await put("meta", [otherBasis], key);
+      const before = await snapshot();
+      expect(await acknowledgePendingUpdate(sent, undefined, undefined, { local, bases: undefined, versions: mode === "invalid" ? [{ ...versions[0], id: "wrong" }] : versions })).toBe(false);
+      expect(await snapshot()).toEqual(before);
+    });
+    it("版不明の送達では旧基準を消し、他のテスト基準は保持する", async () => {
+      const sent = await putTracked("tests", local);
+      const bases = [{ testId: "t1", versions }, otherBasis];
+      await put("meta", bases, key);
+      expect(await acknowledgePendingUpdate(sent, undefined, undefined, { local, bases, versions: null })).toBe(true);
+      expect(await get("meta", key)).toEqual([otherBasis]);
+      expect(await get("pendingUpdates", recordKey(sent))).toBeUndefined();
+    });
+    it("基準書込後のabortで未送信版と基準を巻き戻す", async () => {
+      const sent = await putTracked("tests", local);
+      const before = await snapshot();
+      const original = IDBObjectStore.prototype.put;
+      const spy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function(this: IDBObjectStore, value: unknown, k?: IDBValidKey) {
+        const req = original.call(this, value, k);
+        if (this.name === "meta" && k === key) req.addEventListener("success", () => this.transaction.abort(), { once: true });
+        return req;
+      });
+      try { await expect(acknowledgePendingUpdate(sent, undefined, undefined, { local, bases: undefined, versions })).rejects.toThrow(); }
+      finally { spy.mockRestore(); }
+      expect(await snapshot()).toEqual(before);
+    });
+  });
   it("一致する版だけ消費し、他の行と版を保持する", async () => {
     const sent = await putTracked("subjects", subject);
     const unrelated = await putTracked("subjects", { ...subject, subjectId: "s2", studentId: other });
