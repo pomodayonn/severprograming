@@ -1,11 +1,13 @@
 import "fake-indexeddb/auto";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { replayStagedAtomicTest, replayStagedAtomicTestExclusive } from "../../src/lib/atomicTestReplay";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { replayStagedAtomicTest, replayStagedAtomicTestExclusive, createOrReplayAtomicTestExclusive } from "../../src/lib/atomicTestReplay";
 import type { Test } from "../../src/beans/Test";
 import { openDb, put, get, replaceStudentData, getAll, readTrackedPushSnapshot, acknowledgePendingUpdate, commitTestConflictResolution, commitTestHistoryMerge, planTestHistoryMerge, type PendingUpdate } from "../../src/dao/idb";
 import { stageAtomicTestJournal, loadAtomicTestJournal, type AtomicTestJournal } from "../../src/dao/AtomicTestJournal";
 import { atomicTestTables } from "../../src/lib/atomicTestCreate";
 import { atomicSnapshotTables } from "../../src/lib/atomicSnapshot";
+import { withSyncExclusive, SYNC_EXCLUSIVE_LOCK } from "../../src/lib/syncExclusive";
+import type { AtomicTestRequest } from "../../src/lib/atomicTestOperation";
 const sid="student-a", other="student-b", at="2026-11-30T00:00:00.123456Z", rev="a".repeat(32);
 const fixture=()=>{
   const test={studentId:sid,testId:"t1",itemId:"i1",testType:"ESSAY",questionCount:1,createdAt:at,lastTakenAt:at,updatedAt:at,questions:[{studentId:sid,questionId:"q1",testId:"t1",number:1,questionText:"Q",modelAnswer:"A",explanation:null,updatedAt:at}],attempts:[{studentId:sid,attemptId:"a1",testId:"t1",attemptNo:1,takenAt:at,updatedAt:at,answers:[{studentId:sid,answerId:"r1",attemptId:"a1",questionId:"q1",studentAnswer:"A",correct:null,answeredAt:at,updatedAt:at}]}]};
@@ -61,4 +63,49 @@ describe("旧経路の保護と保存済み操作の再送接続（未接続）"
   it("送信中に同一学生のログイン世代が変われば確定しない",async()=>{const r=await create(),t=adapter(r);t.getSession.mockResolvedValueOnce({studentId:sid,sessionId:"session-a"}).mockResolvedValueOnce({studentId:sid,sessionId:"session-a"}).mockResolvedValueOnce({studentId:sid,sessionId:"session-b"});expect(await replayStagedAtomicTest(sid,"t1",t)).toBe(false);expect(t.readVerifiedSnapshot).not.toHaveBeenCalled();expect(await loadAtomicTestJournal(sid,"t1")).toEqual(r);});
   it("遠隔再取得中の別所有者への切替では確定しない",async()=>{const r=await create(),t=adapter(r);for(let i=0;i<3;i++)t.getSession.mockResolvedValueOnce({studentId:sid,sessionId:"session-a"});t.getSession.mockResolvedValueOnce({studentId:other,sessionId:"session-b"});expect(await replayStagedAtomicTest(sid,"t1",t)).toBe(false);expect(await loadAtomicTestJournal(sid,"t1")).toEqual(r);});
   it("操作記録がない場合は新規IDを作らず通信しない",async()=>{const t=adapter({} as AtomicTestJournal);expect(await replayStagedAtomicTest(sid,"t1",t)).toBe(false);expect(t.send).not.toHaveBeenCalled();});
+});
+
+
+describe("第35e2弾：新規送信の事前検査と連続排他（未接続）",()=>{
+  const fresh = () => { const f=fixture(); f.data.tests=[]; for(const t of atomicTestTables) f.raw.tables[t]=[]; return f; };
+  const prepare = async () => { const f=fixture(), initial=fresh(); expect(await replaceStudentData(sid,initial.data,{},undefined,initial.raw)).toBe(true); await put("tests",f.data.tests[0]); await put("pendingUpdates",pending); return f; };
+  const lock = () => {
+    let held=false;
+    const request=vi.fn(async(name:string,_options:unknown,cb:(l:{name:string;mode:string}|null)=>Promise<unknown>)=>{
+      expect(name).toBe(SYNC_EXCLUSIVE_LOCK);
+      if(held)return cb(null);
+      held=true;try{return await cb({name,mode:"exclusive"});}finally{held=false;}
+    });
+    vi.stubGlobal("navigator",{locks:{request}});return {request,held:()=>held};
+  };
+  const transport = () => {
+    const initial=fresh(), final=remote();
+    return {getSession:vi.fn(async():Promise<{studentId:string;sessionId:string}|null>=>({studentId:sid,sessionId:"session-a"})),
+      readVerifiedSnapshot:vi.fn(async()=>({raw:final.raw,tests:final.data.tests})).mockResolvedValueOnce({raw:initial.raw,tests:initial.data.tests}),
+      send:vi.fn(async(r:AtomicTestRequest)=>({version:1,operationId:r.operationId,kind:r.kind,testId:"t1",status:"created"}))};
+  };
+  const send=(f:ReturnType<typeof fixture>,t:ReturnType<typeof transport>)=>createOrReplayAtomicTestExclusive(sid,"t1",rev,payload(f),t);
+  const untouched=async(t:ReturnType<typeof transport>)=>{expect(t.send).not.toHaveBeenCalled();expect(await loadAtomicTestJournal(sid,"t1")).toBeUndefined();expect(await get("pendingUpdates",[sid,"tests",JSON.stringify("t1")])).toBeDefined();};
+  afterEach(()=>vi.unstubAllGlobals());
+  it("遠隔検査から登録・通信・ackまで一回のロックで囲む",async()=>{
+    const f=await prepare(),l=lock(),t=transport(), initial=fresh();
+    t.readVerifiedSnapshot.mockReset().mockImplementationOnce(async()=>{expect(l.held()).toBe(true);await expect(withSyncExclusive(async()=>{},false)).rejects.toThrow("保留");expect(await loadAtomicTestJournal(sid,"t1")).toBeUndefined();return {raw:initial.raw,tests:initial.data.tests};}).mockImplementationOnce(async()=>{expect(l.held()).toBe(true);const r=remote();return {raw:r.raw,tests:r.data.tests};});
+    t.send.mockImplementation(async r=>{expect(l.held()).toBe(true);expect((await loadAtomicTestJournal(sid,"t1"))?.operation.request).toEqual(r);return {version:1,operationId:r.operationId,kind:r.kind,testId:"t1",status:"created"};});
+    expect(await send(f,t)).toBe("acknowledged");expect(l.request).toHaveBeenCalledTimes(2);expect(t.send).toHaveBeenCalledOnce();expect(await loadAtomicTestJournal(sid,"t1")).toBeUndefined();expect(l.held()).toBe(false);
+  });
+  it("ロック非対応なら遠隔検査も登録もしない",async()=>{const f=await prepare(),t=transport();vi.stubGlobal("navigator",{});await expect(send(f,t)).rejects.toThrow("利用できません");expect(t.readVerifiedSnapshot).not.toHaveBeenCalled();await untouched(t);});
+  it("競合中は新規検査も登録もしない",async()=>{const f=await prepare(),t=transport();lock();await withSyncExclusive(async()=>{await expect(send(f,t)).rejects.toThrow("保留");});expect(t.readVerifiedSnapshot).not.toHaveBeenCalled();await untouched(t);});
+  it("遠隔に同じテストがあれば新規登録しない",async()=>{const f=await prepare(),t=transport();lock();t.readVerifiedSnapshot.mockReset().mockResolvedValue({raw:f.raw,tests:f.data.tests});await expect(send(f,t)).rejects.toThrow();await untouched(t);});
+  it("別の遠隔テストに同じ子IDがあっても拒否する",async()=>{const f=await prepare(),t=transport(),r=fixture();lock();r.raw.tables.test[0].test_id="t2";r.raw.tables.question[0].test_id="t2";r.raw.tables.attempt[0].test_id="t2";r.data.tests[0].testId="t2";r.data.tests[0].questions[0].testId="t2";r.data.tests[0].attempts[0].testId="t2";t.readVerifiedSnapshot.mockReset().mockResolvedValue({raw:r.raw,tests:r.data.tests});await expect(send(f,t)).rejects.toThrow();await untouched(t);});
+  it("遠隔取得エラーを不存在に変換しない",async()=>{const f=await prepare(),t=transport();lock();t.readVerifiedSnapshot.mockReset().mockRejectedValue(new Error("network"));await expect(send(f,t)).rejects.toThrow("network");await untouched(t);});
+  it("不完全な遠隔応答を拒否する",async()=>{const f=await prepare(),t=transport(),r=fresh();lock();delete r.raw.tables.question;t.readVerifiedSnapshot.mockReset().mockResolvedValue({raw:r.raw,tests:r.data.tests});await expect(send(f,t)).rejects.toThrow();await untouched(t);});
+  it("遠隔の親が存在しなければ拒否する",async()=>{const f=await prepare(),t=transport(),r=fresh();lock();r.raw.tables.learning_item=[];t.readVerifiedSnapshot.mockReset().mockResolvedValue({raw:r.raw,tests:r.data.tests});await expect(send(f,t)).rejects.toThrow();await untouched(t);});
+  it("端末の親が遠隔と異なれば登録txで拒否する",async()=>{const f=await prepare(),t=transport();lock();await put("learningItems",{...f.data.learningItems[0],subjectId:"s2"});await expect(send(f,t)).rejects.toThrow();await untouched(t);});
+  it("既知の削除ログがあれば登録しない",async()=>{const f=await prepare(),t=transport();lock();await put("deletions",{table:"test",key:"t1",studentId:sid,at:"2026-11-30T00:00:00.000Z"});await expect(send(f,t)).rejects.toThrow();await untouched(t);});
+  it("所有者不明の削除ログも拒否する",async()=>{const f=await prepare(),t=transport();lock();await put("deletions",{table:"test",key:"t9",at:"2026-11-30T00:00:00.000Z"});await expect(send(f,t)).rejects.toThrow();await untouched(t);});
+  it("別所有者の親削除ログと衝突すれば拒否する",async()=>{const f=await prepare(),t=transport();lock();await put("deletions",{table:"subject",key:"s1",studentId:other,at:"2026-11-30T00:00:00.000Z"});await expect(send(f,t)).rejects.toThrow();await untouched(t);});
+  it("遠隔検査中の端末編集を登録txで拒否する",async()=>{const f=await prepare(),t=transport(),r=fresh();lock();t.readVerifiedSnapshot.mockReset().mockImplementationOnce(async()=>{await put("pendingUpdates",{...pending,revision:"b".repeat(32)});return {raw:r.raw,tests:r.data.tests};});await expect(send(f,t)).rejects.toThrow();await untouched(t);});
+  it("以前の遠隔基準があれば新規作成へ降格しない",async()=>{const f=fixture(),t=transport();lock();expect(await replaceStudentData(sid,f.data,{},undefined,f.raw)).toBe(true);await put("pendingUpdates",pending);await expect(send(f,t)).rejects.toThrow();await untouched(t);});
+  it("事前検査中のログイン世代変更では登録しない",async()=>{const f=await prepare(),t=transport(),r=fresh();lock();t.readVerifiedSnapshot.mockReset().mockImplementationOnce(async()=>{t.getSession.mockResolvedValue({studentId:sid,sessionId:"session-b"});return {raw:r.raw,tests:r.data.tests};});expect(await send(f,t)).toBe(false);await untouched(t);});
+  it("通信失敗後は不存在検査を繰り返さず同じ要求を再送する",async()=>{const f=await prepare(),t=transport(),l=lock();t.send.mockRejectedValueOnce(new Error("network"));await expect(send(f,t)).rejects.toThrow("network");const staged=await loadAtomicTestJournal(sid,"t1");expect(staged).toBeDefined();expect(l.held()).toBe(false);const changed=payload(f);changed.tables.question[0].question_text="changed";expect(await createOrReplayAtomicTestExclusive(sid,"t1","b".repeat(32),changed,t)).toBe("acknowledged");expect(t.send.mock.calls).toEqual([[staged?.operation.request],[staged?.operation.request]]);expect(t.readVerifiedSnapshot).toHaveBeenCalledTimes(2);});
 });

@@ -1,5 +1,5 @@
 // 第34〜35c弾：未接続の操作ジャーナル。RPC通信はまだ行わない。
-import { openDb, get, validTestSyncBase, validatePushDeletionLogs, type TestSyncBase } from "./idb";
+import { openDb, get, validTestSyncBase, validatePushDeletionLogs, atomicJournalReads, atomicJournalAllows, type TestSyncBase } from "./idb";
 import { atomicTestBaselineKey, selectAtomicTestBaseline, sameAtomicTestBaseline, collectAtomicTestBaselines, type AtomicTestBaselines } from "../lib/atomicTestBaseline";
 import { decodeAtomicSnapshot } from "../lib/atomicSnapshot";
 import { prepareAtomicTestOperation, resumeAtomicTestOperation, decodeAtomicTestReceipt, type AtomicTestOperation, type AtomicTestRequest } from "../lib/atomicTestOperation";
@@ -44,6 +44,16 @@ function localGraph(value: unknown, sid: string) {
  * 既存操作は上書きしない。戻り値はtx完了後だけ返す。これだけで送信可能とは判定しない。
  */
 export async function stageAtomicTestJournal(sid: string, pendingRevision: string, kind: AtomicTestRequest["kind"], body: unknown): Promise<AtomicTestJournal> {
+  return stageJournal(sid, pendingRevision, kind, body);
+}
+
+/** 遠隔事前検査と同じ共通ロック内でのみ呼ぶ。親・削除ログ・旧基準を登録tx内で再確認する。 */
+export function stagePreflightedAtomicTestCreate(sid: string, pendingRevision: string, body: unknown, subjectId: string): Promise<AtomicTestJournal> {
+  if (!id(subjectId)) return Promise.reject(new Error("科目の識別子を確認できません"));
+  return stageJournal(sid, pendingRevision, "create", body, subjectId);
+}
+
+async function stageJournal(sid: string, pendingRevision: string, kind: AtomicTestRequest["kind"], body: unknown, subjectId?: string): Promise<AtomicTestJournal> {
   if (!owner(sid) || !rev(pendingRevision)) return fail();
   const operationId = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2,"0")).join("");
   const operation = prepareAtomicTestOperation(sid, {version:1,operationId,kind,body});
@@ -51,7 +61,7 @@ export async function stageAtomicTestJournal(sid: string, pendingRevision: strin
   if (!id(tid)) return fail();
   const record: AtomicTestJournal = {studentId:sid,testId:tid,pendingRevision,operation};
   const db = await openDb();
-  const tx = db.transaction(["tests","pendingUpdates","meta"], "readwrite");
+  const tx = db.transaction(subjectId === undefined ? ["tests","pendingUpdates","meta"] : ["tests","pendingUpdates","meta","deletions","learningItems","subjects"], "readwrite");
   return new Promise((resolve,reject) => {
     let failure: unknown;
     tx.oncomplete = () => resolve(structuredClone(record));
@@ -62,17 +72,48 @@ export async function stageAtomicTestJournal(sid: string, pendingRevision: strin
       const pending = tx.objectStore("pendingUpdates").get([sid,"tests",JSON.stringify(tid)]);
       const old = meta.get(key(sid,tid));
       const basis = operation.request.kind === "update" ? meta.get(atomicTestBaselineKey(sid)) : undefined;
-      let remaining = basis ? 4 : 3;
+      const itemId = desired(operation).tables.test[0].item_id as string;
+      const strict = subjectId === undefined ? undefined : {
+        item: tx.objectStore("learningItems").get(itemId),
+        subject: tx.objectStore("subjects").get(subjectId),
+        logs: tx.objectStore("deletions").getAll(),
+        ownLogs: tx.objectStore("deletions").index("studentId").getAll(sid),
+        full: meta.get(atomicTestBaselineKey(sid)),
+        versions: meta.get(`testSyncBases:${sid}`),
+        verified: meta.get(`verifiedSnapshot:${sid}`),
+        journals: atomicJournalReads(tx),
+      };
+      const extra = strict ? [strict.item, strict.subject, strict.logs, strict.ownLogs, strict.full, strict.versions, strict.verified, strict.journals.keys, strict.journals.values] : [];
+      let remaining = (basis ? 4 : 3) + extra.length;
       const check = () => {
         if (--remaining !== 0) return;
         try {
           if (old.result !== undefined || canonical(pending.result) !== canonical({studentId:sid,store:"tests",key:JSON.stringify(tid),revision:pendingRevision}) || canonical(localGraph(row.result,sid)) !== canonical(desired(operation))) return fail();
           if (operation.request.kind === "update" && (!basis || !sameAtomicTestBaseline(selectAtomicTestBaseline(basis.result,sid,tid),operation.request.body.expected))) return fail();
+          if (strict) {
+            if (!atomicJournalAllows(strict.journals, sid)) return fail();
+            const item = strict.item.result, subject = strict.subject.result;
+            if (!obj(item) || item.studentId !== sid || item.itemId !== itemId || item.subjectId !== subjectId ||
+                !obj(subject) || subject.studentId !== sid || subject.subjectId !== subjectId) return fail();
+            const logs = validatePushDeletionLogs(sid, {subjects:[],learningItems:[],prerequisites:[],notes:[],tests:[],pendingUpdates:[],deletions:strict.ownLogs.result,allDeletions:strict.logs.result});
+            if (logs.own.length || logs.foreign.some(d => (d.table === "test" && d.key === tid) || (d.table === "learning_item" && d.key === itemId) || (d.table === "subject" && d.key === subjectId))) return fail();
+            // 既知の遠隔テストを不存在と見なさない。旧基準が不正なら保留する。
+            if (selectAtomicTestBaseline(strict.full.result, sid, tid)) return fail();
+            const versions: unknown = strict.versions.result === undefined ? [] : strict.versions.result;
+            if (!Array.isArray(versions) || !versions.every(validTestSyncBase) || new Set(versions.map(v => v.testId)).size !== versions.length || versions.some(v => v.testId === tid)) return fail();
+            const history: unknown = strict.verified.result;
+            if (history !== undefined) {
+              if (!obj(history)) return fail();
+              const known = history.tests;
+              if (known !== undefined && (!Array.isArray(known) || !known.every(t => obj(t) && t.studentId === sid && id(t.testId)) || new Set(known.map(t => t.testId)).size !== known.length || known.some(t => t.testId === tid))) return fail();
+            }
+          }
           meta.add(record,key(sid,tid));
         } catch(e) { failure=e; tx.abort(); }
       };
       row.onsuccess = pending.onsuccess = old.onsuccess = check;
       if (basis) basis.onsuccess = check;
+      for (const req of extra) req.onsuccess = check;
     } catch(e) { failure=e; tx.abort(); }
   });
 }
