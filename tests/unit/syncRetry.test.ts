@@ -38,6 +38,7 @@ import {
   acknowledgePendingUpdate,
   commitRootNameResolution,
   commitTestConflictResolution,
+  commitTestHistoryMerge,
   type PendingUpdate,
   type PushSnapshot,
   put,
@@ -55,6 +56,7 @@ vi.mock("../../src/dao/idb", async importOriginal => ({
   acknowledgePendingUpdate: vi.fn(),
   commitRootNameResolution: vi.fn(),
   commitTestConflictResolution: vi.fn(),
+  commitTestHistoryMerge: vi.fn(),
   put: vi.fn(),
   del: vi.fn(),
   replaceStudentData: vi.fn(),
@@ -1077,6 +1079,40 @@ describe("SYNC-14a：送信前の子データ検証", () => {
     expect(c).not.toBeNull();
     vi.mocked(commitTestConflictResolution).mockResolvedValue(false);
     await expect(sync.resolveTestConflict(studentId, c!, "theirs")).rejects.toThrow("確認中に端末");
+  });
+  describe("追加受験履歴の確認", () => {
+    function extraHistory() {
+      const {sync,fetchMock,remoteTests,f}=childSetup();
+      f.answer.correct=null;seedTestBase(remoteTests,f);
+      const later="2026-11-27T00:00:00.123456+00:00";
+      remoteTests.rows["/test"][0].last_taken_at=later;
+      remoteTests.rows["/attempt"].push({...remoteTests.rows["/attempt"][0],attempt_id:"r2",attempt_no:2,taken_at:later,updated_at:later});
+      remoteTests.rows["/answer"].push({...remoteTests.rows["/answer"][0],attempt_id:"r2",answer_id:"a2",answered_at:later,updated_at:later});
+      const original=fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async(url,init)=>{
+        const u=new URL(url);
+        if(u.pathname==="/answer"&&init?.method==="GET"&&u.searchParams.get("attempt_id")?.startsWith("eq."))return new Response(JSON.stringify(remoteTests.rows["/answer"].filter(r=>"eq."+r.attempt_id===u.searchParams.get("attempt_id"))),{status:200});
+        return original(url,init);
+      });
+      return {sync,fetchMock,remoteTests,f};
+    }
+    it("追加履歴の確認と再確認は読取だけで端末txに渡す",async()=>{
+      const {sync,fetchMock}=extraHistory();const c=await sync.inspectTestHistoryMerge(studentId);
+      expect(c?.added).toEqual([2]);expect(commitTestHistoryMerge).not.toHaveBeenCalled();
+      vi.mocked(commitTestHistoryMerge).mockResolvedValue(true);
+      await sync.resolveTestHistoryMerge(studentId,c!);
+      expect(commitTestHistoryMerge).toHaveBeenCalledWith(c!.pending,c!.snapshot,expect.objectContaining({testId:"t1"}));
+      expect(fetchMock.mock.calls.every(([,init])=>init?.method==="GET")).toBe(true);
+    });
+    it("確認後に追加履歴が変化すれば保存を拒否する",async()=>{
+      const {sync,remoteTests}=extraHistory();const c=await sync.inspectTestHistoryMerge(studentId);expect(c).not.toBeNull();
+      remoteTests.rows["/answer"][1].student_answer="確認後の変更";
+      await expect(sync.resolveTestHistoryMerge(studentId,c!)).rejects.toThrow("確認中にクラウド");expect(commitTestHistoryMerge).not.toHaveBeenCalled();
+    });
+    it("異なる所有者の追加解答を統合しない",async()=>{
+      const {sync,remoteTests}=extraHistory();remoteTests.rows["/answer"][1].student_id="other-student";
+      expect(await sync.inspectTestHistoryMerge(studentId)).toBeNull();expect(commitTestHistoryMerge).not.toHaveBeenCalled();
+    });
   });
   it("全テーブルの送達照合が済んでからテストの未送信版を消費する", async () => {
     const { sync, fetchMock } = childSetup();

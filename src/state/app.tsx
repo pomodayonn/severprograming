@@ -357,6 +357,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
           confirmed = await sync.sendAll(sid);
           if (aRef.current !== owner) return;
         } else {
+          const history = await sync.inspectTestHistoryMerge(sid);
+          if (aRef.current !== owner) return;
+          if (history) {
+            const choice = await ask(`クラウドにこの端末にない受験履歴があります（受験番号：${history.added.join("、")}）。既存の受験・解答・採点結果を変更せずに追加し、同期を再試行しますか？`, [
+              { label: "履歴を追加して再試行", value: "merge" }, { label: "後で選ぶ", value: "cancel", primary: true },
+            ]);
+            if (aRef.current !== owner || choice !== "merge") return;
+            await sync.resolveTestHistoryMerge(sid, history);
+            if (aRef.current !== owner) return;
+            await readLatest();
+            if (aRef.current !== owner) return;
+            confirmed = await sync.sendAll(sid);
+            if (aRef.current !== owner) return;
+            toast(confirmed ? "受験履歴を統合し同期しました" : "受験履歴を端末に保持しました。同期は未確認です。");
+            return;
+          }
           const testConflict = await sync.inspectTestConflict(sid);
           if (aRef.current !== owner) return;
           if (testConflict) {

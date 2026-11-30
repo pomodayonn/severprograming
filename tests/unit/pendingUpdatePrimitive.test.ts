@@ -1,7 +1,8 @@
 // SYNC-07f-a1: fake-indexeddbのみ。実サービス・実データは使用しない。
 import "fake-indexeddb/auto";
+import type { Test } from "../../src/beans/Test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { openDb, get, getAll, put, putTracked, acknowledgePendingUpdate, commitRootNameResolution, commitTestConflictResolution, readTrackedPushSnapshot, type PendingUpdate, type SyncedStore, type StoreName } from "../../src/dao/idb";
+import { openDb, get, getAll, put, putTracked, acknowledgePendingUpdate, commitRootNameResolution, commitTestConflictResolution, readTrackedPushSnapshot, planTestHistoryMerge, commitTestHistoryMerge, type PendingUpdate, type SyncedStore, type StoreName } from "../../src/dao/idb";
 
 const sid = "student-a", other = "student-b";
 const at = "2026-11-25T00:00:00.000Z";
@@ -365,6 +366,47 @@ describe("SYNC-07f-a1：未送信管理の基礎", () => {
       try { await expect(commitTestConflictResolution(sent, captured, versions, edits, "theirs")).rejects.toThrow(); }
       finally { spy.mockRestore(); }
       expect(await snapshot()).toEqual(before);
+    });
+  });
+  describe("受験履歴の追加統合", () => {
+    const version = "2026-11-26T00:00:00.123456+00:00", later = "2026-11-27T00:00:00.123456+00:00";
+    const make = (): Test => ({ testId:"t1",studentId:sid,itemId:"i1",testType: "ESSAY" as Test["testType"],questionCount:1,createdAt:at,lastTakenAt:at,updatedAt:version,
+      questions:[{questionId:"q1",studentId:sid,testId:"t1",number:1,questionText:"問題",modelAnswer:"解答",explanation:null,updatedAt:version}],
+      attempts:[{attemptId:"r1",studentId:sid,testId:"t1",attemptNo:1,takenAt:at,updatedAt:version,answers:[{answerId:"a1",studentId:sid,attemptId:"r1",questionId:"q1",studentAnswer:"保持",correct:null,answeredAt:at,updatedAt:version}]}] });
+    const extra = (t: Test) => { const a=structuredClone(t.attempts[0]); a.attemptId="r2";a.attemptNo=2;a.takenAt=later;a.answers[0].attemptId="r2";a.answers[0].answerId="a2";a.answers[0].answeredAt=later;t.attempts.push(a);t.lastTakenAt=later;return t; };
+    it("共通履歴を保持して追加し、版を遠隔からのみ得る",()=>{
+      const local=make(),remote=extra(make()); const p=planTestHistoryMerge(sid,local,remote,undefined)!;
+      expect(p.added).toEqual([2]);expect(p.next.attempts).toEqual(remote.attempts);expect(p.next.lastTakenAt).toBe(later);expect(local.attempts).toHaveLength(1);
+      expect(p.versions).toContainEqual({table:"answer",id:"a2",version});
+    });
+    it.each(["number","grade","question","missing","owner","version"] as const)("%sの不整合は統合しない",mode=>{
+      const local=make(),remote=extra(make());
+      if(mode==="number")remote.attempts[1].attemptNo=1;
+      if(mode==="grade")remote.attempts[0].answers[0].correct=true;
+      if(mode==="question")remote.questions[0].questionText="別内容";
+      if(mode==="missing")remote.attempts[1].answers=[];
+      if(mode==="owner")remote.attempts[1].studentId=other;
+      if(mode==="version")remote.attempts[1].updatedAt="";
+      expect(planTestHistoryMerge(sid,local,remote,undefined)).toBeNull();
+    });
+    it("端末だけの別番号の受験も保持する",()=>{
+      const local=extra(make()),remote=extra(make());
+      remote.attempts[1].attemptNo=3;remote.attempts[1].attemptId="r3";remote.attempts[1].answers[0].attemptId="r3";remote.attempts[1].answers[0].answerId="a3";
+      const base=planTestHistoryMerge(sid,make(),local,undefined)!; const p=planTestHistoryMerge(sid,local,remote,[{testId:"t1",versions:base.versions.filter(v=>v.id!=="r2"&&v.id!=="a2")}])!;expect(p.next.attempts.map(a=>a.attemptId)).toEqual(["r1","r2","r3"]);expect(p.versions.some(v=>v.id==="r2")).toBe(false);
+    });
+    async function fixture(){await put("subjects",subject);await put("learningItems",{itemId:"i1",studentId:sid,subjectId:"s1"});const local=make(),remote=extra(make());const sent=await putTracked("tests",local);return {local,remote,sent,captured:await readTrackedPushSnapshot(sid)};}
+    it("統合を原子的に保存し未送信版を更新する",async()=>{
+      const {sent,captured,remote}=await fixture();expect(await commitTestHistoryMerge(sent,captured,remote)).toBe(true);
+      expect(await get<Test>("tests","t1")).toMatchObject({attempts:remote.attempts,lastTakenAt:later});
+      expect(await get("pendingUpdates",recordKey(sent))).toMatchObject({...sent,revision:expect.not.stringMatching(sent.revision)});
+      expect(await get("meta",`testSyncBases:${sid}`)).toEqual([{testId:"t1",versions:planTestHistoryMerge(sid,captured.tests[0],remote,undefined)!.versions}]);
+    });
+    it("確認中の再編集があれば保存しない",async()=>{
+      const {local,sent,captured,remote}=await fixture();await putTracked("tests",local);const before=await snapshot();expect(await commitTestHistoryMerge(sent,captured,remote)).toBe(false);expect(await snapshot()).toEqual(before);
+    });
+    it("既知の遠隔欠落を追加統合で補正しない",()=>{
+      const local=extra(make()),remote=extra(make());remote.attempts[1].attemptNo=3;remote.attempts[1].attemptId="r3";remote.attempts[1].answers[0].attemptId="r3";remote.attempts[1].answers[0].answerId="a3";
+      const bases=[{testId:"t1",versions:[{table:"test",id:"t1",version},{table:"attempt",id:"r2",version}]}];expect(planTestHistoryMerge(sid,local,remote,bases)).toBeNull();
     });
   });
   it("一致する版だけ消費し、他の行と版を保持する", async () => {

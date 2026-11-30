@@ -35,7 +35,7 @@ import type { TestType } from "../enums/TestType";
 import type { NeonAuthClient } from "../boundary/NeonAuthClient";
 import type { LearningItem as Item } from "../beans/LearningItem";
 import type { NoteConflict, NoteConflictListener } from "../interfaces/NoteConflictListener";
-import { del, get, put, replaceStudentData, readPushSnapshot, readTrackedPushSnapshot, selectPendingPushCandidates, prepareLocalPushPlan, commitNoteConflictResolution, acknowledgePendingUpdate, isRootSyncVersion, commitRootNameResolution, type Deletion, type PendingUpdate, type TestSyncVersion, type TestSyncBase, validTestSyncBase, commitTestConflictResolution, type TestConflictEdit, type DeletionAwarePushSnapshot } from "../dao/idb";
+import { del, get, put, replaceStudentData, readPushSnapshot, readTrackedPushSnapshot, selectPendingPushCandidates, prepareLocalPushPlan, commitNoteConflictResolution, acknowledgePendingUpdate, isRootSyncVersion, commitRootNameResolution, type Deletion, type PendingUpdate, type TestSyncVersion, type TestSyncBase, validTestSyncBase, commitTestConflictResolution, type TestConflictEdit, type DeletionAwarePushSnapshot, planTestHistoryMerge, commitTestHistoryMerge } from "../dao/idb";
 import { isPullStale } from "../lib/logic";
 import { AppError } from "./common";
 
@@ -59,6 +59,7 @@ function testDeliveryRows(t: Test): Record<TestTable, Row[]> {
       };
 }
 export interface TestContentConflict { pending: PendingUpdate; snapshot: DeletionAwarePushSnapshot; versions: TestSyncVersion[]; edits: TestConflictEdit[] }
+export interface TestHistoryConflict { pending:PendingUpdate; snapshot:DeletionAwarePushSnapshot; remote:Test; added:number[] }
 export interface RootNameConflict {
   pending: PendingUpdate; local: Row; bases: unknown; allDeletions: unknown[];
   localName: string; remoteName: string; remoteVersion: string;
@@ -892,6 +893,61 @@ export class SyncManager {
         throw new SyncError("確認中に端末のテスト・未送信版などが変わりました。端末の変更は保持されています");
       }
     });
+  }
+
+  /** 追加履歴が完全で、本文・共通履歴が一致するときだけ確認用の計画を返す。 */
+  async inspectTestHistoryMerge(sid: string): Promise<TestHistoryConflict | null> {
+    return this.withNoteResolution(async()=>{
+      await this.requireSyncSession(sid);
+      const snapshot=await readTrackedPushSnapshot(sid), plan=prepareLocalPushPlan(sid,snapshot);
+      if(plan.status!=="local-only") return null;
+      for(const {row,pending} of plan.candidates.tests){
+        const remote=await this.readHistoryGraph(sid,row.testId);
+        const merge=remote&&planTestHistoryMerge(sid,row,remote,snapshot.testSyncBases);
+        if(remote&&merge){await this.requireSyncSession(sid);return {pending,snapshot,remote,added:merge.added};}
+      }
+      return null;
+    });
+  }
+  async resolveTestHistoryMerge(sid:string, conflict:TestHistoryConflict):Promise<void>{
+    const c=structuredClone(conflict);
+    await this.withNoteResolution(async()=>{
+      if(c.pending.studentId!==sid) throw new SyncError("受験履歴の所有者を確認できません");
+      await this.requireSyncSession(sid);
+      const remote=await this.readHistoryGraph(sid,c.remote.testId);
+      if(!remote||JSON.stringify(remote)!==JSON.stringify(c.remote)) throw new SyncError("確認中にクラウドの受験履歴が変わりました");
+      await this.requireSyncSession(sid);
+      if(!(await commitTestHistoryMerge(c.pending,c.snapshot,remote))) throw new SyncError("確認中に端末の受験履歴または基準が変わりました");
+    });
+  }
+  private async readHistoryGraph(sid:string,id:string):Promise<Test|null>{
+    const validId=(v:unknown):v is string=>typeof v==="string"&&/^[A-Za-z0-9_-]+$/.test(v);
+    if(!validId(id))return null;
+    const read=async(table:string,filter:string):Promise<Row[]|null>=>{
+      const values=await this.request(sid,"GET",`/${table}?select=*&${filter}`);
+      return Array.isArray(values)&&values.every(r=>r&&typeof r==="object"&&r.student_id===sid&&isRootSyncVersion(r.updated_at))?values:null;
+    };
+    const roots=await read("test",`test_id=eq.${enc(id)}`), qs=await read("question",`test_id=eq.${enc(id)}`), ats=await read("attempt",`test_id=eq.${enc(id)}`);
+    if(!roots||roots.length!==1||!qs||!ats)return null;
+    const r=roots[0];
+    if(r.test_id!==id||!validId(r.item_id)||typeof r.test_type!=="string"||!isRootSyncVersion(r.created_at)||(r.last_taken_at!==null&&!isRootSyncVersion(r.last_taken_at))||typeof r.question_count!=="number")return null;
+    const questions: Question[]=[], attempts: Attempt[]=[];
+    for(const q of qs){
+      if(q.test_id!==id||!validId(q.question_id)||typeof q.number!=="number"||typeof q.question_text!=="string"||typeof q.model_answer!=="string"||(q.explanation!==null&&typeof q.explanation!=="string"))return null;
+      questions.push(new Question({questionId:q.question_id,studentId:sid,testId:id,number:q.number,questionText:q.question_text,modelAnswer:q.model_answer,explanation:q.explanation,updatedAt:q.updated_at as string}));
+    }
+    for(const a of ats){
+      if(a.test_id!==id||!validId(a.attempt_id)||typeof a.attempt_no!=="number"||!isRootSyncVersion(a.taken_at))return null;
+      const answers:Answer[]=[];
+      const xs=await read("answer",`attempt_id=eq.${enc(a.attempt_id)}`);
+      if(!xs)return null;
+      for(const x of xs){
+        if(x.attempt_id!==a.attempt_id||!validId(x.answer_id)||!validId(x.question_id)||typeof x.student_answer!=="string"||(x.correct!==null&&typeof x.correct!=="boolean")||!isRootSyncVersion(x.answered_at))return null;
+        answers.push(new Answer({answerId:x.answer_id,studentId:sid,attemptId:a.attempt_id,questionId:x.question_id,studentAnswer:x.student_answer,correct:x.correct,answeredAt:x.answered_at,updatedAt:x.updated_at as string}));
+      }
+      attempts.push(new Attempt({attemptId:a.attempt_id,studentId:sid,testId:id,attemptNo:a.attempt_no,takenAt:a.taken_at,updatedAt:a.updated_at as string,answers:answers.sort((x,y)=>x.answerId.localeCompare(y.answerId))}));
+    }
+    return new Test({testId:id,studentId:sid,itemId:r.item_id,testType:r.test_type as TestType,questionCount:r.question_count,createdAt:r.created_at,lastTakenAt:r.last_taken_at,updatedAt:r.updated_at as string,questions:questions.sort((a,b)=>a.number-b.number),attempts:attempts.sort((a,b)=>a.attemptNo-b.attemptNo)});
   }
 
   private async readTestConflict(sid: string, snapshot: DeletionAwarePushSnapshot, t: Test, pending: PendingUpdate): Promise<TestContentConflict | null> {
