@@ -116,6 +116,8 @@ export interface TrackedPushSnapshot extends PushSnapshot {
 export interface DeletionAwarePushSnapshot extends TrackedPushSnapshot {
   // 不正な旧ログも取得するため、後段で実行時に検証する。
   allDeletions: unknown[];
+  // 送信する本体・未送信版と同じ読取txの遠隔基準版。
+  rootSyncBases?: { subjects: unknown; learningItems: unknown };
 }
 
 /** 新しい送信経路用の読取専用API。現行の同期・最新化はまだ切り替えない。 */
@@ -124,7 +126,7 @@ export async function readTrackedPushSnapshot(studentId: string): Promise<Deleti
     throw new Error("送信対象の所有者を確認できません");
   }
   const db = await openDb();
-  const stores: StoreName[] = ["subjects", "learningItems", "prerequisites", "notes", "tests", "deletions", "pendingUpdates"];
+  const stores: StoreName[] = ["subjects", "learningItems", "prerequisites", "notes", "tests", "deletions", "pendingUpdates", "meta"];
   const tx = db.transaction(stores, "readonly");
   const completed = new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve();
@@ -133,7 +135,7 @@ export async function readTrackedPushSnapshot(studentId: string): Promise<Deleti
   const read = <T>(store: StoreName): Promise<T[]> => wrap(tx.objectStore(store).getAll());
   // ルート行と全削除ログは全件、従来のログと未送信版は指定学生の索引から取得する。
   // 時刻・版・孤立記録による選別はここでは行わない。
-  const [subjects, learningItems, prerequisites, notes, tests, deletions, allDeletions, pendingUpdates] = await Promise.all([
+  const [subjects, learningItems, prerequisites, notes, tests, deletions, allDeletions, pendingUpdates, subjectBases, itemBases] = await Promise.all([
     read<Subject>("subjects"),
     read<LearningItem>("learningItems"),
     read<Prerequisite>("prerequisites"),
@@ -142,9 +144,11 @@ export async function readTrackedPushSnapshot(studentId: string): Promise<Deleti
     wrap(tx.objectStore("deletions").index("studentId").getAll(studentId)) as Promise<Deletion[]>,
     read<unknown>("deletions"),
     wrap(tx.objectStore("pendingUpdates").index("studentId").getAll(studentId)) as Promise<PendingUpdate[]>,
+    wrap(tx.objectStore("meta").get(rootSyncBasesKey(studentId, "subjects"))) as Promise<unknown>,
+    wrap(tx.objectStore("meta").get(rootSyncBasesKey(studentId, "learningItems"))) as Promise<unknown>,
     completed,
   ]);
-  return { subjects, learningItems, prerequisites, notes, tests, deletions, pendingUpdates, allDeletions };
+  return { subjects, learningItems, prerequisites, notes, tests, deletions, pendingUpdates, allDeletions, rootSyncBases: { subjects: subjectBases, learningItems: itemBases } };
 }
 
 /** 保存する（同じキーがあれば上書き）。key は keyPath がない入れ物だけで使う */
