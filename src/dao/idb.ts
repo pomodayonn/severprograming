@@ -1365,7 +1365,7 @@ function receivedTestSyncBases(sid: string, values: unknown[]): TestSyncBase[] {
   }
   return bases;
 }
-function validTestSyncBase(value: unknown): value is TestSyncBase {
+export function validTestSyncBase(value: unknown): value is TestSyncBase {
   if (!value || typeof value !== "object") return false;
   const b = value as TestSyncBase;
   if (!validTestSyncId(b.testId) || !Array.isArray(b.versions)) return false;
