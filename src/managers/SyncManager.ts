@@ -35,7 +35,7 @@ import type { TestType } from "../enums/TestType";
 import type { NeonAuthClient } from "../boundary/NeonAuthClient";
 import type { LearningItem as Item } from "../beans/LearningItem";
 import type { NoteConflict, NoteConflictListener } from "../interfaces/NoteConflictListener";
-import { del, get, put, replaceStudentData, readPushSnapshot, readTrackedPushSnapshot, selectPendingPushCandidates, prepareLocalPushPlan, commitNoteConflictResolution, acknowledgePendingUpdate, type Deletion, type PendingUpdate } from "../dao/idb";
+import { del, get, put, replaceStudentData, readPushSnapshot, readTrackedPushSnapshot, selectPendingPushCandidates, prepareLocalPushPlan, commitNoteConflictResolution, acknowledgePendingUpdate, isRootSyncVersion, type Deletion, type PendingUpdate } from "../dao/idb";
 import { isPullStale } from "../lib/logic";
 import { AppError } from "./common";
 
@@ -856,12 +856,15 @@ export class SyncManager {
     const items = candidates.learningItems.map(c => c.row);
     const prereqs = candidates.prerequisites.map(c => c.row);
     validateOutgoingRoots(sid, snapshot.subjects, snapshot.learningItems, items, prereqs, changedNotes, changedTests);
-    const acknowledge = async (entries: readonly PendingUpdate[]): Promise<void> => {
+    const acknowledge = async (entries: readonly PendingUpdate[], remoteVersions?: ReadonlyMap<string, string>): Promise<void> => {
       if (!entries.length) return;
       await this.requireSyncSession(sid);
       for (const entry of entries) {
         // 送信開始時に取得した版だけを消費する。通信中の編集・削除は別の版として残る。
-        if (!(await acknowledgePendingUpdate(entry))) {
+        const remoteVersion = remoteVersions?.get(entry.key);
+        if (remoteVersions && remoteVersion === undefined) throw new SyncError("遠隔基準版を確認できないため同期を保留しました");
+        const acknowledged = remoteVersion === undefined ? await acknowledgePendingUpdate(entry) : await acknowledgePendingUpdate(entry, remoteVersion);
+        if (!acknowledged) {
           throw new SyncError("同期中に未送信記録が変更されたため同期を中止しました。再送信してください");
         }
       }
@@ -873,10 +876,10 @@ export class SyncManager {
       throw new SyncError("クラウド削除の安全性を確認できないため同期を保留しました。端末の変更は保持されています");
     }
     // 2) 親から順に送る（外部キーがあるので、科目 → 学習項目 → 前提項目・ノート・テスト の順）
-    await this.upsertRoot(sid,"subject", subjects.map(x => ({ subject_id: x.subjectId, subject_name: x.subjectName, created_at: x.createdAt })));
-    await acknowledge(candidates.subjects.map(c => c.pending));
-    await this.upsertRoot(sid,"learning_item", items.map(x => ({ item_id: x.itemId, subject_id: x.subjectId, item_name: x.itemName, created_at: x.createdAt })));
-    await acknowledge(candidates.learningItems.map(c => c.pending));
+    const subjectVersions = await this.upsertRoot(sid,"subject", subjects.map(x => ({ subject_id: x.subjectId, subject_name: x.subjectName, created_at: x.createdAt })));
+    await acknowledge(candidates.subjects.map(c => c.pending), subjectVersions);
+    const itemVersions = await this.upsertRoot(sid,"learning_item", items.map(x => ({ item_id: x.itemId, subject_id: x.subjectId, item_name: x.itemName, created_at: x.createdAt })));
+    await acknowledge(candidates.learningItems.map(c => c.pending), itemVersions);
     await this.upsertRoot(sid,"prerequisite", prereqs.map(x => ({ item_id: x.itemId, prereq_item_id: x.prereqItemId })));
     await acknowledge(candidates.prerequisites.map(c => c.pending));
 
@@ -994,8 +997,9 @@ export class SyncManager {
     }
   }
   /** ルートの保存応答を照合してから未送信版を消費する。CAS・後続の遠隔変更は保証しない。 */
-  private async upsertRoot(sid: string, table: "subject" | "learning_item" | "prerequisite", rows: Row[]): Promise<void> {
-    if (!rows.length) return;
+  private async upsertRoot(sid: string, table: "subject" | "learning_item" | "prerequisite", rows: Row[]): Promise<Map<string, string>> {
+    const versions = new Map<string, string>();
+    if (!rows.length) return versions;
     const fail = (): never => { throw new SyncError(`クラウドの保存応答を確認できません（${table}）。端末の変更は保持されています`); };
     const keys = table === "subject" ? ["subject_id"] : table === "learning_item" ? ["item_id"] : ["item_id", "prereq_item_id"];
     const keyOf = (row: Row): string => {
@@ -1029,6 +1033,11 @@ export class SyncManager {
               !Number.isFinite(Date.parse(value)) || Date.parse(value) !== Date.parse(actual)) return fail();
         } else if (actual !== value) return fail();
       }
+      // サーバーの版を保存する。端末の更新時刻からは作らない。
+      if (!insertOnly) {
+        if (!isRootSyncVersion(row.updated_at)) return fail();
+        versions.set(JSON.stringify(row[keys[0]]), row.updated_at);
+      }
       seen.add(key);
     }
     // INSERT ... ON CONFLICT DO NOTHING では既存行は応答に含まれない。
@@ -1043,6 +1052,7 @@ export class SyncManager {
       }
     }
     if (seen.size !== expected.size) return fail();
+    return versions;
   }
   /** 所有者を固定してデータを追加・更新する */
   private async upsert(

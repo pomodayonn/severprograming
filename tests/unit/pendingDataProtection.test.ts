@@ -132,6 +132,34 @@ describe("P0：送達不明の旧行と受信済み基準の保護", () => {
     await clearStudentData(sid);
     expect(await get("meta", proofKey)).toBeUndefined();
   });
+  it("成功した受信で遠隔基準版を記録し、端末消去時に自分の基準だけを消去する", async () => {
+    const version = "2026-11-26T00:00:00.123456+00:00";
+    const subjectKey = `rootSyncBases:${sid}:subjects`, itemKey = `rootSyncBases:${sid}:learningItems`;
+    const otherKey = `rootSyncBases:${other}:subjects`;
+    await put("meta", [{ key: '"s1"', version: at }], otherKey);
+    const item = { itemId: "i1", studentId: sid, subjectId: "s1", updatedAt: at };
+    await put("learningItems", item);
+    const data = same();
+    data.subjects = [{ ...subject, updatedAt: version }];
+    data.learningItems = [{ ...item, updatedAt: version }];
+    expect(await replaceStudentData(sid, data, {}, await readPushSnapshot(sid))).toBe(true);
+    expect(await get("meta", subjectKey)).toEqual([{ key: '"s1"', version }]);
+    expect(await get("meta", itemKey)).toEqual([{ key: '"i1"', version }]);
+    await clearStudentData(sid);
+    expect(await get("meta", subjectKey)).toBeUndefined();
+    expect(await get("meta", itemKey)).toBeUndefined();
+    expect(await get("meta", otherKey)).toEqual([{ key: '"s1"', version: at }]);
+  });
+  it("保留された受信は基準版を更新せず、不明な旧時刻から基準版を作らない", async () => {
+    const key = `rootSyncBases:${sid}:subjects`;
+    const data = same();
+    expect(await replaceStudentData(sid, data)).toBe(true);
+    expect(await get("meta", key)).toEqual([{ key: '"s1"', version: at }]);
+    expect(await get("meta", `rootSyncBases:${sid}:learningItems`)).toEqual([]);
+    await putTracked("subjects", subject);
+    await assertReplaceBlocked(await readPushSnapshot(sid));
+    expect(await get("meta", key)).toEqual([{ key: '"s1"', version: at }]);
+  });
   it("受信に存在しない旧行は同じ更新日時でも保護する", async () => {
     const data = same(); data.learningItems = [];
     const before = await snapshot();

@@ -141,7 +141,7 @@ afterEach(() => {
 function successfulWrite(init?: RequestInit): Response {
   const prefer = new Headers(init?.headers).get("Prefer") ?? "";
   return prefer.includes("return=representation")
-    ? new Response(String(init?.body), { status: 200 })
+    ? new Response(JSON.stringify((JSON.parse(String(init?.body)) as Record<string, unknown>[]).map(row => ({ ...row, updated_at: updatedAt }))), { status: 200 })
     : new Response(null, { status: 204 });
 }
 
@@ -196,7 +196,7 @@ function setup() {
 }
 
 describe("ルート保存応答と未送信版の照合", () => {
-  it.each(["empty-body", "owner", "name", "date"] as const)("保存応答の%sが不一致なら未送信版を保持する", async mode => {
+  it.each(["empty-body", "owner", "name", "date", "missing-version", "invalid-version"] as const)("保存応答の%sが不一致なら未送信版を保持する", async mode => {
     const { sync, fetchMock } = setup();
     const entries = fixturePending(snapshot);
     explicitPending = [...entries];
@@ -206,6 +206,7 @@ describe("ルート保存応答と未送信版の照合", () => {
       if (mode === "owner") rows[0].student_id = "other";
       if (mode === "name") rows[0].subject_name = "別の科目";
       if (mode === "date") rows[0].created_at = "invalid";
+      if (mode !== "missing-version") rows[0].updated_at = mode === "invalid-version" ? "invalid" : updatedAt;
       return new Response(JSON.stringify(rows), { status: 200 });
     });
     await expect(sync.pushChanges()).rejects.toThrow("クラウドの保存応答");
@@ -220,7 +221,7 @@ describe("ルート保存応答と未送信版の照合", () => {
     explicitPending = [...entries];
     fetchMock.mockImplementationOnce(async (_url, init) => {
       const rows = JSON.parse(String(init?.body)) as Record<string, unknown>[];
-      return new Response(JSON.stringify(mode === "missing" ? rows.slice(0, 1) : [rows[0], rows[0]]), { status: 200 });
+      return new Response(JSON.stringify((mode === "missing" ? rows.slice(0, 1) : [rows[0], rows[0]]).map(row => ({ ...row, updated_at: updatedAt }))), { status: 200 });
     });
     await expect(sync.pushChanges()).rejects.toThrow("クラウドの保存応答");
     expect(explicitPending).toEqual(entries);
@@ -234,10 +235,11 @@ describe("ルート保存応答と未送信版の照合", () => {
       const rows = JSON.parse(String(init?.body)) as Record<string, unknown>[];
       const prefer = new Headers(init?.headers).get("Prefer");
       expect(prefer).toContain("return=representation");
-      return new Response(JSON.stringify(rows.reverse().map(r => ({ ...r, created_at: String(r.created_at).replace("Z", "+00:00") }))), { status: 200 });
+      return new Response(JSON.stringify(rows.reverse().map(r => ({ ...r, created_at: String(r.created_at).replace("Z", "+00:00"), updated_at: "2026-11-26T00:00:00.123456+00:00" }))), { status: 200 });
     });
     await sync.pushChanges();
     expect(acknowledgePendingUpdate).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(acknowledgePendingUpdate).mock.calls.map(([, version]) => version)).toEqual(["2026-11-26T00:00:00.123456+00:00", "2026-11-26T00:00:00.123456+00:00"]);
     expect(explicitPending).toEqual([]);
   });
 });
@@ -842,7 +844,7 @@ describe("SYNC-14b：送信前のルート参照検証", () => {
       if (init?.method === "POST" && new URL(url).pathname === "/" + table) {
         const rows = JSON.parse(String(init.body)) as Record<string, unknown>[];
         rows[0][field] = "different";
-        return new Response(JSON.stringify(rows), { status: 200 });
+        return new Response(JSON.stringify(rows.map(row => ({ ...row, updated_at: updatedAt }))), { status: 200 });
       }
       return original(url, init);
     });
@@ -1020,7 +1022,7 @@ describe("P0-2：実送信と未送信版の接続", () => {
     const sent = entry(); explicitPending = [sent];
     await sync.pushChanges();
     expect(fetchMock).toHaveBeenCalledOnce();
-    expect(acknowledgePendingUpdate).toHaveBeenCalledWith(sent);
+    expect(acknowledgePendingUpdate).toHaveBeenCalledWith(sent, updatedAt);
     expect(explicitPending).toEqual([]);
   });
   it("日時が新しくても未追跡の旧行は送らない", async () => {
@@ -1045,7 +1047,7 @@ describe("P0-2：実送信と未送信版の接続", () => {
       return successfulWrite(init);
     });
     await expect(sync.pushChanges()).rejects.toThrow("未送信記録が変更");
-    expect(acknowledgePendingUpdate).toHaveBeenCalledWith(sent);
+    expect(acknowledgePendingUpdate).toHaveBeenCalledWith(sent, updatedAt);
     expect(explicitPending).toEqual([newer]);
     expect(meta.get(lastSyncKey)).toBe(previousSync);
   });

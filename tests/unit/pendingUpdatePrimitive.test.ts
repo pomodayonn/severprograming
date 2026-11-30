@@ -119,6 +119,61 @@ describe("SYNC-07f-a1：未送信管理の基礎", () => {
     expect(await get("pendingUpdates", recordKey(first))).toEqual(second);
     expect(await snapshot()).toEqual(before);
   });
+  it("科目・学習項目の遠隔版を未送信版と同時に保存し、他の基準を保持する", async () => {
+    const version = "2026-11-26T00:00:00.123456+00:00";
+    const key = `rootSyncBases:${sid}:subjects`;
+    const otherKey = `rootSyncBases:${other}:subjects`;
+    await put("meta", [{ key: '"s2"', version: at }], key);
+    await put("meta", [{ key: '"s1"', version: at }], otherKey);
+    const sent = await putTracked("subjects", subject);
+    const item = await putTracked("learningItems", cases[1][2]);
+    expect(await acknowledgePendingUpdate(sent, version)).toBe(true);
+    expect(await acknowledgePendingUpdate(item, version)).toBe(true);
+    expect(await get("pendingUpdates", recordKey(sent))).toBeUndefined();
+    expect(await get("meta", key)).toEqual([{ key: '"s2"', version: at }, { key: '"s1"', version }]);
+    expect(await get("meta", `rootSyncBases:${sid}:learningItems`)).toEqual([{ key: '"i1"', version }]);
+    expect(await get("meta", otherKey)).toEqual([{ key: '"s1"', version: at }]);
+    expect(await get("subjects", "s1")).toEqual(subject);
+  });
+  it("古い未送信版では遠隔基準版も更新しない", async () => {
+    const key = `rootSyncBases:${sid}:subjects`;
+    await put("meta", [{ key: '"s1"', version: at }], key);
+    const first = await putTracked("subjects", subject);
+    const second = await putTracked("subjects", { ...subject, subjectName: "変更" });
+    expect(await acknowledgePendingUpdate(first, "2026-11-26T00:00:00Z")).toBe(false);
+    expect(await get("pendingUpdates", recordKey(second))).toEqual(second);
+    expect(await get("meta", key)).toEqual([{ key: '"s1"', version: at }]);
+  });
+  it("基準版を書き込んだ後のabortで未送信版も基準版も元に戻す", async () => {
+    const key = `rootSyncBases:${sid}:subjects`;
+    await put("meta", [{ key: '"s1"', version: at }], key);
+    const sent = await putTracked("subjects", subject);
+    const before = await snapshot();
+    const original = IDBObjectStore.prototype.put;
+    const spy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function(this: IDBObjectStore, value: unknown, k?: IDBValidKey) {
+      const req = original.call(this, value, k);
+      if (this.name === "meta" && k === key) req.addEventListener("success", () => this.transaction.abort(), { once: true });
+      return req;
+    });
+    try { await expect(acknowledgePendingUpdate(sent, "2026-11-26T00:00:00Z")).rejects.toThrow(); }
+    finally { spy.mockRestore(); }
+    expect(await snapshot()).toEqual(before);
+  });
+  it("不正な遠隔版や非対象ストアの基準版を記録しない", async () => {
+    const sent = await putTracked("subjects", subject);
+    const note = await putTracked("notes", cases[3][2]);
+    const before = await snapshot();
+    await expect(acknowledgePendingUpdate(sent, "2026-11-26")).rejects.toThrow("遠隔基準版");
+    await expect(acknowledgePendingUpdate(note, at)).rejects.toThrow("遠隔基準版");
+    expect(await snapshot()).toEqual(before);
+  });
+  it("破損した既存基準版を修復せず未送信版を保持する", async () => {
+    const sent = await putTracked("subjects", subject);
+    await put("meta", [{ key: '"s2"', version: "invalid" }], `rootSyncBases:${sid}:subjects`);
+    const before = await snapshot();
+    await expect(acknowledgePendingUpdate(sent, at)).rejects.toThrow("遠隔基準版");
+    expect(await snapshot()).toEqual(before);
+  });
   it("一致する版だけ消費し、他の行と版を保持する", async () => {
     const sent = await putTracked("subjects", subject);
     const unrelated = await putTracked("subjects", { ...subject, subjectId: "s2", studentId: other });
