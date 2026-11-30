@@ -1004,9 +1004,13 @@ export class SyncManager {
         throw new SyncError("クラウドのノートが送信中に変更されました。端末の変更は保持されています");
       }
       await this.requireSyncSession(sid);
-      bases[note.noteId] = savedVersion; await this.setBases(sid, bases);
-      if (conflicts.includes(note.noteId)) { conflicts = conflicts.filter(x => x !== note.noteId); await this.setConflicts(sid, conflicts); }
-      await acknowledge([pending]);
+      // 本体・子行の遠隔照合後も、端末の版・本体・基準・競合情報が変わっていれば消費しない。
+      if (!(await acknowledgePendingUpdate(pending, undefined, { local: note, bases: { ...bases }, conflicts: [...conflicts], version: savedVersion }))) {
+        throw new SyncError("ノートの送達確認中に端末の状態が変わったため同期を保留しました。端末の変更は保持されています");
+      }
+      // コミット完了後だけ次のノート用のメモリ上の状態を更新する。
+      bases[note.noteId] = savedVersion;
+      conflicts = conflicts.filter(x => x !== note.noteId);
     }
     await this.notify(found); // 11/24：見つかったらすぐ画面に知らせる（残りのテストなどは、このあと続けて送る）
     // テスト：変わったテストは、問題・受験・解答を丸ごと送り直す
@@ -1405,9 +1409,6 @@ export class SyncManager {
   /** ノートごとの「前回受け取った・送ったときのアカウントの更新日時」（ノートID → 更新日時）（11/24） */
   private async getBases(sid: string): Promise<Record<string, string>> {
     return { ...((await get<Record<string, string>>("meta", `noteBases:${sid}`)) ?? {}) };
-  }
-  private async setBases(sid: string, bases: Record<string, string>): Promise<void> {
-    await put("meta", bases, `noteBases:${sid}`);
   }
   /** 食い違っていて送れていないノートのID（11/24） */
   private async getConflicts(sid: string): Promise<string[]> {

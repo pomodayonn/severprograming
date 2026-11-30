@@ -222,6 +222,61 @@ describe("SYNC-07f-a1：未送信管理の基礎", () => {
     finally { spy.mockRestore(); }
     expect(await snapshot()).toEqual(before);
   });
+  describe("ノート送達確認の原子化", () => {
+    const local = { noteId: "n1", studentId: sid, itemId: "i1", parts: [{ partId: "p1", text: "本文" }], updatedAt: at };
+    const baseKey = `noteBases:${sid}`, conflictKey = `noteConflicts:${sid}`;
+    const version = "2026-11-26T00:00:00.123456+00:00";
+    const bases = { n1: at, n2: at }, conflicts = ["n1", "n2"];
+    const proof = () => ({ local, bases, conflicts, version });
+    async function prepare() {
+      await put("meta", bases, baseKey);
+      await put("meta", conflicts, conflictKey);
+      return putTracked("notes", local);
+    }
+    it("本体を変更せず基準・競合・未送信版を一括確認し、別所有者と別ノートを保持する", async () => {
+      const sent = await prepare();
+      const foreign = await putTracked("notes", { ...local, noteId: "foreign", itemId: "other-item", studentId: other });
+      await put("meta", { foreign: at }, `noteBases:${other}`);
+      expect(await acknowledgePendingUpdate(sent, undefined, proof())).toBe(true);
+      expect(await get("notes", "n1")).toEqual(local);
+      expect(await get("meta", baseKey)).toEqual({ n1: version, n2: at });
+      expect(await get("meta", conflictKey)).toEqual(["n2"]);
+      expect(await get("pendingUpdates", recordKey(sent))).toBeUndefined();
+      expect(await get("pendingUpdates", recordKey(foreign))).toEqual(foreign);
+      expect(await get("meta", `noteBases:${other}`)).toEqual({ foreign: at });
+    });
+    it.each(["revision", "body", "base", "conflicts"] as const)("送信後の%s変更では3種の確認情報を更新しない", async mode => {
+      const sent = await prepare();
+      if (mode === "revision") await putTracked("notes", local);
+      if (mode === "body") await put("notes", { ...local, parts: [] });
+      if (mode === "base") await put("meta", { ...bases, n1: version }, baseKey);
+      if (mode === "conflicts") await put("meta", ["n1", "n2", "n3"], conflictKey);
+      const before = await snapshot();
+      expect(await acknowledgePendingUpdate(sent, undefined, proof())).toBe(false);
+      expect(await snapshot()).toEqual(before);
+    });
+    it.each([baseKey, conflictKey])("%s の書込成功後にabortしても全確認情報を保持する", async key => {
+      const sent = await prepare();
+      const before = await snapshot();
+      const original = IDBObjectStore.prototype.put;
+      const spy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function(this: IDBObjectStore, value: unknown, k?: IDBValidKey) {
+        const req = original.call(this, value, k);
+        if (this.name === "meta" && k === key) req.addEventListener("success", () => this.transaction.abort(), { once: true });
+        return req;
+      });
+      try { await expect(acknowledgePendingUpdate(sent, undefined, proof())).rejects.toThrow(); }
+      finally { spy.mockRestore(); }
+      expect(await snapshot()).toEqual(before);
+    });
+    it("別所有者の証明および非ノートへの証明を拒否する", async () => {
+      const sent = await prepare();
+      const root = await putTracked("subjects", subject);
+      const before = await snapshot();
+      expect(await acknowledgePendingUpdate(sent, undefined, { ...proof(), local: { ...local, studentId: other } })).toBe(false);
+      await expect(acknowledgePendingUpdate(root, undefined, proof())).rejects.toThrow("ノートの送達確認");
+      expect(await snapshot()).toEqual(before);
+    });
+  });
   it("一致する版だけ消費し、他の行と版を保持する", async () => {
     const sent = await putTracked("subjects", subject);
     const unrelated = await putTracked("subjects", { ...subject, subjectId: "s2", studentId: other });

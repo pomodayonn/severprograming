@@ -344,7 +344,7 @@ describe("SYNC-03：ノートの書式情報を保護する", () => {
     expect(partIndex).toBeGreaterThanOrEqual(0);
     expect(deleteIndex).toBe(-1);
     expect(calls.some(c => c.method === "DELETE")).toBe(false);
-    expect(acknowledgePendingUpdate).toHaveBeenCalledWith({ studentId, store: "notes", key: JSON.stringify(note.noteId), revision: "a".repeat(32) });
+    expect(acknowledgePendingUpdate).toHaveBeenCalledWith({ studentId, store: "notes", key: JSON.stringify(note.noteId), revision: "a".repeat(32) }, undefined, expect.objectContaining({ version: updatedAt, local: structuredClone(note) }));
 
     expect(calls[partIndex].body).toEqual(
       expect.arrayContaining([
