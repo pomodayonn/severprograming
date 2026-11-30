@@ -955,7 +955,11 @@ export class SyncManager {
       };
       // 見えている別端末の追加履歴・参照衝突を先に検出する。GETはCASではない。
       await this.checkTestDelivery(sid, t.testId, rows, false);
-      for (const [table, values] of Object.entries(rows)) await this.upsert(sid, table, values);
+      for (const [table, values] of Object.entries(rows)) {
+        await this.upsert(sid, table, values);
+        // 受験IDの競合を見逃したまま解答を書かない。最後にも全体を再照合する。
+        if (table === "attempt" && values.length) await this.checkTestDelivery(sid, t.testId, rows, true, true);
+      }
       // HTTP成功だけで未送信版を消費せず、見えている行のキーと送信値を照合する。
       await this.checkTestDelivery(sid, t.testId, rows, true);
       await acknowledge([pending]);
@@ -1006,8 +1010,12 @@ export class SyncManager {
       expected.set(key, row);
     }
     const path = table === "prerequisite" ? "/prerequisite?on_conflict=item_id,prereq_item_id" : "/" + table;
-    const saved = await this.request(sid, "POST", path, rows, "resolution=merge-duplicates,return=representation");
-    if (!Array.isArray(saved) || saved.length !== expected.size) return fail();
+    // 前提関係の複合キーには編集可能な値がない。同じ関係は更新せず、存在を確認する。
+    const insertOnly = table === "prerequisite";
+    if (insertOnly && rows.some(row => keys.some(k => typeof row[k] !== "string" || !/^[A-Za-z0-9_-]+$/.test(row[k] as string)))) return fail();
+    const saved = await this.request(sid, "POST", path, rows,
+      insertOnly ? "resolution=ignore-duplicates,return=representation" : "resolution=merge-duplicates,return=representation");
+    if (!Array.isArray(saved) || saved.length > expected.size || (!insertOnly && saved.length !== expected.size)) return fail();
     const seen = new Set<string>();
     for (const row of saved) {
       if (!row || typeof row !== "object" || row.student_id !== sid) return fail();
@@ -1023,6 +1031,18 @@ export class SyncManager {
       }
       seen.add(key);
     }
+    // INSERT ... ON CONFLICT DO NOTHING では既存行は応答に含まれない。
+    // RLSで不可視の行や別所有者との衝突を成功にせず、正確な複合キーで存在確認する。
+    if (insertOnly) {
+      for (const [key, row] of expected) {
+        if (seen.has(key)) continue;
+        const existing = await this.request(sid, "GET", "/prerequisite?select=student_id,item_id,prereq_item_id&item_id=eq." + enc(row.item_id as string) + "&prereq_item_id=eq." + enc(row.prereq_item_id as string));
+        if (!Array.isArray(existing) || existing.length !== 1 || !existing[0] ||
+            existing[0].student_id !== sid || keyOf(existing[0]) !== key) return fail();
+        seen.add(key);
+      }
+    }
+    if (seen.size !== expected.size) return fail();
   }
   /** 所有者を固定してデータを追加・更新する */
   private async upsert(
@@ -1037,12 +1057,14 @@ export class SyncManager {
       "POST",
       `/${table}${onConflict ? `?on_conflict=${onConflict}` : ""}`,
       rows,
-      "resolution=merge-duplicates,return=minimal"
+      // 受験の番号・日時・親は生成後に編集しない。既存の受験は上書きせず、
+      // 呼出元の事後照合で一致した場合だけテストの未送信版を消費する。
+      table === "attempt" ? "resolution=ignore-duplicates,return=minimal" : "resolution=merge-duplicates,return=minimal"
     );
   }
   /** テスト単位の可視行の事前・事後照合。複数HTTPのため原子的な送達証明ではない。 */
   private async checkTestDelivery(sid: string, testId: string,
-    rows: { test: Row[]; question: Row[]; attempt: Row[]; answer: Row[] }, complete: boolean): Promise<void> {
+    rows: { test: Row[]; question: Row[]; attempt: Row[]; answer: Row[] }, complete: boolean, attemptOnly = false): Promise<void> {
     const fail = (table: string): never => {
       throw new SyncError(`クラウドのテスト送達を確認できません（${table}）。端末の変更は保持されています`);
     };
@@ -1071,9 +1093,12 @@ export class SyncManager {
       }
       if (complete && seen.size !== expected.length) return fail(table);
     };
-    await check("test", "test_id", rows.test, "test_id=eq." + enc(testId), ["item_id", "test_type", "question_count", "created_at"]);
-    await check("question", "question_id", rows.question, "test_id=eq." + enc(testId), ["test_id", "number"]);
+    if (!attemptOnly) {
+      await check("test", "test_id", rows.test, "test_id=eq." + enc(testId), ["item_id", "test_type", "question_count", "created_at"]);
+      await check("question", "question_id", rows.question, "test_id=eq." + enc(testId), ["test_id", "number"]);
+    }
     await check("attempt", "attempt_id", rows.attempt, "test_id=eq." + enc(testId), ["test_id", "attempt_no", "taken_at"]);
+    if (attemptOnly) return;
     for (const batch of chunk(rows.attempt, 20)) {
       const ids = new Set(batch.map(a => a.attempt_id as string));
       const expected = rows.answer.filter(a => ids.has(a.attempt_id as string));
