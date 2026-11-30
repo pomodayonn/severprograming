@@ -513,7 +513,7 @@ describe("SYNC-14a：送信前の子データ検証", () => {
   function childSetup() {
     const { sync, fetchMock } = setup();
     const f = fixture();
-    let remoteParts: unknown[] = [], remoteWords: unknown[] = [];
+    let remoteParts: unknown[] = [], remoteWords: Record<string, unknown>[] = [], remoteNote: Record<string, unknown>[] = [];
     const remoteTests = testRemoteFixture();
     snapshot.learningItems = [new LearningItem({ itemId: "i1", studentId, subjectId: subject.subjectId, updatedAt: previousSync })];
     snapshot.notes = [f.note];
@@ -523,8 +523,10 @@ describe("SYNC-14a：送信前の子データ検証", () => {
       if (testResponse) return testResponse;
       const path = new URL(url).pathname;
       if (path === "/note" && init?.method === "POST") {
-        return new Response(JSON.stringify([{ updated_at: updatedAt }]), { status: 200 });
+        remoteNote = JSON.parse(String(init.body)).map((row: Record<string, unknown>) => ({ ...row, updated_at: updatedAt }));
+        return new Response(JSON.stringify(remoteNote), { status: 200 });
       }
+      if (path === "/note" && init?.method === "GET") return new Response(JSON.stringify(remoteNote), { status: 200 });
       if (path === "/note_part" && init?.method === "GET") {
         return new Response(JSON.stringify(remoteParts), { status: 200 });
       }
@@ -536,7 +538,7 @@ describe("SYNC-14a：送信前の子データ検証", () => {
       }
       throw new Error("想定外の通信");
     });
-    return { sync, fetchMock, f, remoteTests };
+    return { sync, fetchMock, f, remoteTests, changeRemoteWord: () => { remoteWords[0].term = "changed"; } };
   }
 
   const invalid: [string, string, (f: Fixture) => void][] = [
@@ -626,6 +628,18 @@ describe("SYNC-14a：送信前の子データ検証", () => {
     expect(ack).toBeGreaterThan(-1);
     expect(fetchMock.mock.invocationCallOrder[lastAnswerRead]).toBeLessThan(vi.mocked(acknowledgePendingUpdate).mock.invocationCallOrder[ack]);
   });
+  it("単語の送信後に保存内容が異なればノートの未送信版を保持する", async () => {
+    const { sync, fetchMock, changeRemoteWord } = childSetup();
+    const original = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) => {
+      const response = await original(url, init);
+      if (init?.method === "POST" && new URL(url).pathname === "/word") changeRemoteWord();
+      return response;
+    });
+    await expect(sync.pushChanges()).rejects.toThrow("クラウドのノート部品・単語の整合性");
+    expect(vi.mocked(acknowledgePendingUpdate).mock.calls.some(([entry]) => entry.store === "notes")).toBe(false);
+    expect(meta.get(lastSyncKey)).toBe(previousSync);
+  });
   it("正常なノート・テストの子データは送信できる", async () => {
     const { sync, fetchMock } = childSetup();
     await sync.pushChanges();
@@ -695,10 +709,15 @@ describe("SYNC-14b：送信前のルート参照検証", () => {
       subjects: [parent, other], learningItems: [item, prior], prerequisites: [link], notes: [note], tests: [test],
     });
     const remoteTests = testRemoteFixture();
+    let remoteNote: Record<string, unknown>[] = [];
     fetchMock.mockImplementation(async (url, init) => {
       const testResponse = remoteTests.request(url, init);
       if (testResponse) return testResponse;
-      if (new URL(url).pathname === "/note" && init?.method === "POST") return new Response(JSON.stringify([{ updated_at: updatedAt }]), { status: 200 });
+      if (new URL(url).pathname === "/note" && init?.method === "POST") {
+        remoteNote = JSON.parse(String(init.body)).map((row: Record<string, unknown>) => ({ ...row, updated_at: updatedAt }));
+        return new Response(JSON.stringify(remoteNote), { status: 200 });
+      }
+      if (new URL(url).pathname === "/note" && init?.method === "GET") return new Response(JSON.stringify(remoteNote), { status: 200 });
       if (new URL(url).pathname === "/note_part" && init?.method === "GET") return new Response("[]", { status: 200 });
       if (init?.method === "POST") return new Response(null, { status: 204 });
       throw new Error("想定外の通信");
