@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { replayStagedAtomicTest } from "../../src/lib/atomicTestReplay";
+import { replayStagedAtomicTest, replayStagedAtomicTestExclusive } from "../../src/lib/atomicTestReplay";
 import type { Test } from "../../src/beans/Test";
 import { openDb, put, get, replaceStudentData, getAll, readTrackedPushSnapshot, acknowledgePendingUpdate, commitTestConflictResolution, commitTestHistoryMerge, planTestHistoryMerge, type PendingUpdate } from "../../src/dao/idb";
 import { stageAtomicTestJournal, loadAtomicTestJournal, type AtomicTestJournal } from "../../src/dao/AtomicTestJournal";
@@ -40,6 +40,12 @@ async function captured(){
   return {f,before,r};
 }
 const versions=atomicTestTables.map((table,i)=>({table,id:["t1","q1","a1","r1"][i],version:nextAt}));
+
+describe("共通排他つき再送試作",()=>{
+  it("ロック非対応では保存済み操作を送信しない",async()=>{const r=await create(),t=adapter(r);vi.stubGlobal("navigator",{});try{await expect(replayStagedAtomicTestExclusive(sid,"t1",t)).rejects.toThrow("利用できません");expect(t.send).not.toHaveBeenCalled();expect(await loadAtomicTestJournal(sid,"t1")).toEqual(r);}finally{vi.unstubAllGlobals();}});
+  it("ロックを確保してから再送しack完了まで保持する",async()=>{const r=await create(),t=adapter(r);let held=false;const request=vi.fn(async(name:string,_options:unknown,cb:(lock:{name:string;mode:string})=>Promise<unknown>)=>{held=true;try{return await cb({name,mode:"exclusive"});}finally{held=false;}});vi.stubGlobal("navigator",{locks:{request}});t.send.mockImplementation(async()=>{expect(held).toBe(true);return receipt(r);});try{expect(await replayStagedAtomicTestExclusive(sid,"t1",t)).toBe("acknowledged");expect(await loadAtomicTestJournal(sid,"t1")).toBeUndefined();expect(request).toHaveBeenCalledOnce();expect(held).toBe(false);}finally{vi.unstubAllGlobals();}});
+});
+
 describe("旧経路の保護と保存済み操作の再送接続（未接続）",()=>{
   it("操作記録がなければ旧スナップショットを取得できる",async()=>{expect((await readTrackedPushSnapshot(sid)).tests).toEqual([]);});
   it("本人の操作記録があれば旧スナップショットを拒否する",async()=>{await create();await expect(readTrackedPushSnapshot(sid)).rejects.toThrow("未確定");});

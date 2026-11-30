@@ -99,6 +99,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const lockedPush = (sync: SyncManager) => sync as unknown as { push(sid: string): Promise<void> };
+
 function setup(
   remoteExists = true,
   hasConflict = true
@@ -132,7 +134,7 @@ function setup(
   );
 
   // 今回は受け取りと競合解決の処理を中心に検証する。
-  vi.spyOn(sync, "pushChanges")
+  vi.spyOn(lockedPush(sync), "push")
     .mockResolvedValue(undefined);
 
   vi.mocked(get).mockImplementation(
@@ -750,7 +752,7 @@ describe("SYNC-07c：最新化中の端末データ保護", () => {
     vi.mocked(replaceStudentData).mockResolvedValueOnce(false);
     await expect(sync.pullAll()).rejects.toThrow("端末のデータを保護");
     expect(readPushSnapshot).toHaveBeenCalledWith(studentId);
-    expect(vi.mocked(readPushSnapshot).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(sync.pushChanges).mock.invocationCallOrder[0]);
+    expect(vi.mocked(readPushSnapshot).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(lockedPush(sync).push).mock.invocationCallOrder[0]);
     expect(replaceStudentData).toHaveBeenCalledWith(studentId, expect.any(Object), expect.any(Object), expect.objectContaining({ notes: [localNote] }));
     expect(sync.lastSyncedAt).toBeNull();
   });
@@ -758,7 +760,7 @@ describe("SYNC-07c：最新化中の端末データ保護", () => {
     const { sync, fetchMock } = setup(true, false);
     vi.mocked(readPushSnapshot).mockRejectedValueOnce(new Error("読取失敗"));
     await expect(sync.pullAll()).rejects.toThrow("読取失敗");
-    expect(sync.pushChanges).not.toHaveBeenCalled();
+    expect(lockedPush(sync).push).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(replaceStudentData).not.toHaveBeenCalled();
   });
@@ -799,9 +801,9 @@ describe("最新化と送信・競合解決の排他", () => {
     const { sync, fetchMock } = setup(true, true);
     let release!: () => void, signal!: () => void;
     const started = new Promise<void>(resolve => { signal = resolve; });
-    vi.mocked(sync.pushChanges).mockImplementationOnce(() => new Promise<void>(resolve => { release = resolve; signal(); }));
+    vi.mocked(lockedPush(sync).push).mockImplementationOnce(() => new Promise<void>(resolve => { release = resolve; signal(); }));
     const first = sync.pullAll();
-    await started;
+    await Promise.race([started, first.then(() => { throw new Error("先行送信が開始されませんでした"); })]);
     try {
       await expect(sync.pullAll()).rejects.toThrow("最新化");
       await expect(sync.keepMineNote(noteId)).rejects.toThrow("同期または競合解決中");
@@ -822,9 +824,8 @@ describe("最新化と送信・競合解決の排他", () => {
       return new Promise<Response>(resolve => { release = resolve; signal(); });
     });
     const pull = sync.pullAll();
-    await started;
-    // 先行送信のモックだけを外し、製品コードの送信ガードを直接確認する。
-    vi.mocked(sync.pushChanges).mockRestore();
+    await Promise.race([started, pull.then(() => { throw new Error("受信が開始されませんでした"); })]);
+    // 公開pushChangesはモックしていない。製品コードの送信ガードを直接確認する。
     try {
       await expect(sync.pushChanges(studentId)).rejects.toThrow("最新化中");
       await expect(sync.takeRemoteNote(noteId)).rejects.toThrow("同期または競合解決中");
@@ -834,13 +835,12 @@ describe("最新化と送信・競合解決の排他", () => {
       release(deferredResponse);
       await pull;
     }
-    vi.spyOn(sync, "pushChanges").mockResolvedValue(undefined);
     await sync.pullAll();
     expect(replaceStudentData).toHaveBeenCalledTimes(2);
   });
   it("送信失敗後は最新化を再試行できる", async () => {
     const { sync } = setup(true, true);
-    vi.mocked(sync.pushChanges).mockRejectedValueOnce(new Error("送信失敗"));
+    vi.mocked(lockedPush(sync).push).mockRejectedValueOnce(new Error("送信失敗"));
     await expect(sync.pullAll()).rejects.toThrow("送信失敗");
     expect(replaceStudentData).not.toHaveBeenCalled();
     await sync.pullAll();
@@ -858,7 +858,7 @@ describe("最新化と送信・競合解決の排他", () => {
     const { sync, auth, fetchMock } = setup(true, true);
     auth.getSession.mockResolvedValueOnce(student).mockResolvedValueOnce(new Student({ studentId: "other" }));
     await expect(sync.pullIfStale()).rejects.toThrow("ログイン状態が変更");
-    expect(sync.pushChanges).not.toHaveBeenCalled();
+    expect(lockedPush(sync).push).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(replaceStudentData).not.toHaveBeenCalled();
     await sync.pullAll();

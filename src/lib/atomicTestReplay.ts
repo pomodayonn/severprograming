@@ -1,6 +1,7 @@
 // 第35d弾：保存済み要求の再送接続試作。製品のSyncManagerからは呼ばない。
 import { loadAtomicTestJournal, acknowledgeAtomicTestJournal } from "../dao/AtomicTestJournal";
 import { decodeAtomicTestReceipt, type AtomicTestRequest } from "./atomicTestOperation";
+import { withSyncExclusive } from "./syncExclusive";
 
 export interface AtomicTestReplayTransport {
   // sessionId はログイン世代を識別する不変値（JWTそのものではない）。
@@ -26,4 +27,9 @@ export async function replayStagedAtomicTest(sid:string, tid:string, transport:A
   const snapshot=structuredClone(await transport.readVerifiedSnapshot());
   if (!await sameSession()) return false;
   return acknowledgeAtomicTestJournal(sid,journal,receipt,snapshot.raw,snapshot.tests);
+}
+
+/** 未接続の再送入口。将来の初回登録→再送の連続ロックからは内側の関数を使う。 */
+export function replayStagedAtomicTestExclusive(sid:string, tid:string, transport:AtomicTestReplayTransport) {
+  return withSyncExclusive(() => replayStagedAtomicTest(sid,tid,transport));
 }
