@@ -1224,6 +1224,52 @@ function mergeRootSyncBase(previous: unknown, entry: RootSyncBase): RootSyncBase
   return result;
 }
 
+/** 明示的な名称競合解決。表示した端末版・基準・削除ログが変わっていれば何も変更しない。
+ * 遠隔版の検証は呼出側の責務。新しい未送信版を残し、通常のCASでのみ送信する。
+ */
+export async function commitRootNameResolution(sent: PendingUpdate, local: unknown, bases: unknown,
+  allDeletions: unknown[], remoteVersion: string, nextName: string): Promise<boolean> {
+  sent = structuredClone(sent); local = structuredClone(local); bases = structuredClone(bases);
+  allDeletions = structuredClone(allDeletions);
+  if ((sent.store !== "subjects" && sent.store !== "learningItems") || !isRootSyncVersion(remoteVersion) ||
+      typeof nextName !== "string" || !nextName.trim() || nextName.length > 50 || !/^[a-f0-9]{32}$/.test(sent.revision)) return false;
+  const identity = pendingIdentity(sent.store, local);
+  if (identity.studentId !== sent.studentId || identity.key !== sent.key) return false;
+  const field = sent.store === "subjects" ? "subjectName" : "itemName";
+  const basisKey = rootSyncBasesKey(sent.studentId, sent.store);
+  const db = await openDb();
+  const tx = db.transaction([sent.store, "pendingUpdates", "deletions", "meta"], "readwrite");
+  let matched = false, failure: unknown;
+  const done = new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(failure ?? tx.error ?? new Error("名称競合の解決に失敗しました"));
+  });
+  try {
+    const store = tx.objectStore(sent.store), pending = tx.objectStore("pendingUpdates"), meta = tx.objectStore("meta");
+    const pk = [sent.studentId, sent.store, sent.key];
+    const basis = meta.get(basisKey), logs = tx.objectStore("deletions").getAll();
+    const row = store.get(identity.rawKey), siblings = store.index("studentId").getAll(sent.studentId);
+    const req = pending.get(pk);
+    req.onsuccess = () => {
+      try {
+        if (!sameStoredValue(req.result, sent) || !sameStoredValue(row.result, local) ||
+            !sameStoredValue(basis.result, bases) || !sameStoredValue(logs.result, allDeletions) ||
+            logs.result.some(d => !d || typeof d.studentId !== "string" || !d.studentId.trim() || d.studentId === sent.studentId)) return;
+        if (siblings.result.some(r => r !== undefined && r[field] === nextName &&
+            (sent.store === "subjects" ? r.subjectId !== row.result.subjectId : r.itemId !== row.result.itemId && r.subjectId === row.result.subjectId))) return;
+        const merged = mergeRootSyncBase(basis.result, { key: sent.key, version: remoteVersion });
+        // 「クラウド名を採用」も端末で明示的に選んだ編集。勝手に送達済みにはしない。
+        if (row.result[field] !== nextName) store.put({ ...row.result, [field]: nextName, updatedAt: new Date().toISOString() });
+        meta.put(merged, basisKey);
+        pending.put({ ...sent, revision: deletionRevision() });
+        matched = true;
+      } catch (e) { failure = e; tx.abort(); }
+    };
+  } catch (e) { failure = e; tx.abort(); }
+  await done;
+  return matched;
+}
+
 /** 送達確認は呼出側の責務。科目・学習項目では確認した遠隔版と未送信版の消費を同一txで行う。 */
 export async function acknowledgePendingUpdate(sent: PendingUpdate, remoteVersion?: string): Promise<boolean> {
   const expected = structuredClone(sent);

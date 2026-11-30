@@ -36,6 +36,7 @@ import {
   readPushSnapshot,
   readTrackedPushSnapshot,
   acknowledgePendingUpdate,
+  commitRootNameResolution,
   type PendingUpdate,
   type PushSnapshot,
   put,
@@ -51,6 +52,7 @@ vi.mock("../../src/dao/idb", async importOriginal => ({
   readPushSnapshot: vi.fn(),
   readTrackedPushSnapshot: vi.fn(),
   acknowledgePendingUpdate: vi.fn(),
+  commitRootNameResolution: vi.fn(),
   put: vi.fn(),
   del: vi.fn(),
   replaceStudentData: vi.fn(),
@@ -331,6 +333,45 @@ describe("R8：科目・学習項目の遠隔CAS", () => {
     await sync.pushChanges();
     expect(explicitPending).toEqual([]);
     expect(fetchMock).toHaveBeenCalledOnce();
+  });
+});
+
+describe("名称競合の明示的解決", () => {
+  const remote = () => ({ subject_id: subject.subjectId, student_id: studentId, subject_name: "別端末の科目", created_at: subject.createdAt, updated_at: updatedAt });
+  it.each(["mine", "theirs"] as const)("確認した名称だけを解決に渡す: %s", async choice => {
+    const { sync, fetchMock } = setup();
+    explicitPending = fixturePending(snapshot);
+    fetchMock.mockImplementation(async (_url, init) => { expect(init?.method).toBe("GET"); return new Response(JSON.stringify([remote()]), { status: 200 }); });
+    vi.mocked(commitRootNameResolution).mockResolvedValue(true);
+    const conflict = await sync.inspectRootNameConflict(studentId);
+    expect(conflict).toMatchObject({ localName: subject.subjectName, remoteName: remote().subject_name, remoteVersion: updatedAt });
+    expect(commitRootNameResolution).not.toHaveBeenCalled();
+    await sync.resolveRootNameConflict(studentId, conflict!, choice);
+    expect(commitRootNameResolution).toHaveBeenCalledWith(explicitPending[0], structuredClone(subject), undefined, [], updatedAt, choice === "mine" ? subject.subjectName : remote().subject_name);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(acknowledgePendingUpdate).not.toHaveBeenCalled();
+  });
+  it("基準が一致する通常の名称編集は競合として提示しない", async () => {
+    const { sync, fetchMock } = setup();
+    meta.set(`rootSyncBases:${studentId}:subjects`, [{ key: JSON.stringify(subject.subjectId), version: updatedAt }]);
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify([remote()]), { status: 200 }));
+    expect(await sync.inspectRootNameConflict(studentId)).toBeNull();
+    expect(commitRootNameResolution).not.toHaveBeenCalled();
+  });
+  it("確認後の遠隔版変更では基準を書き換えない", async () => {
+    const { sync, fetchMock } = setup();
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify([remote()]), { status: 200 }));
+    const conflict = await sync.inspectRootNameConflict(studentId);
+    expect(conflict).not.toBeNull();
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify([{ ...remote(), updated_at: "2026-11-27T00:00:00Z" }]), { status: 200 }));
+    await expect(sync.resolveRootNameConflict(studentId, conflict!, "mine")).rejects.toThrow("確認中にクラウド");
+    expect(commitRootNameResolution).not.toHaveBeenCalled();
+  });
+  it.each(["owner", "missing"] as const)("%s の遠隔行を名称解決の対象にしない", async mode => {
+    const { sync, fetchMock } = setup();
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(mode === "missing" ? [] : [{ ...remote(), student_id: "other" }]), { status: 200 }));
+    expect(await sync.inspectRootNameConflict(studentId)).toBeNull();
+    expect(commitRootNameResolution).not.toHaveBeenCalled();
   });
 });
 
