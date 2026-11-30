@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { replayStagedAtomicTest, replayStagedAtomicTestExclusive, createOrReplayAtomicTestExclusive, updateOrReplayAtomicTestExclusive } from "../../src/lib/atomicTestReplay";
+import { replayStagedAtomicTest, replayStagedAtomicTestExclusive, createOrReplayAtomicTestExclusive, updateOrReplayAtomicTestExclusive, resolveStagedAtomicTestExclusive } from "../../src/lib/atomicTestReplay";
 import type { Test } from "../../src/beans/Test";
 import { openDb, put, get, replaceStudentData, getAll, readTrackedPushSnapshot, acknowledgePendingUpdate, commitTestConflictResolution, commitTestHistoryMerge, planTestHistoryMerge, type PendingUpdate } from "../../src/dao/idb";
 import { stageAtomicTestJournal, loadAtomicTestJournal, type AtomicTestJournal } from "../../src/dao/AtomicTestJournal";
@@ -199,4 +199,40 @@ describe("第35g1弾：端末側の再送時刻上限（未接続）",()=>{
   it("世代固定アダプター内部の認証待機中に期限へ到達してもRPCを呼ばない",async()=>{const r=await create(),before=await snapshot(),clock=setClock(r,0),identity={studentId:sid,sessionId:"session-a"},lifetime=new AbortController();const auth={getAtomicSyncSession:vi.fn(async()=>{clock.mockReturnValue(r.createdAtMs+ATOMIC_OPERATION_MAX_AGE_MS);return {...identity,token:"synthetic-token"};})};const rpc={send:vi.fn(async()=>receipt(r)),readVerifiedSnapshot:vi.fn(async()=>({raw:{},tests:[]}))};const t=createSessionBoundAtomicTransport(identity,auth,rpc,lifetime);await expect(t.send(r.operation.request,r.createdAtMs)).rejects.toThrow();expect(rpc.send).not.toHaveBeenCalled();await assertHeld(r,before);});
   it("期限切れの既存createを新しい操作へ作り直さない",async()=>{const r=await create(),t=adapter(r),before=await snapshot();setClock(r,ATOMIC_OPERATION_MAX_AGE_MS);vi.stubGlobal("navigator",{locks:{request:async(name:string,_opts:unknown,cb:(l:{name:string})=>Promise<unknown>)=>cb({name})}});await expect(createOrReplayAtomicTestExclusive(sid,"t1",rev,payload(fixture()),t)).rejects.toThrow("再送期限");expect(t.send).not.toHaveBeenCalled();expect(t.readVerifiedSnapshot).not.toHaveBeenCalled();await assertHeld(r,before);});
   it("送信開始後に期限に到達しても有効なreceiptと遠隔検査を経たackは可能",async()=>{const r=await create(),t=adapter(r),clock=setClock(r,0);t.send.mockImplementationOnce(async()=>{clock.mockReturnValue(r.createdAtMs+ATOMIC_OPERATION_MAX_AGE_MS);return receipt(r);});expect(await replayStagedAtomicTest(sid,"t1",t)).toBe("acknowledged");expect(t.send).toHaveBeenCalledOnce();expect(await loadAtomicTestJournal(sid,"t1")).toBeUndefined();});
+});
+
+
+describe("第35g2b弾：保存済み操作の照会専用解決（未接続）",()=>{
+  const setup=(r:AtomicTestJournal)=>{
+    const identity={studentId:sid,sessionId:"session-a"};
+    const lifetime=new AbortController();
+    const auth={getAtomicSyncSession:vi.fn(async():Promise<{studentId:string;sessionId:string;token:string}|null>=>({...identity,token:"synthetic-token"}))};
+    const f=remote();
+    let held=false;
+    const lock=vi.fn(async(name:string,_options:unknown,cb:(l:{name:string}|null)=>Promise<unknown>)=>{expect(name).toBe(SYNC_EXCLUSIVE_LOCK);if(held)return cb(null);held=true;try{return await cb({name});}finally{held=false;}});
+    vi.stubGlobal("navigator",{locks:{request:lock}});
+    const rpc={send:vi.fn(async(_req:AtomicTestRequest):Promise<unknown>=>{throw new Error("write forbidden in recovery");}),lookupReceipt:vi.fn(async(_req:AtomicTestRequest):Promise<unknown>=>{expect(held).toBe(true);return receipt(r);}),readVerifiedSnapshot:vi.fn(async()=>{expect(held).toBe(true);return {raw:f.raw,tests:f.data.tests};})};
+    const t=createSessionBoundAtomicTransport(identity,auth,rpc,lifetime);
+    return {identity,auth,rpc,t,lifetime,lock,held:()=>held,run:()=>resolveStagedAtomicTestExclusive(sid,"t1",t)};
+  };
+  const unchanged=async(s:ReturnType<typeof setup>,action:()=>Promise<unknown>,expected:"false"|"reject"="false")=>{
+    const before=await snapshot();
+    if(expected==="reject")await expect(action()).rejects.toThrow();else expect(await action()).toBe(false);
+    expect(await snapshot()).toEqual(before);expect(s.rpc.send).not.toHaveBeenCalled();expect(s.held()).toBe(false);
+  };
+  afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();});
+  it("期限到達後も書込みせず元の要求の照会と全表検査で確定する",async()=>{const r=await create(),s=setup(r);vi.spyOn(Date,"now").mockReturnValue(r.createdAtMs+ATOMIC_OPERATION_MAX_AGE_MS);expect(await s.run()).toBe("acknowledged");expect(s.rpc.lookupReceipt).toHaveBeenCalledWith(r.operation.request,{...s.identity,token:"synthetic-token"},s.lifetime.signal);expect(s.rpc.send).not.toHaveBeenCalled();expect(s.lock).toHaveBeenCalledOnce();expect(s.held()).toBe(false);expect(await loadAtomicTestJournal(sid,"t1")).toBeUndefined();});
+  it("時計が作成時刻より前でも照会のみ可能",async()=>{const r=await create(),s=setup(r);vi.spyOn(Date,"now").mockReturnValue(r.createdAtMs-1);expect(await s.run()).toBe("acknowledged");expect(s.rpc.send).not.toHaveBeenCalled();});
+  it("JSON nullは保留し遠隔再取得も新規操作も行わない",async()=>{const r=await create(),s=setup(r);s.rpc.lookupReceipt.mockResolvedValueOnce(null);await unchanged(s,s.run);expect(s.rpc.readVerifiedSnapshot).not.toHaveBeenCalled();expect(await loadAtomicTestJournal(sid,"t1")).toEqual(r);});
+  it.each([undefined,[],{}, {version:1,operationId:"f".repeat(32),kind:"create",testId:"t1",status:"created"}])("不正な照会応答を拒否 %#",async bad=>{const r=await create(),s=setup(r);s.rpc.lookupReceipt.mockResolvedValueOnce(bad);await unchanged(s,s.run,"reject");expect(s.rpc.readVerifiedSnapshot).not.toHaveBeenCalled();});
+  it("通信失敗・競合エラーでも記録を保持し書込みへ切り替えない",async()=>{const r=await create(),s=setup(r);s.rpc.lookupReceipt.mockRejectedValueOnce(new Error("busy"));await unchanged(s,s.run,"reject");expect(s.rpc.readVerifiedSnapshot).not.toHaveBeenCalled();});
+  it("照会成功でも遠隔本文が変更されていたら確定しない",async()=>{const r=await create(),s=setup(r),f=remote();f.raw.tables.question[0].question_text="changed";f.data.tests[0].questions[0].questionText="changed";s.rpc.readVerifiedSnapshot.mockResolvedValueOnce({raw:f.raw,tests:f.data.tests});await unchanged(s,s.run);});
+  it("照会成功でも遠隔対象が不存在なら確定しない",async()=>{const r=await create(),s=setup(r),f=remote();f.data.tests=[];for(const table of atomicTestTables)f.raw.tables[table]=[];s.rpc.readVerifiedSnapshot.mockResolvedValueOnce({raw:f.raw,tests:f.data.tests});await unchanged(s,s.run);});
+  it("同一学生の別世代への切替を照会後に拒否する",async()=>{const r=await create(),s=setup(r);s.rpc.lookupReceipt.mockImplementationOnce(async()=>{s.auth.getAtomicSyncSession.mockResolvedValue({...s.identity,sessionId:"new",token:"synthetic-token"});return receipt(r);});await unchanged(s,s.run,"reject");expect(s.rpc.readVerifiedSnapshot).not.toHaveBeenCalled();});
+  it("照会中の失効通知で結果を破棄する",async()=>{const r=await create(),s=setup(r);s.rpc.lookupReceipt.mockImplementationOnce(async()=>{s.lifetime.abort();return receipt(r);});await unchanged(s,s.run,"reject");expect(s.rpc.readVerifiedSnapshot).not.toHaveBeenCalled();});
+  it("未確定ack中の失効で全変更を巻き戻す",async()=>{const r=await create(),s=setup(r),original=IDBObjectStore.prototype.delete;const spy=vi.spyOn(IDBObjectStore.prototype,"delete").mockImplementation(function(this:IDBObjectStore,k:IDBValidKey|IDBKeyRange){const req=original.call(this,k);if(this.name==="meta"&&k===mk)req.addEventListener("success",()=>s.lifetime.abort(),{once:true});return req;});try{await unchanged(s,s.run,"reject");}finally{spy.mockRestore();}});
+  it("照会未接続では認証・遠隔通信も行わない",async()=>{const r=await create(),s=setup(r);const t=createSessionBoundAtomicTransport(s.identity,s.auth,{send:s.rpc.send,readVerifiedSnapshot:s.rpc.readVerifiedSnapshot},s.lifetime);await unchanged(s,()=>resolveStagedAtomicTestExclusive(sid,"t1",t));expect(s.auth.getAtomicSyncSession).not.toHaveBeenCalled();expect(s.rpc.lookupReceipt).not.toHaveBeenCalled();});
+  it("共通ロック競合中は照会しない",async()=>{const r=await create(),s=setup(r),before=await snapshot();await withSyncExclusive(async()=>{await expect(s.run()).rejects.toThrow();expect(s.held()).toBe(true);});expect(s.rpc.lookupReceipt).not.toHaveBeenCalled();expect(s.rpc.send).not.toHaveBeenCalled();expect(await snapshot()).toEqual(before);});
+  it("後続編集を残し旧操作だけを確定する",async()=>{const r=await create(),s=setup(r),f=fixture();f.data.tests[0].questions[0].questionText="new local";await put("tests",f.data.tests[0]);await put("pendingUpdates",{...pending,revision:"b".repeat(32)});expect(await s.run()).toBe("newer-pending");expect(await get("tests","t1")).toEqual(f.data.tests[0]);expect(await get("pendingUpdates",[sid,"tests",JSON.stringify("t1")])).toEqual({...pending,revision:"b".repeat(32)});expect(await loadAtomicTestJournal(sid,"t1")).toBeUndefined();expect(s.rpc.send).not.toHaveBeenCalled();});
+  it("既存updateの完全基準も照合して確定する",async()=>{const f=fixture();expect(await replaceStudentData(sid,f.data,{},undefined,f.raw)).toBe(true);const expected={version:1,tables:Object.fromEntries(atomicTestTables.map(table=>[table,f.raw.tables[table].map(({student_id:_,...row})=>row)]))};f.data.tests[0].questions[0].questionText="edited";f.raw.tables.question[0].question_text="edited";await put("tests",f.data.tests[0]);await put("pendingUpdates",pending);const r=await stageAtomicTestJournal(sid,rev,"update",{expected,desired:payload(f)}),s=setup(r),result=remote();result.data.tests[0].questions[0].questionText="edited";result.raw.tables.question[0].question_text="edited";s.rpc.readVerifiedSnapshot.mockResolvedValueOnce({raw:result.raw,tests:result.data.tests});expect(await s.run()).toBe("acknowledged");expect(s.rpc.send).not.toHaveBeenCalled();expect(await loadAtomicTestJournal(sid,"t1")).toBeUndefined();});
 });
