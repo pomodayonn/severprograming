@@ -122,10 +122,8 @@ export function TestResult() {
   };
   const score = historyScore(test, att);
   const okCount = score?.ok ?? null;
-  return <Shell right={<><div className="box" style={{ marginTop: 0 }}><h3>模範解答</h3><div>{att || list ? q.modelAnswer : "（解答するとここに表示されます）"}</div></div>
-      <span className="row" style={{ alignSelf: "flex-end" }}><button className="btn line" disabled={busy} onClick={() => fix ? close() : open(essay ? "question" : canAnswer ? "answer" : "expl")}>{fix ? "編集を閉じる" : "編集"}</button><button className="btn ai" disabled={busy || !!q.explanation || !online} onClick={expl}>AI解説を作成</button></span>
-      <div className="mute">本日のAI利用：{label} {status === "error" && <button className="btn sm line" disabled={busy} onClick={() => void refresh()}>再取得</button>}</div>
-      {q.explanation && <div className="pop" style={{ whiteSpace: "pre-wrap" }}>{q.explanation}</div>}
+  return <Shell right={<><div className="box" style={{ marginTop: 0 }}><h3>結果の編集</h3><p className="mute">正解・模範解答と解説は中央の結果欄に表示します。</p></div>
+      <span className="row" style={{ alignSelf: "flex-end" }}><button className="btn line" disabled={busy} onClick={() => fix ? close() : open(essay ? "question" : canAnswer ? "answer" : "expl")}>{fix ? "編集を閉じる" : "編集"}</button></span>
       {fix && <div className="pop">
         <b>編集する項目</b>
         <label className="ck"><input type="radio" checked={fix === "question"} disabled={busy || !essay} onChange={() => open("question")} />問題と模範解答</label>
@@ -137,8 +135,7 @@ export function TestResult() {
         {fix !== "answer" && <><div className="mute">AIへの追加指示（任意・空欄なら作り直します）</div><input className="inp" disabled={busy} value={extra} onChange={e => setExtra(e.target.value)} placeholder="例：もっと短く" /></>}
         <span className="row"><button className="btn pri" disabled={busy} onClick={saveFix}>保存</button>{fix !== "answer" && <button className="btn ai" disabled={busy || !online} onClick={aiFix}>{busy ? "作成中…" : "AIで再生成"}</button>}</span>
       </div>}
-      <AiWait busy={busy && !!wait} what={wait} />
-      {msg && <div className="err">{msg}</div>}</>}
+      </>}
     center={<>
       <div className="row"><h2 style={{ margin: 0 }}>結果</h2>{okCount !== null && <b>{okCount} / {qs.length} 問正解</b>}{okCount !== null && qs.length > 0 && <span className="score" role="img" aria-label={`正解率 ${Math.round(okCount / qs.length * 100)}%`}><i style={{ width: `${okCount / qs.length * 100}%` }} /></span>}<span className="mute">{KIND[test.testType]}{att ? `　第${att.attemptNo}回　${fmt(att.takenAt)}` : list ? `　最後に解いた日時 ${fmt(test.lastTakenAt)}` : ""}</span>
         {atts.length > 1 && <select className="inp" style={{ width: "auto", display: "inline-block", margin: 0 }} disabled={busy} value={att?.attemptId ?? ""} onChange={e => { setAttemptId(e.target.value); close(); }} aria-label="受験を選ぶ">{atts.map(a => <option key={a.attemptId} value={a.attemptId}>第{a.attemptNo}回（{fmt(a.takenAt)}）</option>)}</select>}</div>
@@ -146,6 +143,16 @@ export function TestResult() {
       {att && <p className="mute">問題文・模範解答・解説は現在の内容です。受験当時の版は保存されていません。点数は保存された採点記録です。</p>}
       <div className="qtabs" style={{ marginTop: 8 }}>{qs.map((x, i) => { const r = scored && att ? history?.get(x.questionId)?.correct : undefined; return <button key={x.questionId} className={"btn sm" + (i === idx ? " fill" : " line") + (r === true ? " okb" : r === false ? " ngb" : "")} disabled={busy} onClick={() => { setSelectedQuestion(x.questionId); close(); }} aria-label={`第${i + 1}問${r === true ? "（正解）" : r === false ? "（不正解）" : ""}`}>第{i + 1}問{r === true ? " ○" : r === false ? " ×" : ""}</button>; })}</div>
       <div className="vbox"><h3>自分の解答</h3><div className="mute">問題</div><div style={{ marginBottom: 8 }}>{q.questionText}</div>
-        {att ? !history ? <p className="mute">解答を確認できません。</p> : <div style={{ whiteSpace: "pre-wrap" }}>{mine?.studentAnswer || "（未回答）"}　{scored && (mine?.correct === true ? <span className="ok">正解</span> : mine?.correct === false ? <span className="ng">不正解</span> : <span className="mute">判定不明</span>)}</div> : <p className="mute">受験履歴がありません。「解き直し」から受験できます。</p>}</div>
+        {att ? !history ? <p className="mute">解答を確認できません。</p> : <div style={{ whiteSpace: "pre-wrap" }}>{mine?.studentAnswer || "（未回答）"}　{scored && (mine?.correct === true ? <span className="ok">正解</span> : mine?.correct === false ? <span className="ng">不正解</span> : <span className="mute">判定不明</span>)}</div> : <p className="mute">受験履歴がありません。「解き直し」から受験できます。</p>}
+        {(att || list) && <section className="box" aria-label="正解と解説">
+          <h3>{scored ? "正解（現在の模範解答）" : "模範解答"}</h3>
+          <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{q.modelAnswer || "（模範解答がありません）"}</div>
+          <h3>解説</h3>
+          {q.explanation ? <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{q.explanation}</div> : <><p className="mute">解説はまだ作成されていません。</p><button className="btn ai" disabled={busy || !online} onClick={expl}>AI解説を作成</button></>}
+          <div className="mute">本日のAI利用：{label} {status === "error" && <button className="btn sm line" disabled={busy} onClick={() => void refresh()}>再取得</button>}</div>
+        </section>}
+        <AiWait busy={busy && !!wait} what={wait} />
+        {msg && <div className="err" role="alert">{msg}</div>}
+      </div>
       <div className="bar2"><button className="btn line" disabled={busy} onClick={() => go({ s: "G004", ...base })}>終了</button><button className="btn pri" disabled={busy} onClick={() => go({ s: "G011", ...base })}>テスト一覧へ戻る</button></div></>} />;
 }

@@ -17,6 +17,7 @@
 //   残っている前のデータは、ページを開いたときに removeOldData() で消す
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Route } from "../types";
+import { rememberRoute, readRememberedRoute, forgetRememberedRoute, restoreRoute } from "../lib/routeResume";
 import type { Student } from "../beans/Student";
 import type { Subject } from "../beans/Subject";
 import type { LearningItem } from "../beans/LearningItem";
@@ -86,7 +87,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [dirty]);
   const aRef = useRef(account); aRef.current = account;
   const rRef = useRef(route); // 遷移予約時に最新の画面を記録する。
-  const nav = useCallback((r: Route) => { rRef.current = r; setRoute(r); }, []);
+  const nav = useCallback((r: Route) => { rRef.current = r; setRoute(r); const sid = aRef.current?.studentId; if (sid) rememberRoute(sid, r); }, []);
   const isCurrentView = useCallback((r: Route, a: Student | null) => rRef.current === r && aRef.current === a, []);
   const [refreshing, setRefreshing] = useState(false);
   const [retrying, setRetrying] = useState(false);
@@ -96,7 +97,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const canRefresh = controller.syncManager.enabled; // .env に Neon の設定がないとき（端末だけで動かすとき）はボタンを出さない
 
   /** 科目・テスト・資料を Manager から読み直す（Controller → G003:loadSubjects）。追加・保存などのあとに呼ぶ */
-  const readLatest = useCallback(async (): Promise<boolean> => {
+  const readLatest = useCallback(async (resume: string | null = null): Promise<boolean> => {
     const a = aRef.current; if (!a) return false;
     const n = ++seq.current;
     const r = await controller.handleRequest("G003", "loadSubjects", { studentId: a.studentId });
@@ -105,18 +106,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (r.error) { toast(r.error); setLoaded(true); return false; }
     const d = r.data as StudentData | undefined;
     if (!d) { setLoaded(true); return false; }
-    setDb(d); setLoaded(true); return true;
-  }, []);
+    setDb(d);
+    if (resume !== null) nav(restoreRoute(resume, a.studentId, d));
+    setLoaded(true); return true;
+  }, [nav]);
   const reload = useCallback(async () => { await readLatest(); }, [readLatest]);
-  const open = useCallback((a: Student) => {
-    aRef.current = a; setAccount(a); setDb(EMPTY); setLoaded(false); setDrafts({}); setT({}); nav({ s: "G003" });
-    void reload();
-  }, [reload, nav]);
-  const close = useCallback(() => { aRef.current = null; setAccount(null); setDb(EMPTY); setLoaded(false); setDrafts({}); setT({}); nav({ s: "G001" }); }, [nav]); // 端末のデータは消さない
+  const open = useCallback((a: Student, resume = false) => {
+    const remembered = resume ? readRememberedRoute(a.studentId) : null;
+    aRef.current = a; setAccount(a); setDb(EMPTY); setLoaded(false); setDrafts({}); setT({});
+    if (remembered !== null) { const initial: Route = { s: "G003" }; rRef.current = initial; setRoute(initial); }
+    else nav({ s: "G003" });
+    void readLatest(remembered);
+  }, [readLatest, nav]);
+  const close = useCallback(() => { if (aRef.current) forgetRememberedRoute(aRef.current.studentId); aRef.current = null; setAccount(null); setDb(EMPTY); setLoaded(false); setDrafts({}); setT({}); nav({ s: "G001" }); }, [nav]); // 端末のデータは消さない
   useEffect(() => { // 前回ログインしたまま（Google から戻ってきたときも）なら、その学生のデータを開く
     void removeOldData(); // 前の保存場所に残っているデータを消す（もう使わない）
     let live = true;
-    controller.accountManager.getCurrentStudent().then(a => { if (!live) return; if (a) open(a); setReady(true); });
+    controller.accountManager.getCurrentStudent().then(a => { if (!live) return; if (a) open(a, true); setReady(true); });
     return () => { live = false; };
   }, [open]);
 
@@ -316,7 +322,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
       if (aRef.current !== owner) return;
       if (r.error) {
-        toast(r.error);
+        await ask(`クラウドから更新できませんでした。端末データを保持しています。\n\n詳細：${r.error}\n\n「クラウドへ送信」で未送信の変更や競合を確認してから、再度更新してください。`, [{ label: "閉じる", value: "cancel", primary: true }]);
         return;
       }
 
@@ -327,7 +333,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       syncBusy.current = false;
       setRefreshing(false);
     }
-  }, [guard, readLatest]);
+  }, [guard, readLatest, ask]);
 
     /** 端末に保存済みのデータについて同期を再試行する */
   const retrySync = useCallback(async () => {
