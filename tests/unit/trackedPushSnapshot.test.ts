@@ -77,6 +77,20 @@ describe("SYNC-07f-b1: 版付き送信スナップショット", () => {
     expect(after.pendingUpdates).toEqual([]);
     expect(after.rootSyncBases?.subjects).toEqual([{ key: entry.key, version }]);
   });
+  it("テストの遠隔基準版も本体・未送信版と同じtxで固定する", async () => {
+    const key = `testSyncBases:${sid}`;
+    const basis = [{ testId: "t1", versions: [{ table: "test", id: "t1", version: at }] }];
+    const entry = await putTracked("tests", test);
+    await put("meta", basis, key);
+    await put("meta", [], `testSyncBases:${other}`);
+    const reading = readTrackedPushSnapshot(sid);
+    await Promise.resolve();
+    const [before] = await Promise.all([reading, put("meta", [], key)]);
+    expect(before.tests).toEqual([test]);
+    expect(before.pendingUpdates).toEqual([entry]);
+    expect(before.testSyncBases).toEqual(basis);
+    expect((await readTrackedPushSnapshot(sid)).testSyncBases).toEqual([]);
+  });
   it("同じ時刻の再編集と時計後退でも現在の版と本体を取得する", async () => {
     const first = await putTracked("subjects", subject);
     const second = await putTracked("subjects", { ...subject, subjectName: "同時刻" });
@@ -153,7 +167,7 @@ describe("SYNC-07f-b1: 版付き送信スナップショット", () => {
     let observed = false;
     const spy = vi.spyOn(IDBObjectStore.prototype, "get").mockImplementation(function(this: IDBObjectStore, ...args: Parameters<IDBObjectStore["get"]>) {
       const req = original.apply(this, args);
-      if (this.name === "meta" && args[0] === `rootSyncBases:${sid}:learningItems`) {
+      if (this.name === "meta" && args[0] === `testSyncBases:${sid}`) {
         req.addEventListener("success", () => { observed = true; this.transaction.abort(); }, { once: true });
       }
       return req;

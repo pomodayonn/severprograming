@@ -945,6 +945,31 @@ describe("SYNC-14a：送信前の子データ検証", () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(testAcknowledged()).toBe(false);
   });
+  it("テスト全行の送達後に観測した遠隔版だけを原子的確認へ渡す", async () => {
+    const { sync, fetchMock, remoteTests, f } = childSetup();
+    const original = fetchMock.getMockImplementation()!;
+    const version = "2026-11-26T00:00:00.123456+00:00";
+    fetchMock.mockImplementation(async (url, init) => {
+      const result = await original(url, init);
+      const path = new URL(url).pathname;
+      if (init?.method === "POST" && remoteTests.rows[path]) for (const row of remoteTests.rows[path]) row.updated_at = version;
+      return result;
+    });
+    explicitPending = fixturePending(snapshot);
+    const sent = explicitPending.find(p => p.store === "tests")!;
+    await sync.pushChanges();
+    expect(acknowledgePendingUpdate).toHaveBeenCalledWith(sent, undefined, undefined, { local: structuredClone(f.test), bases: undefined, versions: [
+      { table: "test", id: "t1", version }, { table: "question", id: "q1", version },
+      { table: "attempt", id: "r1", version }, { table: "answer", id: "a1", version },
+    ] });
+  });
+  it("一部でも遠隔版が不明なら基準を推定せずnullを渡す", async () => {
+    const { sync, f } = childSetup();
+    explicitPending = fixturePending(snapshot);
+    const sent = explicitPending.find(p => p.store === "tests")!;
+    await sync.pushChanges();
+    expect(acknowledgePendingUpdate).toHaveBeenCalledWith(sent, undefined, undefined, { local: structuredClone(f.test), bases: undefined, versions: null });
+  });
   it("全テーブルの送達照合が済んでからテストの未送信版を消費する", async () => {
     const { sync, fetchMock } = childSetup();
     await sync.pushChanges();

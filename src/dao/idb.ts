@@ -118,6 +118,7 @@ export interface DeletionAwarePushSnapshot extends TrackedPushSnapshot {
   allDeletions: unknown[];
   // 送信する本体・未送信版と同じ読取txの遠隔基準版。
   rootSyncBases?: { subjects: unknown; learningItems: unknown };
+  testSyncBases?: unknown;
 }
 
 /** 新しい送信経路用の読取専用API。現行の同期・最新化はまだ切り替えない。 */
@@ -135,7 +136,7 @@ export async function readTrackedPushSnapshot(studentId: string): Promise<Deleti
   const read = <T>(store: StoreName): Promise<T[]> => wrap(tx.objectStore(store).getAll());
   // ルート行と全削除ログは全件、従来のログと未送信版は指定学生の索引から取得する。
   // 時刻・版・孤立記録による選別はここでは行わない。
-  const [subjects, learningItems, prerequisites, notes, tests, deletions, allDeletions, pendingUpdates, subjectBases, itemBases] = await Promise.all([
+  const [subjects, learningItems, prerequisites, notes, tests, deletions, allDeletions, pendingUpdates, subjectBases, itemBases, testBases] = await Promise.all([
     read<Subject>("subjects"),
     read<LearningItem>("learningItems"),
     read<Prerequisite>("prerequisites"),
@@ -146,9 +147,10 @@ export async function readTrackedPushSnapshot(studentId: string): Promise<Deleti
     wrap(tx.objectStore("pendingUpdates").index("studentId").getAll(studentId)) as Promise<PendingUpdate[]>,
     wrap(tx.objectStore("meta").get(rootSyncBasesKey(studentId, "subjects"))) as Promise<unknown>,
     wrap(tx.objectStore("meta").get(rootSyncBasesKey(studentId, "learningItems"))) as Promise<unknown>,
+    wrap(tx.objectStore("meta").get(testSyncBasesKey(studentId))) as Promise<unknown>,
     completed,
   ]);
-  return { subjects, learningItems, prerequisites, notes, tests, deletions, pendingUpdates, allDeletions, rootSyncBases: { subjects: subjectBases, learningItems: itemBases } };
+  return { subjects, learningItems, prerequisites, notes, tests, deletions, pendingUpdates, allDeletions, rootSyncBases: { subjects: subjectBases, learningItems: itemBases }, testSyncBases: testBases };
 }
 
 /** 保存する（同じキーがあれば上書き）。key は keyPath がない入れ物だけで使う */
@@ -409,6 +411,7 @@ export async function clearStudentData(
     meta.delete(`noteBases:${studentId}`);
     meta.delete(`noteConflicts:${studentId}`);
     meta.delete(`verifiedSnapshot:${studentId}`);
+    meta.delete(testSyncBasesKey(studentId));
     for (const store of ["subjects", "learningItems"] as const) meta.delete(rootSyncBasesKey(studentId, store));
   };
   checkUnresolvedSync(tx, studentId, allowed => {
@@ -602,6 +605,7 @@ export async function replaceStudentData(
     }
     // 受信データと送達確認用の値を同じtxで保存する。旧行から勝手に基準を作らない。
     ms.put(verified, `verifiedSnapshot:${studentId}`);
+    if (stores.includes("tests")) ms.put(receivedTestSyncBases(studentId, verified.tests ?? []), testSyncBasesKey(studentId));
     // 基準版は今回受信した遠隔行からのみ作る。端末の編集日時や旧行から推定しない。
     for (const store of ["subjects", "learningItems"] as const) {
       if (stores.includes(store)) ms.put(receivedRootSyncBases(store, verified[store] ?? []), rootSyncBasesKey(studentId, store));
@@ -1318,8 +1322,119 @@ async function acknowledgeNoteDelivery(sent: PendingUpdate, proof: NoteDeliveryP
   return matched;
 }
 
+/** テストの遠隔版はローカルの編集時刻とは別に保存する。 */
+export interface TestSyncVersion { table: "test" | "question" | "attempt" | "answer"; id: string; version: string }
+export interface TestSyncBase { testId: string; versions: TestSyncVersion[] }
+const testSyncBasesKey = (studentId: string): string => `testSyncBases:${studentId}`;
+const validTestSyncId = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_-]+$/.test(v);
+const testSyncIdentity = (v: Pick<TestSyncVersion, "table" | "id">): string => JSON.stringify([v.table, v.id]);
+/** 本体と全子行の所有者・参照・キーを確認する。時刻は別途検証する。 */
+function testSyncGraph(sid: string, value: unknown): { testId: string; rows: TestSyncVersion[] } | null {
+  if (!value || typeof value !== "object") return null;
+  const t = value as Test;
+  if (!validTestSyncId(t.testId) || t.studentId !== sid || !validTestSyncId(t.itemId) || !Array.isArray(t.questions) || !Array.isArray(t.attempts)) return null;
+  const rows: TestSyncVersion[] = [];
+  const seen = new Set<string>();
+  const add = (table: TestSyncVersion["table"], id: unknown, row: { studentId?: unknown; updatedAt?: unknown }): boolean => {
+    if (!validTestSyncId(id) || row.studentId !== sid) return false;
+    const v = { table, id, version: typeof row.updatedAt === "string" ? row.updatedAt : "" };
+    const key = testSyncIdentity(v);
+    if (seen.has(key)) return false;
+    seen.add(key); rows.push(v); return true;
+  };
+  if (!add("test", t.testId, t)) return null;
+  const questionIds = new Set<string>();
+  for (const q of t.questions) {
+    if (!q || q.testId !== t.testId || !add("question", q.questionId, q)) return null;
+    questionIds.add(q.questionId);
+  }
+  for (const a of t.attempts) {
+    if (!a || a.testId !== t.testId || !Array.isArray(a.answers) || !add("attempt", a.attemptId, a)) return null;
+    for (const x of a.answers) {
+      if (!x || x.attemptId !== a.attemptId || !questionIds.has(x.questionId) || !add("answer", x.answerId, x)) return null;
+    }
+  }
+  return { testId: t.testId, rows };
+}
+function receivedTestSyncBases(sid: string, values: unknown[]): TestSyncBase[] {
+  const bases: TestSyncBase[] = [];
+  for (const value of values) {
+    const graph = testSyncGraph(sid, value);
+    // 版が欠落したグラフは一部分だけ基準にしない。旧データの時刻も補完しない。
+    if (graph && graph.rows.every(r => isRootSyncVersion(r.version))) bases.push({ testId: graph.testId, versions: graph.rows });
+  }
+  return bases;
+}
+function validTestSyncBase(value: unknown): value is TestSyncBase {
+  if (!value || typeof value !== "object") return false;
+  const b = value as TestSyncBase;
+  if (!validTestSyncId(b.testId) || !Array.isArray(b.versions)) return false;
+  const seen = new Set<string>();
+  let root = 0;
+  for (const v of b.versions) {
+    if (!v || !["test", "question", "attempt", "answer"].includes(v.table) || !validTestSyncId(v.id) || !isRootSyncVersion(v.version)) return false;
+    const key = testSyncIdentity(v);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    if (v.table === "test") { if (v.id !== b.testId) return false; root++; }
+  }
+  return root === 1;
+}
+export interface TestDeliveryProof {
+  local: unknown;
+  bases: unknown;
+  // 遠隔照合で全版が確認できなければnull。古い基準を新しい基準に見せない。
+  versions: TestSyncVersion[] | null;
+}
+async function acknowledgeTestDelivery(sent: PendingUpdate, proof: TestDeliveryProof): Promise<boolean> {
+  sent = structuredClone(sent); proof = structuredClone(proof);
+  if (sent.store !== "tests" || !/^[a-f0-9]{32}$/.test(sent.revision)) return false;
+  const graph = testSyncGraph(sent.studentId, proof.local);
+  if (!graph || sent.key !== JSON.stringify(graph.testId)) return false;
+  const bases = proof.bases === undefined ? [] : proof.bases;
+  if (!Array.isArray(bases) || !bases.every(validTestSyncBase) || new Set(bases.map(b => b.testId)).size !== bases.length) return false;
+  const next = { testId: graph.testId, versions: proof.versions };
+  if (proof.versions !== null) {
+    if (!validTestSyncBase(next) || next.versions.length !== graph.rows.length) return false;
+    const expected = new Set(graph.rows.map(testSyncIdentity));
+    if (next.versions.some(v => !expected.has(testSyncIdentity(v)))) return false;
+  }
+  const db = await openDb();
+  const tx = db.transaction(["tests", "pendingUpdates", "meta"], "readwrite");
+  let matched = false, failure: unknown;
+  const committed = new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(failure ?? tx.error ?? new Error("テストの送達確認の保存に失敗しました"));
+  });
+  try {
+    const pending = tx.objectStore("pendingUpdates"), meta = tx.objectStore("meta");
+    const key = [sent.studentId, sent.store, sent.key], basisKey = testSyncBasesKey(sent.studentId);
+    const row = tx.objectStore("tests").get(graph.testId), base = meta.get(basisKey), req = pending.get(key);
+    const requests = [row, base, req];
+    let remaining = requests.length;
+    const check = () => {
+      if (--remaining !== 0) return;
+      try {
+        if (!sameStoredValue(req.result, sent) || !sameStoredValue(row.result, proof.local) || !sameStoredValue(base.result, proof.bases)) return;
+        const merged = bases.filter(b => b.testId !== graph.testId);
+        if (proof.versions !== null) merged.push({ testId: graph.testId, versions: proof.versions });
+        meta.put(merged, basisKey);
+        pending.delete(key);
+        matched = true;
+      } catch (error) { failure = error; tx.abort(); }
+    };
+    for (const request of requests) request.onsuccess = check;
+  } catch (error) { failure = error; tx.abort(); }
+  await committed;
+  return matched;
+}
+
 /** 送達確認は呼出側の責務。遠隔基準版・競合情報と未送信版の消費を同一txで行う。 */
-export async function acknowledgePendingUpdate(sent: PendingUpdate, remoteVersion?: string, noteProof?: NoteDeliveryProof): Promise<boolean> {
+export async function acknowledgePendingUpdate(sent: PendingUpdate, remoteVersion?: string, noteProof?: NoteDeliveryProof, testProof?: TestDeliveryProof): Promise<boolean> {
+  if (testProof !== undefined) {
+    if (remoteVersion !== undefined || noteProof !== undefined || sent.store !== "tests") throw new Error("テストの送達確認の形式が不正です");
+    return acknowledgeTestDelivery(sent, testProof);
+  }
   if (noteProof !== undefined) {
     if (remoteVersion !== undefined || sent.store !== "notes") throw new Error("ノートの送達確認の形式が不正です");
     return acknowledgeNoteDelivery(sent, noteProof);

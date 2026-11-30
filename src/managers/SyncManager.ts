@@ -35,7 +35,7 @@ import type { TestType } from "../enums/TestType";
 import type { NeonAuthClient } from "../boundary/NeonAuthClient";
 import type { LearningItem as Item } from "../beans/LearningItem";
 import type { NoteConflict, NoteConflictListener } from "../interfaces/NoteConflictListener";
-import { del, get, put, replaceStudentData, readPushSnapshot, readTrackedPushSnapshot, selectPendingPushCandidates, prepareLocalPushPlan, commitNoteConflictResolution, acknowledgePendingUpdate, isRootSyncVersion, commitRootNameResolution, type Deletion, type PendingUpdate } from "../dao/idb";
+import { del, get, put, replaceStudentData, readPushSnapshot, readTrackedPushSnapshot, selectPendingPushCandidates, prepareLocalPushPlan, commitNoteConflictResolution, acknowledgePendingUpdate, isRootSyncVersion, commitRootNameResolution, type Deletion, type PendingUpdate, type TestSyncVersion, type TestSyncBase } from "../dao/idb";
 import { isPullStale } from "../lib/logic";
 import { AppError } from "./common";
 
@@ -1015,6 +1015,7 @@ export class SyncManager {
     }
     await this.notify(found); // 11/24：見つかったらすぐ画面に知らせる（残りのテストなどは、このあと続けて送る）
     // テスト：変わったテストは、問題・受験・解答を丸ごと送り直す
+    let testBases = snapshot.testSyncBases;
     for (const { row: t, pending } of candidates.tests) {
       const rows = {
         test: [{ test_id: t.testId, item_id: t.itemId, test_type: t.testType, question_count: t.questionCount, created_at: t.createdAt, last_taken_at: t.lastTakenAt }],
@@ -1047,8 +1048,17 @@ export class SyncManager {
         if (table === "attempt" && values.length) await this.checkTestDelivery(sid, t.testId, rows, true, true);
       }
       // HTTP成功だけで未送信版を消費せず、見えている行のキーと送信値を照合する。
-      await this.checkTestDelivery(sid, t.testId, rows, true);
-      await acknowledge([pending]);
+      const observedVersions: TestSyncVersion[] = [];
+      await this.checkTestDelivery(sid, t.testId, rows, true, false, observedVersions);
+      const versions = observedVersions.length === Object.values(rows).reduce((count, values) => count + values.length, 0) ? observedVersions : null;
+      await this.requireSyncSession(sid);
+      if (!(await acknowledgePendingUpdate(pending, undefined, undefined, { local: t, bases: testBases, versions }))) {
+        throw new SyncError("同期中にテストの未送信記録または基準版が変更されたため同期を中止しました。再送信してください");
+      }
+      // 同じpush内の次のテストでも、直前に保存した基準一覧を使う。
+      const merged = (testBases as TestSyncBase[] | undefined ?? []).filter(b => b.testId !== t.testId);
+      if (versions !== null) merged.push({ testId: t.testId, versions });
+      testBases = merged;
     }
         // 同期完了時にもアカウントを確認する。
     await this.requireSyncSession(sid);
@@ -1224,7 +1234,7 @@ export class SyncManager {
   }
   /** テスト単位の可視行の事前・事後照合。複数HTTPのため原子的な送達証明ではない。 */
   private async checkTestDelivery(sid: string, testId: string,
-    rows: { test: Row[]; question: Row[]; attempt: Row[]; answer: Row[] }, complete: boolean, attemptOnly = false): Promise<Map<unknown, Row>> {
+    rows: { test: Row[]; question: Row[]; attempt: Row[]; answer: Row[] }, complete: boolean, attemptOnly = false, versions?: TestSyncVersion[]): Promise<Map<unknown, Row>> {
     const observedAnswers = new Map<unknown, Row>();
     const fail = (table: string): never => {
       throw new SyncError(`クラウドのテスト送達を確認できません（${table}）。端末の変更は保持されています`);
@@ -1252,6 +1262,9 @@ export class SyncManager {
         const fixedAnswer = table === "answer" && (local.correct !== null || r.correct !== null);
         const fields = complete || fixedAnswer ? Object.keys(local) : identity;
         if (fields.some(k => !same(k, local[k], r[k]))) return fail(table);
+        if (complete && versions && validId(r[key]) && isRootSyncVersion(r.updated_at)) {
+          versions.push({ table: table as TestSyncVersion["table"], id: r[key], version: r.updated_at });
+        }
         if (!complete && table === "answer") {
           if (local.correct === null && r.correct === null && local.student_answer !== r.student_answer) {
             const subms = (v: string) => (v.match(/\.(\d{1,6})/)?.[1] ?? "").padEnd(6, "0").slice(3);
