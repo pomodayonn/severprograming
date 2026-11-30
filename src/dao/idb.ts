@@ -137,6 +137,7 @@ export async function readTrackedPushSnapshot(studentId: string): Promise<Deleti
   const read = <T>(store: StoreName): Promise<T[]> => wrap(tx.objectStore(store).getAll());
   // ルート行と全削除ログは全件、従来のログと未送信版は指定学生の索引から取得する。
   // 時刻・版・孤立記録による選別はここでは行わない。
+  const journals = atomicJournalReads(tx);
   const [subjects, learningItems, prerequisites, notes, tests, deletions, allDeletions, pendingUpdates, subjectBases, itemBases, testBases] = await Promise.all([
     read<Subject>("subjects"),
     read<LearningItem>("learningItems"),
@@ -149,8 +150,11 @@ export async function readTrackedPushSnapshot(studentId: string): Promise<Deleti
     wrap(tx.objectStore("meta").get(rootSyncBasesKey(studentId, "subjects"))) as Promise<unknown>,
     wrap(tx.objectStore("meta").get(rootSyncBasesKey(studentId, "learningItems"))) as Promise<unknown>,
     wrap(tx.objectStore("meta").get(testSyncBasesKey(studentId))) as Promise<unknown>,
+    wrap(journals.keys), wrap(journals.values),
     completed,
   ]);
+  // 旧送信経路・競合確認は未確定操作と混在させない。同一読取txの結果を使用する。
+  if (!atomicJournalAllows(journals, studentId)) throw new Error("未確定の一括保存操作があるため従来の同期を保留しました");
   return { subjects, learningItems, prerequisites, notes, tests, deletions, pendingUpdates, allDeletions, rootSyncBases: { subjects: subjectBases, learningItems: itemBases }, testSyncBases: testBases };
 }
 
@@ -1489,12 +1493,13 @@ export async function commitTestConflictResolution(sent: PendingUpdate, snapshot
     const pk = [sid, sent.store, sent.key], basisKey = testSyncBasesKey(sid);
     const row = store.get(graph.testId), base = meta.get(basisKey), req = pending.get(pk);
     const logs = tx.objectStore("deletions").getAll(), parent = tx.objectStore("learningItems").get(item.itemId), root = tx.objectStore("subjects").get(subject.subjectId);
-    const requests = [row, base, req, logs, parent, root];
+    const journals = atomicJournalReads(tx);
+    const requests = [row, base, req, logs, parent, root, journals.keys, journals.values];
     let remaining = requests.length;
     const check = () => {
       if (--remaining !== 0) return;
       try {
-        if (!sameStoredValue(row.result, local) || !sameStoredValue(base.result, snapshot.testSyncBases) || !sameStoredValue(req.result, sent) ||
+        if (!atomicJournalAllows(journals, sid) || !sameStoredValue(row.result, local) || !sameStoredValue(base.result, snapshot.testSyncBases) || !sameStoredValue(req.result, sent) ||
             !sameStoredValue(logs.result, snapshot.allDeletions) || !sameStoredValue(parent.result, item) || !sameStoredValue(root.result, subject)) return;
         if (choice === "theirs") store.put(next);
         meta.put([...bases.filter(b => b.testId !== graph.testId), { testId: graph.testId, versions }], basisKey);
@@ -1611,11 +1616,13 @@ export async function commitTestHistoryMerge(sent: PendingUpdate, snapshot: Dele
     const store=tx.objectStore("tests"), pending=tx.objectStore("pendingUpdates"), meta=tx.objectStore("meta");
     const pk=[sid,sent.store,sent.key], bk=testSyncBasesKey(sid);
     const checks: [IDBRequest,unknown][] = [[store.getAll(),snapshot.tests],[pending.index("studentId").getAll(sid),snapshot.pendingUpdates],[meta.get(bk),snapshot.testSyncBases],[tx.objectStore("deletions").getAll(),snapshot.allDeletions],[tx.objectStore("learningItems").getAll(),snapshot.learningItems],[tx.objectStore("subjects").getAll(),snapshot.subjects]];
-    let remaining=checks.length;
-    for (const [req] of checks) req.onsuccess=()=>{
+    const journals=atomicJournalReads(tx);
+    const reads=[...checks.map(([req])=>req),journals.keys,journals.values];
+    let remaining=reads.length;
+    for (const req of reads) req.onsuccess=()=>{
       if (--remaining!==0) return;
       try {
-        if (checks.some(([r,v])=>!sameStoredValue(r.result,v))) return;
+        if (!atomicJournalAllows(journals,sid) || checks.some(([r,v])=>!sameStoredValue(r.result,v))) return;
         store.put(next); meta.put([...bases.filter(b=>b.testId!==local.testId),{testId:local.testId,versions:merge.versions}],bk);
         meta.delete(atomicTestBaselineKey(sid));
         pending.put({...sent,revision:deletionRevision()}); matched=true;
@@ -1655,12 +1662,13 @@ async function acknowledgeTestDelivery(sent: PendingUpdate, proof: TestDeliveryP
     const pending = tx.objectStore("pendingUpdates"), meta = tx.objectStore("meta");
     const key = [sent.studentId, sent.store, sent.key], basisKey = testSyncBasesKey(sent.studentId);
     const row = tx.objectStore("tests").get(graph.testId), base = meta.get(basisKey), req = pending.get(key);
-    const requests = [row, base, req];
+    const journals = atomicJournalReads(tx);
+    const requests = [row, base, req, journals.keys, journals.values];
     let remaining = requests.length;
     const check = () => {
       if (--remaining !== 0) return;
       try {
-        if (!sameStoredValue(req.result, sent) || !sameStoredValue(row.result, proof.local) || !sameStoredValue(base.result, proof.bases)) return;
+        if (!atomicJournalAllows(journals, sent.studentId) || !sameStoredValue(req.result, sent) || !sameStoredValue(row.result, proof.local) || !sameStoredValue(base.result, proof.bases)) return;
         const merged = bases.filter(b => b.testId !== graph.testId);
         if (proof.versions !== null) merged.push({ testId: graph.testId, versions: proof.versions });
         meta.put(merged, basisKey);
@@ -1703,9 +1711,14 @@ export async function acknowledgePendingUpdate(sent: PendingUpdate, remoteVersio
   try {
     const pending = tx.objectStore("pendingUpdates");
     const basis = basisKey ? tx.objectStore("meta").get(basisKey) : undefined;
+    const journals = expected.store === "tests" ? atomicJournalReads(tx) : undefined;
     const req = pending.get(key);
-    req.onsuccess = () => {
+    const reads = journals ? [req, journals.keys, journals.values] : [req];
+    let remaining = reads.length;
+    const check = () => {
+      if (--remaining !== 0) return;
       try {
+        if (journals && !atomicJournalAllows(journals, expected.studentId)) return;
         const current = req.result as PendingUpdate | undefined;
         if (current && current.studentId === expected.studentId && current.store === expected.store &&
             current.key === expected.key && current.revision === expected.revision) {
@@ -1718,6 +1731,7 @@ export async function acknowledgePendingUpdate(sent: PendingUpdate, remoteVersio
         }
       } catch (error) { failure = error; tx.abort(); }
     };
+    for (const r of reads) r.onsuccess = check;
   } catch (error) { failure = error; tx.abort(); }
   await committed;
   return matched;
