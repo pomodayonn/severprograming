@@ -53,6 +53,12 @@ export function stagePreflightedAtomicTestCreate(sid: string, pendingRevision: s
   return stageJournal(sid, pendingRevision, "create", body, subjectId);
 }
 
+/** 遠隔完全基準を照合済みのupdate専用。共通ロック内でのみ呼ぶ。 */
+export function stagePreflightedAtomicTestUpdate(sid: string, pendingRevision: string, body: unknown, subjectId: string): Promise<AtomicTestJournal> {
+  if (!id(subjectId)) return Promise.reject(new Error("科目の識別子を確認できません"));
+  return stageJournal(sid, pendingRevision, "update", body, subjectId);
+}
+
 async function stageJournal(sid: string, pendingRevision: string, kind: AtomicTestRequest["kind"], body: unknown, subjectId?: string): Promise<AtomicTestJournal> {
   if (!owner(sid) || !rev(pendingRevision)) return fail();
   const operationId = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2,"0")).join("");
@@ -97,15 +103,22 @@ async function stageJournal(sid: string, pendingRevision: string, kind: AtomicTe
                 !obj(subject) || subject.studentId !== sid || subject.subjectId !== subjectId) return fail();
             const logs = validatePushDeletionLogs(sid, {subjects:[],learningItems:[],prerequisites:[],notes:[],tests:[],pendingUpdates:[],deletions:strict.ownLogs.result,allDeletions:strict.logs.result});
             if (logs.own.length || logs.foreign.some(d => (d.table === "test" && d.key === tid) || (d.table === "learning_item" && d.key === itemId) || (d.table === "subject" && d.key === subjectId))) return fail();
-            // 既知の遠隔テストを不存在と見なさない。旧基準が不正なら保留する。
-            if (selectAtomicTestBaseline(strict.full.result, sid, tid)) return fail();
+            // createとupdateを相互に降格させない。既存の完全基準と版一覧も同一txで確認。
+            const saved = selectAtomicTestBaseline(strict.full.result, sid, tid);
             const versions: unknown = strict.versions.result === undefined ? [] : strict.versions.result;
-            if (!Array.isArray(versions) || !versions.every(validTestSyncBase) || new Set(versions.map(v => v.testId)).size !== versions.length || versions.some(v => v.testId === tid)) return fail();
+            if (!Array.isArray(versions) || !versions.every(validTestSyncBase) || new Set(versions.map(v => v.testId)).size !== versions.length) return fail();
+            const previous = versions.find(v => v.testId === tid);
             const history: unknown = strict.verified.result;
-            if (history !== undefined) {
-              if (!obj(history)) return fail();
-              const known = history.tests;
-              if (known !== undefined && (!Array.isArray(known) || !known.every(t => obj(t) && t.studentId === sid && id(t.testId)) || new Set(known.map(t => t.testId)).size !== known.length || known.some(t => t.testId === tid))) return fail();
+            if (history !== undefined && !obj(history)) return fail();
+            const known = obj(history) ? history.tests : undefined;
+            if (known !== undefined && (!Array.isArray(known) || !known.every(t => obj(t) && t.studentId === sid && id(t.testId)) || new Set(known.map(t => t.testId)).size !== known.length)) return fail();
+            const oldTest = Array.isArray(known) ? known.find(t => t.testId === tid) : undefined;
+            if (operation.request.kind === "create") {
+              if (saved || previous || oldTest) return fail();
+            } else {
+              const expected = operation.request.body.expected;
+              if (!saved || !previous || !sameAtomicTestBaseline(saved, expected) || !sameVersions(previous, versionsFor(saved))) return fail();
+              if (!oldTest || deliveryContent(localGraph(oldTest,sid)) !== deliveryContent(saved)) return fail();
             }
           }
           meta.add(record,key(sid,tid));
