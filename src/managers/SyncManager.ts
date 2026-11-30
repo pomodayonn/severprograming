@@ -936,10 +936,17 @@ export class SyncManager {
     await this.notify(found); // 11/24：見つかったらすぐ画面に知らせる（残りのテストなどは、このあと続けて送る）
     // テスト：変わったテストは、問題・受験・解答を丸ごと送り直す
     for (const { row: t, pending } of candidates.tests) {
-      await this.upsert(sid,"test", [{ test_id: t.testId, item_id: t.itemId, test_type: t.testType, question_count: t.questionCount, created_at: t.createdAt, last_taken_at: t.lastTakenAt }]);
-      await this.upsert(sid,"question", t.questions.map(q => ({ question_id: q.questionId, test_id: t.testId, number: q.number, question_text: q.questionText, model_answer: q.modelAnswer, explanation: q.explanation })));
-      await this.upsert(sid,"attempt", t.attempts.map(a => ({ attempt_id: a.attemptId, test_id: t.testId, attempt_no: a.attemptNo, taken_at: a.takenAt })));
-      await this.upsert(sid,"answer", t.attempts.flatMap(a => a.answers.map(x => ({ answer_id: x.answerId, attempt_id: a.attemptId, question_id: x.questionId, student_answer: x.studentAnswer, correct: x.correct, answered_at: x.answeredAt }))));
+      const rows = {
+        test: [{ test_id: t.testId, item_id: t.itemId, test_type: t.testType, question_count: t.questionCount, created_at: t.createdAt, last_taken_at: t.lastTakenAt }],
+        question: t.questions.map(q => ({ question_id: q.questionId, test_id: t.testId, number: q.number, question_text: q.questionText, model_answer: q.modelAnswer, explanation: q.explanation })),
+        attempt: t.attempts.map(a => ({ attempt_id: a.attemptId, test_id: t.testId, attempt_no: a.attemptNo, taken_at: a.takenAt })),
+        answer: t.attempts.flatMap(a => a.answers.map(x => ({ answer_id: x.answerId, attempt_id: a.attemptId, question_id: x.questionId, student_answer: x.studentAnswer, correct: x.correct, answered_at: x.answeredAt }))),
+      };
+      // 見えている別端末の追加履歴・参照衝突を先に検出する。GETはCASではない。
+      await this.checkTestDelivery(sid, t.testId, rows, false);
+      for (const [table, values] of Object.entries(rows)) await this.upsert(sid, table, values);
+      // HTTP成功だけで未送信版を消費せず、見えている行のキーと送信値を照合する。
+      await this.checkTestDelivery(sid, t.testId, rows, true);
       await acknowledge([pending]);
     }
         // 同期完了時にもアカウントを確認する。
@@ -986,6 +993,46 @@ export class SyncManager {
       rows,
       "resolution=merge-duplicates,return=minimal"
     );
+  }
+  /** テスト単位の可視行の事前・事後照合。複数HTTPのため原子的な送達証明ではない。 */
+  private async checkTestDelivery(sid: string, testId: string,
+    rows: { test: Row[]; question: Row[]; attempt: Row[]; answer: Row[] }, complete: boolean): Promise<void> {
+    const fail = (table: string): never => {
+      throw new SyncError(`クラウドのテスト送達を確認できません（${table}）。端末の変更は保持されています`);
+    };
+    const validId = (id: unknown): id is string => typeof id === "string" && /^[A-Za-z0-9_-]+$/.test(id);
+    if (!validId(testId) || rows.attempt.some(a => !validId(a.attempt_id))) fail("キー形式");
+    const dateFields = new Set(["created_at", "last_taken_at", "taken_at", "answered_at"]);
+    const same = (key: string, local: unknown, remote: unknown): boolean => {
+      if (dateFields.has(key) && local !== null) {
+        return typeof local === "string" && typeof remote === "string" &&
+          Number.isFinite(Date.parse(local)) && Date.parse(local) === Date.parse(remote);
+      }
+      return local === remote;
+    };
+    const check = async (table: string, key: string, expected: Row[], filter: string, identity: string[]) => {
+      const remote = await this.request(sid, "GET", `/${table}?select=*&${filter}`);
+      if (!Array.isArray(remote)) return fail(table);
+      const byId = new Map(expected.map(r => [r[key], r]));
+      const seen = new Set<unknown>();
+      for (const r of remote) {
+        if (!r || typeof r !== "object" || r.student_id !== sid || seen.has(r[key])) return fail(table);
+        const local = byId.get(r[key]);
+        if (!local) return fail(table);
+        const fields = complete ? Object.keys(local) : identity;
+        if (fields.some(k => !same(k, local[k], r[k]))) return fail(table);
+        seen.add(r[key]);
+      }
+      if (complete && seen.size !== expected.length) return fail(table);
+    };
+    await check("test", "test_id", rows.test, "test_id=eq." + enc(testId), ["item_id", "test_type", "question_count", "created_at"]);
+    await check("question", "question_id", rows.question, "test_id=eq." + enc(testId), ["test_id", "number"]);
+    await check("attempt", "attempt_id", rows.attempt, "test_id=eq." + enc(testId), ["test_id", "attempt_no", "taken_at"]);
+    for (const batch of chunk(rows.attempt, 20)) {
+      const ids = new Set(batch.map(a => a.attempt_id as string));
+      const expected = rows.answer.filter(a => ids.has(a.attempt_id as string));
+      await check("answer", "answer_id", expected, "attempt_id=in.(" + [...ids].map(quote).join(",") + ")", ["attempt_id", "question_id", "answered_at"]);
+    }
   }
   /** P0: 見えている部品・単語の余分な行を検出し、削除の代わりに保留する。
    * 書込後は見えているキーの欠落も拒否する。RLS越しの完全性・内容の送達証明ではない。
