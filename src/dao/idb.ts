@@ -1270,8 +1270,60 @@ export async function commitRootNameResolution(sent: PendingUpdate, local: unkno
   return matched;
 }
 
-/** 送達確認は呼出側の責務。科目・学習項目では確認した遠隔版と未送信版の消費を同一txで行う。 */
-export async function acknowledgePendingUpdate(sent: PendingUpdate, remoteVersion?: string): Promise<boolean> {
+/** 遠隔ノート本体・部品・単語の送達を確認した後だけ渡す証明。遠隔の原子性は保証しない。 */
+export interface NoteDeliveryProof {
+  local: unknown;
+  bases: Record<string, string>;
+  conflicts: string[];
+  version: string;
+}
+
+async function acknowledgeNoteDelivery(sent: PendingUpdate, proof: NoteDeliveryProof): Promise<boolean> {
+  sent = structuredClone(sent); proof = structuredClone(proof);
+  if (sent.store !== "notes" || !isRootSyncKey(sent.key) || !/^[a-f0-9]{32}$/.test(sent.revision) ||
+      !isRootSyncVersion(proof.version) || !proof.bases || Object.getPrototypeOf(proof.bases) !== Object.prototype ||
+      Object.values(proof.bases).some(v => !isRootSyncVersion(v)) || !Array.isArray(proof.conflicts) ||
+      proof.conflicts.some(id => typeof id !== "string" || !id.trim()) || new Set(proof.conflicts).size !== proof.conflicts.length) return false;
+  const identity = pendingIdentity("notes", proof.local);
+  if (identity.studentId !== sent.studentId || identity.key !== sent.key || typeof identity.rawKey !== "string") return false;
+  const noteId = identity.rawKey;
+  const baseKey = `noteBases:${sent.studentId}`, conflictKey = `noteConflicts:${sent.studentId}`;
+  const db = await openDb();
+  const tx = db.transaction(["notes", "pendingUpdates", "meta"], "readwrite");
+  let matched = false, failure: unknown;
+  const committed = new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(failure ?? tx.error ?? new Error("ノートの送達確認の保存に失敗しました"));
+  });
+  try {
+    const pending = tx.objectStore("pendingUpdates"), meta = tx.objectStore("meta");
+    const key = [sent.studentId, sent.store, sent.key];
+    const row = tx.objectStore("notes").get(noteId), base = meta.get(baseKey), conflict = meta.get(conflictKey), req = pending.get(key);
+    const requests = [row, base, conflict, req];
+    let remaining = requests.length;
+    const check = () => {
+      if (--remaining !== 0) return;
+      try {
+        if (!sameStoredValue(req.result, sent) || !sameStoredValue(row.result, proof.local) ||
+            !sameStoredValue(base.result ?? {}, proof.bases) || !sameStoredValue(conflict.result ?? [], proof.conflicts)) return;
+        meta.put({ ...proof.bases, [noteId]: proof.version }, baseKey);
+        meta.put(proof.conflicts.filter(id => id !== noteId), conflictKey);
+        pending.delete(key);
+        matched = true;
+      } catch (error) { failure = error; tx.abort(); }
+    };
+    for (const request of requests) request.onsuccess = check;
+  } catch (error) { failure = error; tx.abort(); }
+  await committed;
+  return matched;
+}
+
+/** 送達確認は呼出側の責務。遠隔基準版・競合情報と未送信版の消費を同一txで行う。 */
+export async function acknowledgePendingUpdate(sent: PendingUpdate, remoteVersion?: string, noteProof?: NoteDeliveryProof): Promise<boolean> {
+  if (noteProof !== undefined) {
+    if (remoteVersion !== undefined || sent.store !== "notes") throw new Error("ノートの送達確認の形式が不正です");
+    return acknowledgeNoteDelivery(sent, noteProof);
+  }
   const expected = structuredClone(sent);
   const key = [expected.studentId, expected.store, expected.key];
   const rootStore = expected.store === "subjects" || expected.store === "learningItems" ? expected.store : undefined;

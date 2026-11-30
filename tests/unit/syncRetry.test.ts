@@ -122,11 +122,17 @@ beforeEach(() => {
     const captured = await readPushSnapshot(sid);
     return { ...captured, allDeletions: captured.deletions, pendingUpdates: structuredClone(explicitPending ?? fixturePending(captured)), rootSyncBases: { subjects: structuredClone(meta.get(`rootSyncBases:${sid}:subjects`)), learningItems: structuredClone(meta.get(`rootSyncBases:${sid}:learningItems`)) } };
   });
-  vi.mocked(acknowledgePendingUpdate).mockImplementation(async entry => {
-    if (explicitPending === undefined) return true;
-    const index = explicitPending.findIndex(p => p.studentId === entry.studentId && p.store === entry.store && p.key === entry.key && p.revision === entry.revision);
-    if (index < 0) return false;
-    explicitPending.splice(index, 1);
+  vi.mocked(acknowledgePendingUpdate).mockImplementation(async (entry, _remoteVersion, proof) => {
+    if (explicitPending !== undefined) {
+      const index = explicitPending.findIndex(p => p.studentId === entry.studentId && p.store === entry.store && p.key === entry.key && p.revision === entry.revision);
+      if (index < 0) return false;
+      explicitPending.splice(index, 1);
+    }
+    if (proof) {
+      const noteId = JSON.parse(entry.key) as string;
+      meta.set(`noteBases:${entry.studentId}`, { ...proof.bases, [noteId]: proof.version });
+      meta.set(`noteConflicts:${entry.studentId}`, proof.conflicts.filter(id => id !== noteId));
+    }
     return true;
   });
   vi.mocked(del).mockResolvedValue(undefined);
@@ -852,6 +858,39 @@ describe("SYNC-14a：送信前の子データ検証", () => {
     expect(fetchMock.mock.calls.some(([url, init]) => new URL(url).pathname === "/answer" && init?.method === "POST")).toBe(false);
     expect(explicitPending).toContainEqual(pending);
     expect(vi.mocked(acknowledgePendingUpdate).mock.calls.some(([entry]) => entry.store === "tests")).toBe(false);
+  });
+  it("ノートの遠隔照合後に基準・競合を送達確認へ渡し、単独meta書込を行わない", async () => {
+    const { sync, f, fetchMock } = childSetup();
+    explicitPending = fixturePending(snapshot);
+    const sent = explicitPending.find(p => p.store === "notes")!;
+    const bases = { n2: previousSync };
+    meta.set(`noteBases:${studentId}`, bases);
+    meta.set(conflictsKey, ["n1", "n2"]);
+    await sync.pushChanges();
+    expect(acknowledgePendingUpdate).toHaveBeenCalledWith(sent, undefined, { local: structuredClone(f.note), bases, conflicts: ["n1", "n2"], version: updatedAt });
+    const ack = vi.mocked(acknowledgePendingUpdate).mock.calls.findIndex(([p]) => p.store === "notes");
+    const reads = fetchMock.mock.calls.map(([url, init], i) => new URL(url).pathname === "/note" && init?.method === "GET" ? i : -1).filter(i => i >= 0);
+    expect(reads.length).toBeGreaterThan(0);
+    expect(fetchMock.mock.invocationCallOrder[reads[reads.length - 1]]).toBeLessThan(vi.mocked(acknowledgePendingUpdate).mock.invocationCallOrder[ack]);
+    expect(meta.get(`noteBases:${studentId}`)).toEqual({ n2: previousSync, n1: updatedAt });
+    expect(meta.get(conflictsKey)).toEqual(["n2"]);
+    expect(vi.mocked(put).mock.calls.some(([, , key]) => key === `noteBases:${studentId}` || key === conflictsKey)).toBe(false);
+  });
+  it("ノートの原子的確認が拒否された場合は基準・競合・未送信版を残す", async () => {
+    const { sync } = childSetup();
+    explicitPending = fixturePending(snapshot);
+    const sent = explicitPending.find(p => p.store === "notes")!;
+    const bases = { n2: previousSync };
+    meta.set(`noteBases:${studentId}`, bases);
+    meta.set(conflictsKey, ["n1", "n2"]);
+    const original = vi.mocked(acknowledgePendingUpdate).getMockImplementation()!;
+    vi.mocked(acknowledgePendingUpdate).mockImplementation(async (entry, version, proof) => entry.store === "notes" ? false : original(entry, version, proof));
+    await expect(sync.pushChanges()).rejects.toThrow("ノートの送達確認中に端末の状態が変わった");
+    expect(explicitPending).toContainEqual(sent);
+    expect(meta.get(`noteBases:${studentId}`)).toEqual(bases);
+    expect(meta.get(conflictsKey)).toEqual(["n1", "n2"]);
+    expect(meta.get(lastSyncKey)).toBe(previousSync);
+    expect(vi.mocked(put).mock.calls.some(([, , key]) => key === `noteBases:${studentId}` || key === conflictsKey)).toBe(false);
   });
   it("正常なノート・テストの子データは送信できる", async () => {
     const { sync, fetchMock } = childSetup();
