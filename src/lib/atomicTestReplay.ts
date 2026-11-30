@@ -8,6 +8,8 @@ import { collectAtomicTestBaselines, selectAtomicTestBaseline, sameAtomicTestBas
 import { validateAtomicTestUpdate } from "./atomicTestUpdate";
 
 export interface AtomicTestReplayTransport {
+  // 観測済みの認証失効を通信・端末確定へ伝える。実アダプターでは必須。
+  readonly invalidationSignal?: AbortSignal;
   // sessionId はログイン世代を識別する不変値（JWTそのものではない）。
   getSession(): Promise<{studentId:string;sessionId:string} | null>;
   // 将来の接続では認証済みRPCを使う。要求の配列順も変えない。
@@ -20,17 +22,18 @@ export interface AtomicTestReplayTransport {
  * 検査、操作IDの保持期限、真正な認証済み通信を保証すること。ここでは新規登録しない。
  * 失敗時に操作IDを再発行したり旧経路にフォールバックしたりしない。 */
 export async function replayStagedAtomicTest(sid:string, tid:string, transport:AtomicTestReplayTransport, expectedSessionId?:string):Promise<"acknowledged"|"newer-pending"|false> {
+  if (transport.invalidationSignal?.aborted) return false;
   const initial=await transport.getSession();
-  if (!initial || initial.studentId!==sid || typeof initial.sessionId!=="string" || !initial.sessionId.trim() || (expectedSessionId!==undefined && initial.sessionId!==expectedSessionId)) return false;
+  if (transport.invalidationSignal?.aborted || !initial || initial.studentId!==sid || typeof initial.sessionId!=="string" || !initial.sessionId.trim() || (expectedSessionId!==undefined && initial.sessionId!==expectedSessionId)) return false;
   const sessionId=initial.sessionId;
-  const sameSession=async()=>{const current=await transport.getSession();return current?.studentId===sid && current.sessionId===sessionId;};
+  const sameSession=async()=>{const current=await transport.getSession();return !transport.invalidationSignal?.aborted && current?.studentId===sid && current.sessionId===sessionId;};
   const journal=await loadAtomicTestJournal(sid,tid);
   if (!journal || !await sameSession()) return false;
   const receipt=decodeAtomicTestReceipt(await transport.send(structuredClone(journal.operation.request)),journal.operation,sid);
   if (!await sameSession()) return false;
   const snapshot=structuredClone(await transport.readVerifiedSnapshot());
   if (!await sameSession()) return false;
-  return acknowledgeAtomicTestJournal(sid,journal,receipt,snapshot.raw,snapshot.tests);
+  return acknowledgeAtomicTestJournal(sid,journal,receipt,snapshot.raw,snapshot.tests,transport.invalidationSignal);
 }
 
 /** 未接続の再送入口。将来の初回登録→再送の連続ロックからは内側の関数を使う。 */
@@ -48,10 +51,11 @@ export function createOrReplayAtomicTestExclusive(sid:string, tid:string, pendin
   const proposed = structuredClone(body);
   return withSyncExclusive(async () => {
     const fail = (): never => { throw new Error("新規テストの送信前検査に失敗しました。端末の変更は保持されています"); };
+    if (transport.invalidationSignal?.aborted) return false;
     const initial = await transport.getSession();
-    if (!initial || initial.studentId !== sid || typeof initial.sessionId !== "string" || !initial.sessionId.trim()) return false;
+    if (transport.invalidationSignal?.aborted || !initial || initial.studentId !== sid || typeof initial.sessionId !== "string" || !initial.sessionId.trim()) return false;
     const sessionId = initial.sessionId;
-    const sameSession = async () => { const current = await transport.getSession(); return current?.studentId === sid && current.sessionId === sessionId; };
+    const sameSession = async () => { const current = await transport.getSession(); return !transport.invalidationSignal?.aborted && current?.studentId === sid && current.sessionId === sessionId; };
     const staged = await loadAtomicTestJournal(sid,tid);
     if (staged) {
       if (staged.operation.request.kind !== "create") return fail();
@@ -88,10 +92,11 @@ export function updateOrReplayAtomicTestExclusive(sid:string, tid:string, pendin
   const proposed = structuredClone(body);
   return withSyncExclusive(async () => {
     const fail = (): never => { throw new Error("既存テストの更新前検査に失敗しました。端末の変更は保持されています"); };
+    if (transport.invalidationSignal?.aborted) return false;
     const initial = await transport.getSession();
-    if (!initial || initial.studentId !== sid || typeof initial.sessionId !== "string" || !initial.sessionId.trim()) return false;
+    if (transport.invalidationSignal?.aborted || !initial || initial.studentId !== sid || typeof initial.sessionId !== "string" || !initial.sessionId.trim()) return false;
     const sessionId = initial.sessionId;
-    const sameSession = async () => { const current = await transport.getSession(); return current?.studentId === sid && current.sessionId === sessionId; };
+    const sameSession = async () => { const current = await transport.getSession(); return !transport.invalidationSignal?.aborted && current?.studentId === sid && current.sessionId === sessionId; };
     const staged = await loadAtomicTestJournal(sid,tid);
     if (staged) {
       if (staged.operation.request.kind !== "update") return fail();

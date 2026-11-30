@@ -50,3 +50,10 @@ describe("操作記録の送達確認と原子的ack（未接続）",()=>{
   it("journal削除後のabortで基準・pending・記録・本体をすべて巻き戻す",async()=>{const r=await create(),before=await snapshot(),original=IDBObjectStore.prototype.delete;const spy=vi.spyOn(IDBObjectStore.prototype,"delete").mockImplementation(function(this:IDBObjectStore,k:IDBValidKey|IDBKeyRange){const req=original.call(this,k);if(this.name==="meta"&&k===mk)req.addEventListener("success",()=>this.transaction.abort(),{once:true});return req;});try{await expect(ack(r)).rejects.toThrow();}finally{spy.mockRestore();}expect(await snapshot()).toEqual(before);});
   it("同じ記録を同時にackしても一方だけが確定する",async()=>{const r=await create();expect((await Promise.all([ack(r),ack(r)])).sort()).toEqual(["acknowledged",false].sort());});
 });
+
+
+describe("第35f2弾：ack中の観測済み認証失効",()=>{
+  it("失効済みの信号では端末確定を開始しない",async()=>{const r=await create(),f=remote(),c=new AbortController();c.abort();await unchanged(()=>acknowledgeAtomicTestJournal(sid,r,receipt(r),f.raw,f.data.tests,c.signal));});
+  it("journal削除要求成功後でも未commitなら失効で全変更を巻き戻す",async()=>{const r=await create(),f=remote(),c=new AbortController(),before=await snapshot(),original=IDBObjectStore.prototype.delete;const spy=vi.spyOn(IDBObjectStore.prototype,"delete").mockImplementation(function(this:IDBObjectStore,k:IDBValidKey|IDBKeyRange){const req=original.call(this,k);if(this.name==="meta"&&k===mk)req.addEventListener("success",()=>c.abort(),{once:true});return req;});try{await expect(acknowledgeAtomicTestJournal(sid,r,receipt(r),f.raw,f.data.tests,c.signal)).rejects.toThrow();}finally{spy.mockRestore();}expect(c.signal.aborted).toBe(true);expect(await snapshot()).toEqual(before);});
+  it("正常確定後は失効リスナーを解除し後日の失効では確定済み変更を戻さない",async()=>{const r=await create(),f=remote(),c=new AbortController(),remove=vi.spyOn(c.signal,"removeEventListener");try{expect(await acknowledgeAtomicTestJournal(sid,r,receipt(r),f.raw,f.data.tests,c.signal)).toBe("acknowledged");expect(remove).toHaveBeenCalledWith("abort",expect.any(Function));const before=await snapshot();c.abort();expect(await snapshot()).toEqual(before);}finally{remove.mockRestore();}});
+});
