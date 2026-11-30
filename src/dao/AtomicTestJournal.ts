@@ -1,8 +1,9 @@
-// 第34弾：未接続の操作ジャーナル。送信・ack・削除はまだ行わない。
-import { openDb, get } from "./idb";
-import { atomicTestBaselineKey, selectAtomicTestBaseline, sameAtomicTestBaseline } from "../lib/atomicTestBaseline";
-import { prepareAtomicTestOperation, resumeAtomicTestOperation, type AtomicTestOperation, type AtomicTestRequest } from "../lib/atomicTestOperation";
-import { validateAtomicTestCreate } from "../lib/atomicTestCreate";
+// 第34〜35c弾：未接続の操作ジャーナル。RPC通信はまだ行わない。
+import { openDb, get, validTestSyncBase, validatePushDeletionLogs, type TestSyncBase } from "./idb";
+import { atomicTestBaselineKey, selectAtomicTestBaseline, sameAtomicTestBaseline, collectAtomicTestBaselines, type AtomicTestBaselines } from "../lib/atomicTestBaseline";
+import { decodeAtomicSnapshot } from "../lib/atomicSnapshot";
+import { prepareAtomicTestOperation, resumeAtomicTestOperation, decodeAtomicTestReceipt, type AtomicTestOperation, type AtomicTestRequest } from "../lib/atomicTestOperation";
+import { validateAtomicTestCreate, atomicTestTables, type AtomicTestCreate } from "../lib/atomicTestCreate";
 
 type Row = Record<string, unknown>;
 export type AtomicTestJournal = { studentId: string; testId: string; pendingRevision: string; operation: AtomicTestOperation };
@@ -97,4 +98,119 @@ export async function loadAtomicTestJournal(sid: string, tid: string): Promise<A
 export async function loadAtomicTestBaseline(sid: string, tid: string) {
   if (!owner(sid) || !id(tid)) return fail();
   return selectAtomicTestBaseline(await get("meta",atomicTestBaselineKey(sid)),sid,tid);
+}
+
+const rowId = {test:"test_id",question:"question_id",attempt:"attempt_id",answer:"answer_id"} as const;
+const dateFields = new Set(["created_at","last_taken_at","taken_at","answered_at"]);
+// PostgreSQL UTCの表記差のみ吸収。マイクロ秒をDateのミリ秒へ丸めない。
+function normalizedField(k: string, v: unknown): unknown {
+  if (!dateFields.has(k) || typeof v !== "string") return v;
+  const m = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,6}))?(?:Z|\+00:00)$/.exec(v);
+  return m ? m[1] + "." + (m[2] ?? "").padEnd(6,"0") + "Z" : v;
+}
+function deliveryContent(graph: AtomicTestCreate): string {
+  const tables = {} as AtomicTestCreate["tables"];
+  for (const t of atomicTestTables) {
+    tables[t] = graph.tables[t].map(({updated_at:_,...r}) => Object.fromEntries(Object.entries(r).map(([k,v])=>[k,normalizedField(k,v)])))
+      .sort((a,b)=>String(a[rowId[t]]) < String(b[rowId[t]]) ? -1 : String(a[rowId[t]]) > String(b[rowId[t]]) ? 1 : 0);
+  }
+  return canonical(validateAtomicTestCreate({version:1,tables}));
+}
+function versionsFor(graph: AtomicTestCreate): TestSyncBase {
+  const result: TestSyncBase = {testId:graph.tables.test[0].test_id as string,versions:[]};
+  for (const table of atomicTestTables) for (const r of graph.tables[table]) {
+    result.versions.push({table,id:r[rowId[table]] as string,version:r.updated_at as string});
+  }
+  if (!validTestSyncBase(result)) return fail();
+  return result;
+}
+function sameVersions(a: TestSyncBase, b: TestSyncBase): boolean {
+  const sort = (v: TestSyncBase) => canonical(v.versions.slice().sort((x,y)=>{
+    const l = JSON.stringify([x.table,x.id]), r = JSON.stringify([y.table,y.id]);
+    return l < r ? -1 : l > r ? 1 : 0;
+  }));
+  return a.testId === b.testId && sort(a) === sort(b);
+}
+
+/** 未接続: 認証済み同一セッションでreceipt取得後に一括受信し、既存の全10表検査を
+ * 通過した原本とBean全件を渡すこと。ここでは通信・認証・取得順序の真正性は証明しない。
+ * 遠隔全4表が要求と一致した時だけ、対象の基準・pending・journalを同一txで確定する。
+ * 後続編集があれば旧操作のみ確定し、新しいpendingと端末本体は保持する。
+ */
+export async function acknowledgeAtomicTestJournal(sid: string, sent: AtomicTestJournal, receipt: unknown, raw: unknown, receivedTests: unknown[]): Promise<"acknowledged" | "newer-pending" | false> {
+  let record: AtomicTestJournal, remote: AtomicTestCreate, actual: AtomicTestBaselines, remoteBean: unknown, subjectId: string;
+  try {
+    if (!owner(sid) || !obj(sent) || !id(sent.testId)) return false;
+    record = readRecord(structuredClone(sent),sid,sent.testId);
+    decodeAtomicTestReceipt(structuredClone(receipt),record.operation,sid);
+    raw = structuredClone(raw); receivedTests = structuredClone(receivedTests);
+    actual = collectAtomicTestBaselines(sid,raw,receivedTests);
+    const found = selectAtomicTestBaseline(actual,sid,record.testId);
+    if (!found || deliveryContent(found) !== deliveryContent(desired(record.operation))) return false;
+    remote = found;
+    remoteBean = receivedTests.find(t=>obj(t) && t.testId===record.testId);
+    if (!remoteBean) return false;
+    const tables = decodeAtomicSnapshot(raw,sid), item = tables.learning_item.find(r=>r.item_id===remote.tables.test[0].item_id);
+    if (!item || !id(item.subject_id)) return false;
+    subjectId = item.subject_id;
+  } catch { return false; }
+  const tid = record.testId, itemId = remote.tables.test[0].item_id as string;
+  const db = await openDb();
+  const tx = db.transaction(["tests","pendingUpdates","meta","deletions","learningItems","subjects"],"readwrite");
+  return new Promise((resolve,reject)=>{
+    let result: "acknowledged" | "newer-pending" | false = false, failure: unknown;
+    tx.oncomplete = ()=>resolve(result);
+    tx.onabort = ()=>reject(failure ?? tx.error ?? new Error("一括保存の送達確認が中止されました"));
+    try {
+      const meta=tx.objectStore("meta"), pending=tx.objectStore("pendingUpdates"), pk=[sid,"tests",JSON.stringify(tid)];
+      const journal=meta.get(key(sid,tid)), row=tx.objectStore("tests").get(tid), p=pending.get(pk);
+      const fullKey=atomicTestBaselineKey(sid), versionKey=`testSyncBases:${sid}`, verifiedKey=`verifiedSnapshot:${sid}`;
+      const full=meta.get(fullKey), versions=meta.get(versionKey), verified=meta.get(verifiedKey);
+      const item=tx.objectStore("learningItems").get(itemId), subject=tx.objectStore("subjects").get(subjectId);
+      const deletions=tx.objectStore("deletions"), logs=deletions.getAll(), ownLogs=deletions.index("studentId").getAll(sid);
+      const reads=[journal,row,p,full,versions,verified,item,subject,logs,ownLogs];
+      let remaining=reads.length;
+      const check=()=>{
+        if (--remaining!==0) return;
+        let nextFull: AtomicTestBaselines, nextVersions: TestSyncBase[], nextVerified: Row, sameRevision: boolean;
+        try {
+          if (canonical(readRecord(journal.result,sid,tid))!==canonical(record) || !obj(p.result) || !rev(p.result.revision) ||
+              canonical(p.result)!==canonical({studentId:sid,store:"tests",key:JSON.stringify(tid),revision:p.result.revision})) return;
+          const current=localGraph(row.result,sid);
+          if (current.tables.test[0].test_id!==tid || current.tables.test[0].item_id!==itemId ||
+              !obj(item.result) || item.result.studentId!==sid || item.result.itemId!==itemId || item.result.subjectId!==subjectId ||
+              !obj(subject.result) || subject.result.studentId!==sid || subject.result.subjectId!==subjectId) return;
+          const logSet=validatePushDeletionLogs(sid,{subjects:[],learningItems:[],prerequisites:[],notes:[],tests:[],pendingUpdates:[],deletions:ownLogs.result,allDeletions:logs.result});
+          if (logSet.own.length || logSet.foreign.some(d=>(d.table==="test"&&d.key===tid)||(d.table==="learning_item"&&d.key===itemId)||(d.table==="subject"&&d.key===subjectId))) return;
+          sameRevision=p.result.revision===record.pendingRevision;
+          if (sameRevision && deliveryContent(current)!==deliveryContent(remote)) return;
+          // 後続版の内容を送達済みにしない。親・不変ルートが変わった場合は保留。
+          for (const field of ["test_id","item_id","test_type","question_count","created_at"]) {
+            if (normalizedField(field,current.tables.test[0][field])!==normalizedField(field,remote.tables.test[0][field])) return;
+          }
+          const previous=selectAtomicTestBaseline(full.result,sid,tid);
+          const oldVersions: unknown=versions.result===undefined ? [] : versions.result;
+          if (!Array.isArray(oldVersions) || !oldVersions.every(validTestSyncBase) || new Set(oldVersions.map(v=>v.testId)).size!==oldVersions.length) return;
+          const previousVersions=oldVersions.find(v=>v.testId===tid);
+          if (record.operation.request.kind==="update") {
+            if (!previous || !previousVersions || !sameAtomicTestBaseline(previous,record.operation.request.body.expected) || !sameVersions(previousVersions,versionsFor(previous))) return;
+          } else if (previous || previousVersions) return;
+          const graphs=full.result===undefined ? [] : (full.result as AtomicTestBaselines).graphs;
+          nextFull={studentId:sid,graphs:[...graphs.filter(g=>g.tables.test[0].test_id!==tid),remote]};
+          nextVersions=[...oldVersions.filter(v=>v.testId!==tid),versionsFor(remote)];
+          const history: unknown=verified.result===undefined ? {} : verified.result;
+          if (!obj(history) || (history.tests!==undefined && (!Array.isArray(history.tests) || !history.tests.every(t=>obj(t)&&t.studentId===sid&&id(t.testId)) || new Set(history.tests.map(t=>t.testId)).size!==history.tests.length))) return;
+          const oldTests=(history.tests ?? []) as Row[];
+          nextVerified={...history,tests:[...oldTests.filter(t=>t.testId!==tid),sameRevision?row.result:remoteBean]};
+        } catch { return; }
+        try {
+          meta.put(nextFull,fullKey); meta.put(nextVersions,versionKey); meta.put(nextVerified,verifiedKey);
+          if (sameRevision) pending.delete(pk);
+          meta.delete(key(sid,tid));
+          result=sameRevision?"acknowledged":"newer-pending";
+        } catch(e) {failure=e;tx.abort();}
+      };
+      for (const request of reads) request.onsuccess=check;
+    } catch(e) {failure=e;tx.abort();}
+  });
 }
