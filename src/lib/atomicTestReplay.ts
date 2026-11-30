@@ -1,10 +1,11 @@
 // 第35d弾：保存済み要求の再送接続試作。製品のSyncManagerからは呼ばない。
-import { loadAtomicTestJournal, acknowledgeAtomicTestJournal, stagePreflightedAtomicTestCreate } from "../dao/AtomicTestJournal";
+import { loadAtomicTestJournal, acknowledgeAtomicTestJournal, stagePreflightedAtomicTestCreate, stagePreflightedAtomicTestUpdate } from "../dao/AtomicTestJournal";
 import { decodeAtomicTestReceipt, type AtomicTestRequest } from "./atomicTestOperation";
 import { withSyncExclusive } from "./syncExclusive";
 import { atomicTestTables, validateAtomicTestCreate } from "./atomicTestCreate";
 import { decodeAtomicSnapshot } from "./atomicSnapshot";
-import { collectAtomicTestBaselines } from "./atomicTestBaseline";
+import { collectAtomicTestBaselines, selectAtomicTestBaseline, sameAtomicTestBaseline } from "./atomicTestBaseline";
+import { validateAtomicTestUpdate } from "./atomicTestUpdate";
 
 export interface AtomicTestReplayTransport {
   // sessionId はログイン世代を識別する不変値（JWTそのものではない）。
@@ -75,6 +76,48 @@ export function createOrReplayAtomicTestExclusive(sid:string, tid:string, pendin
     if (!await sameSession()) return false;
     await stagePreflightedAtomicTestCreate(sid,pendingRevision,desired,subjectId);
     // 内側の再送関数を使い、共通ロックを二重取得しない。
+    return replayStagedAtomicTest(sid,tid,transport,sessionId);
+  });
+}
+
+/** 第35e3弾：既存updateの初回検査・登録・再送の連続排他（製品未接続）。
+ * 真正な認証済み単一スナップショット、全10表検査、操作ID保持期限、セッション切替とackの排他は呼出側/後続工程。
+ * 保存済みupdateでは初回の遠隔基準照合を繰り返さない。送達済みかもしれないため、同じ要求だけ再送する。
+ */
+export function updateOrReplayAtomicTestExclusive(sid:string, tid:string, pendingRevision:string, body:unknown, transport:AtomicTestReplayTransport) {
+  const proposed = structuredClone(body);
+  return withSyncExclusive(async () => {
+    const fail = (): never => { throw new Error("既存テストの更新前検査に失敗しました。端末の変更は保持されています"); };
+    const initial = await transport.getSession();
+    if (!initial || initial.studentId !== sid || typeof initial.sessionId !== "string" || !initial.sessionId.trim()) return false;
+    const sessionId = initial.sessionId;
+    const sameSession = async () => { const current = await transport.getSession(); return current?.studentId === sid && current.sessionId === sessionId; };
+    const staged = await loadAtomicTestJournal(sid,tid);
+    if (staged) {
+      if (staged.operation.request.kind !== "update") return fail();
+      return replayStagedAtomicTest(sid,tid,transport,sessionId);
+    }
+    const update = validateAtomicTestUpdate(proposed);
+    if (update.desired.tables.test[0].test_id !== tid || !/^[a-f0-9]{32}$/.test(pendingRevision)) return fail();
+    if (!await sameSession()) return false;
+    const snapshot = structuredClone(await transport.readVerifiedSnapshot());
+    const baselines = collectAtomicTestBaselines(sid,snapshot.raw,snapshot.tests);
+    const actual = selectAtomicTestBaseline(baselines,sid,tid);
+    if (!actual || !sameAtomicTestBaseline(actual,update.expected)) return fail();
+    const tables = decodeAtomicSnapshot(snapshot.raw,sid);
+    const ids = {test:"test_id",question:"question_id",attempt:"attempt_id",answer:"answer_id"} as const;
+    for (const table of atomicTestTables) {
+      const existing = new Set(actual.tables[table].map(r => r[ids[table]]));
+      const occupied = new Set(tables[table].map(r => r[ids[table]]));
+      // 既存行の再利用は基準の一致と更新契約で検査済み。追加行のID衝突を拒否する。
+      if (update.desired.tables[table].some(r => !existing.has(r[ids[table]]) && occupied.has(r[ids[table]]))) return fail();
+    }
+    const itemId = update.desired.tables.test[0].item_id;
+    const item = tables.learning_item.find(r => r.item_id === itemId);
+    const subjectId = item?.subject_id;
+    if (typeof subjectId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(subjectId) || !tables.subject.some(r => r.subject_id === subjectId)) return fail();
+    if (!await sameSession()) return false;
+    await stagePreflightedAtomicTestUpdate(sid,pendingRevision,update,subjectId);
     return replayStagedAtomicTest(sid,tid,transport,sessionId);
   });
 }
