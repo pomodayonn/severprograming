@@ -360,7 +360,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
           const history = await sync.inspectTestHistoryMerge(sid);
           if (aRef.current !== owner) return;
           if (history) {
-            const choice = await ask(`クラウドにこの端末にない受験履歴があります（受験番号：${history.added.join("、")}）。既存の受験・解答・採点結果を変更せずに追加し、同期を再試行しますか？`, [
+            const renumber = history.renumbered.length ? `\n番号が重複した端末のみの受験を次の番号へ変更します：\n${history.renumbered.map(r => `第${r.from}回 → 第${r.to}回（${r.id}）`).join("\n")}` : "";
+            const choice = await ask(`クラウドにこの端末にない受験履歴があります（受験番号：${history.added.join("、")}）。クラウドの受験番号と双方の受験ID・解答・採点結果を保持します。${renumber}\n履歴を統合して同期を再試行しますか？`, [
               { label: "履歴を追加して再試行", value: "merge" }, { label: "後で選ぶ", value: "cancel", primary: true },
             ]);
             if (aRef.current !== owner || choice !== "merge") return;

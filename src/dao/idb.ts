@@ -1461,8 +1461,9 @@ export async function commitTestConflictResolution(sent: PendingUpdate, snapshot
   return matched;
 }
 
-/** 受験番号の変更や履歴の削除をせずに統合できる場合だけ計画を作る。 */
-export function planTestHistoryMerge(sid: string, localInput: Test, remoteInput: Test, rawBases: unknown): { next: Test; versions: TestSyncVersion[]; added: number[] } | null {
+export interface TestAttemptRenumber { id: string; from: number; to: number }
+/** 共通履歴を保護し、確認対象の端末のみの受験番号衝突だけを解消する計画。 */
+export function planTestHistoryMerge(sid: string, localInput: Test, remoteInput: Test, rawBases: unknown): { next: Test; versions: TestSyncVersion[]; added: number[]; renumbered: TestAttemptRenumber[] } | null {
   const local = structuredClone(localInput), remote = structuredClone(remoteInput);
   const lg = testSyncGraph(sid, local), rg = testSyncGraph(sid, remote);
   if (!lg || !rg || lg.testId !== rg.testId || !rg.rows.every(v => isRootSyncVersion(v.version))) return null;
@@ -1485,25 +1486,43 @@ export function planTestHistoryMerge(sid: string, localInput: Test, remoteInput:
   const last = (t: Test) => t.attempts.reduce<string | null>((v,a) => v === null || compareDate(a.takenAt,v)>0 ? a.takenAt : v,null);
   const validLast = (t: Test) => { const v = last(t); return v === null ? t.lastTakenAt === null : isRootSyncVersion(t.lastTakenAt) && compareDate(v,t.lastTakenAt) === 0; };
   if (!validLast(local) || !validLast(remote)) return null;
-  const byId = new Map(local.attempts.map(a => [a.attemptId,a])), numbers = new Set(local.attempts.map(a => a.attemptNo));
+  const byId = new Map(local.attempts.map(a => [a.attemptId,a]));
+  const remoteIds = new Set(remote.attempts.map(a => a.attemptId));
+  const remoteNumbers = new Set(remote.attempts.map(a => a.attemptNo));
   const additions: Test["attempts"] = [];
   for (const a of remote.attempts) {
     const old = byId.get(a.attemptId);
     if (old) {
+      // 共通IDは番号も含めて変更しない。採点・本文差分は別工程で解決する。
       if (!sameStoredValue({...old,answers:sorted(old.answers)}, {...a,answers:sorted(a.answers)}, true)) return null;
     } else {
-      if (numbers.has(a.attemptNo) || a.answers.some(x => localKeys.has(testSyncIdentity({table:"answer",id:x.answerId})))) return null;
-      additions.push(a); numbers.add(a.attemptNo);
+      if (a.answers.some(x => localKeys.has(testSyncIdentity({table:"answer",id:x.answerId})))) return null;
+      additions.push(a);
     }
   }
   if (!additions.length || (!base && lg.rows.some(v => !remoteKeys.has(testSyncIdentity(v))))) return null;
+  const renumbered: TestAttemptRenumber[] = [];
+  // DBのinteger上限を守り、既存番号の穴埋めや遠隔行の番号変更は行わない。
+  let high = [...local.attempts,...remote.attempts].reduce((n,a)=>Math.max(n,a.attemptNo),0);
+  if (high > 2147483647) return null;
+  const baseKeys = new Set((base?.versions ?? []).map(testSyncIdentity));
+  for (const a of [...local.attempts].sort((x,y)=>x.attemptNo-y.attemptNo)) {
+    if (remoteIds.has(a.attemptId) || !remoteNumbers.has(a.attemptNo)) continue;
+    // 既知の問題集合に基づく端末のみの行に限定する。送達済み基準のある受験・解答は再番号付けしない。
+    if (!base || local.questions.some(q=>!baseKeys.has(testSyncIdentity({table:"question",id:q.questionId}))) ||
+        baseKeys.has(testSyncIdentity({table:"attempt",id:a.attemptId})) ||
+        a.answers.some(x=>baseKeys.has(testSyncIdentity({table:"answer",id:x.answerId}))) || high >= 2147483647) return null;
+    const from = a.attemptNo, to = ++high;
+    a.attemptNo = to;
+    renumbered.push({id:a.attemptId,from,to});
+  }
   const next = { ...local, attempts: [...local.attempts,...additions].sort((a,b)=>a.attemptNo-b.attemptNo) };
   next.lastTakenAt = last(next);
-  if (!testSyncGraph(sid,next)) return null;
-  return { next, versions: rg.rows, added: additions.map(a=>a.attemptNo).sort((a,b)=>a-b) };
+  if (!testSyncGraph(sid,next) || !validAttempts(next)) return null;
+  return { next, versions: rg.rows, added: additions.map(a=>a.attemptNo).sort((a,b)=>a-b), renumbered };
 }
 
-/** 確認済み遠隔履歴を追加するだけ。未送信版は消費せず、通常のCASで再送信する。 */
+/** 確認済み遠隔履歴を追加し、必要な端末のみの番号を再割り当てする。未送信版は消費せず、通常のCASで再送信する。 */
 export async function commitTestHistoryMerge(sent: PendingUpdate, snapshot: DeletionAwarePushSnapshot, remote: Test): Promise<boolean> {
   sent = structuredClone(sent); snapshot = structuredClone(snapshot); remote = structuredClone(remote);
   const sid = sent.studentId;

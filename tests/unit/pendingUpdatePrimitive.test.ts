@@ -404,6 +404,52 @@ describe("SYNC-07f-a1：未送信管理の基礎", () => {
     it("確認中の再編集があれば保存しない",async()=>{
       const {local,sent,captured,remote}=await fixture();await putTracked("tests",local);const before=await snapshot();expect(await commitTestHistoryMerge(sent,captured,remote)).toBe(false);expect(await snapshot()).toEqual(before);
     });
+    function collision() {
+      const local=extra(make()), remote=extra(make());
+      remote.attempts[1].attemptId="r3";remote.attempts[1].answers[0].attemptId="r3";remote.attempts[1].answers[0].answerId="a3";
+      const base=planTestHistoryMerge(sid,make(),local,undefined)!;
+      const bases=[{testId:"t1",versions:base.versions.filter(v=>v.id!=="r2"&&v.id!=="a2")}];
+      return {local,remote,bases};
+    }
+    it("衝突した端末のみの受験番号を末尾へ移し、ID・日時・本文・採点を保持する",()=>{
+      const {local,remote,bases}=collision();local.attempts[1].answers[0].correct=true;
+      const before=structuredClone(local), remoteBefore=structuredClone(remote);
+      const p=planTestHistoryMerge(sid,local,remote,bases)!;
+      expect(p.renumbered).toEqual([{id:"r2",from:2,to:3}]);
+      expect(p.next.attempts).toEqual([before.attempts[0],remote.attempts[1],{...before.attempts[1],attemptNo:3}]);
+      expect(p.versions.some(v=>v.id==="r2"||v.id==="a2")).toBe(false);
+      expect(local).toEqual(before);expect(remote).toEqual(remoteBefore);
+    });
+    it("複数の番号衝突では双方の最大番号より後を決定的に割り当てる",()=>{
+      const {local,remote,bases}=collision();
+      const l=structuredClone(local.attempts[1]);l.attemptId="r4";l.attemptNo=5;l.answers[0].attemptId="r4";l.answers[0].answerId="a4";local.attempts.unshift(l);
+      const r=structuredClone(remote.attempts[1]);r.attemptId="r5";r.attemptNo=5;r.answers[0].attemptId="r5";r.answers[0].answerId="a5";remote.attempts.push(r);
+      const p=planTestHistoryMerge(sid,local,remote,bases)!;
+      expect(p.renumbered).toEqual([{id:"r2",from:2,to:6},{id:"r4",from:5,to:7}]);
+      expect(p.next.attempts.map(a=>a.attemptNo)).toEqual([1,2,5,6,7]);
+    });
+    it.each(["no-base","missing-question-base","known-attempt","known-answer","overflow"] as const)("%sでは番号を変更しない",mode=>{
+      const {local,remote,bases}=collision();
+      if(mode==="missing-question-base") bases[0].versions=bases[0].versions.filter(v=>v.table!=="question");
+      if(mode==="known-attempt") bases[0].versions.push({table:"attempt",id:"r2",version});
+      if(mode==="known-answer") bases[0].versions.push({table:"answer",id:"a2",version});
+      if(mode==="overflow") {local.attempts[1].attemptNo=2147483647;remote.attempts[1].attemptNo=2147483647;}
+      expect(planTestHistoryMerge(sid,local,remote,mode==="no-base"?undefined:bases)).toBeNull();
+    });
+    it("再番号付けと遠隔基準・未送信版を原子的に保存する",async()=>{
+      const {local,remote,bases}=collision();await put("subjects",subject);await put("learningItems",{itemId:"i1",studentId:sid,subjectId:"s1"});
+      await put("meta",bases,`testSyncBases:${sid}`);const sent=await putTracked("tests",local), captured=await readTrackedPushSnapshot(sid);
+      const p=planTestHistoryMerge(sid,local,remote,bases)!;
+      expect(await commitTestHistoryMerge(sent,captured,remote)).toBe(true);
+      expect(await get<Test>("tests","t1")).toMatchObject({attempts:p.next.attempts});
+      expect(await get("meta",`testSyncBases:${sid}`)).toEqual([{testId:"t1",versions:p.versions}]);
+      const pending=await get<PendingUpdate>("pendingUpdates",recordKey(sent));expect(pending?.revision).not.toBe(sent.revision);expect(pending).toBeDefined();
+    });
+    it("番号変更の確認中に端末が再編集されたら変更しない",async()=>{
+      const {local,remote,bases}=collision();await put("subjects",subject);await put("learningItems",{itemId:"i1",studentId:sid,subjectId:"s1"});
+      await put("meta",bases,`testSyncBases:${sid}`);const sent=await putTracked("tests",local), captured=await readTrackedPushSnapshot(sid);
+      await putTracked("tests",local);const before=await snapshot();expect(await commitTestHistoryMerge(sent,captured,remote)).toBe(false);expect(await snapshot()).toEqual(before);
+    });
     it("既知の遠隔欠落を追加統合で補正しない",()=>{
       const local=extra(make()),remote=extra(make());remote.attempts[1].attemptNo=3;remote.attempts[1].attemptId="r3";remote.attempts[1].answers[0].attemptId="r3";remote.attempts[1].answers[0].answerId="a3";
       const bases=[{testId:"t1",versions:[{table:"test",id:"t1",version},{table:"attempt",id:"r2",version}]}];expect(planTestHistoryMerge(sid,local,remote,bases)).toBeNull();

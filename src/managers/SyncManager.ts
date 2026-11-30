@@ -59,7 +59,7 @@ function testDeliveryRows(t: Test): Record<TestTable, Row[]> {
       };
 }
 export interface TestContentConflict { pending: PendingUpdate; snapshot: DeletionAwarePushSnapshot; versions: TestSyncVersion[]; edits: TestConflictEdit[] }
-export interface TestHistoryConflict { pending:PendingUpdate; snapshot:DeletionAwarePushSnapshot; remote:Test; added:number[] }
+export interface TestHistoryConflict { pending:PendingUpdate; snapshot:DeletionAwarePushSnapshot; remote:Test; added:number[]; renumbered: NonNullable<ReturnType<typeof planTestHistoryMerge>>["renumbered"] }
 export interface RootNameConflict {
   pending: PendingUpdate; local: Row; bases: unknown; allDeletions: unknown[];
   localName: string; remoteName: string; remoteVersion: string;
@@ -904,7 +904,7 @@ export class SyncManager {
       for(const {row,pending} of plan.candidates.tests){
         const remote=await this.readHistoryGraph(sid,row.testId);
         const merge=remote&&planTestHistoryMerge(sid,row,remote,snapshot.testSyncBases);
-        if(remote&&merge){await this.requireSyncSession(sid);return {pending,snapshot,remote,added:merge.added};}
+        if(remote&&merge){await this.requireSyncSession(sid);return {pending,snapshot,remote,added:merge.added,renumbered:merge.renumbered};}
       }
       return null;
     });
@@ -917,6 +917,9 @@ export class SyncManager {
       const remote=await this.readHistoryGraph(sid,c.remote.testId);
       if(!remote||JSON.stringify(remote)!==JSON.stringify(c.remote)) throw new SyncError("確認中にクラウドの受験履歴が変わりました");
       await this.requireSyncSession(sid);
+      const local=c.snapshot.tests.find(t=>t.studentId===sid && JSON.stringify(t.testId)===c.pending.key);
+      const reviewed=local&&planTestHistoryMerge(sid,local,remote,c.snapshot.testSyncBases);
+      if(!reviewed||JSON.stringify(reviewed.added)!==JSON.stringify(c.added)||JSON.stringify(reviewed.renumbered)!==JSON.stringify(c.renumbered)) throw new SyncError("確認した受験番号の統合計画が一致しません");
       if(!(await commitTestHistoryMerge(c.pending,c.snapshot,remote))) throw new SyncError("確認中に端末の受験履歴または基準が変わりました");
     });
   }

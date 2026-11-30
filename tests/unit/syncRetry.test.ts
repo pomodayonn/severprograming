@@ -1104,6 +1104,25 @@ describe("SYNC-14a：送信前の子データ検証", () => {
       expect(commitTestHistoryMerge).toHaveBeenCalledWith(c!.pending,c!.snapshot,expect.objectContaining({testId:"t1"}));
       expect(fetchMock.mock.calls.every(([,init])=>init?.method==="GET")).toBe(true);
     });
+    function numberedConflict(){
+      const context=extraHistory(), {f}=context;
+      const later="2026-11-27T00:00:00.123456+00:00";
+      const attempt=new Attempt({...f.attempt,attemptId:"r3",attemptNo:2,takenAt:later,answers:[new Answer({...f.answer,answerId:"a3",attemptId:"r3",answeredAt:later})]});
+      f.test.attempts.push(attempt);f.test.lastTakenAt=later;
+      return context;
+    }
+    it("番号重複の再割り当て計画を確認に渡し遠隔へ書かない",async()=>{
+      const {sync,fetchMock}=numberedConflict();const c=await sync.inspectTestHistoryMerge(studentId);
+      expect(c?.renumbered).toEqual([{id:"r3",from:2,to:3}]);
+      vi.mocked(commitTestHistoryMerge).mockResolvedValue(true);
+      await sync.resolveTestHistoryMerge(studentId,c!);
+      expect(commitTestHistoryMerge).toHaveBeenCalledOnce();expect(fetchMock.mock.calls.every(([,init])=>init?.method==="GET")).toBe(true);
+    });
+    it("表示した番号計画が変更されていれば端末txを呼ばない",async()=>{
+      const {sync}=numberedConflict();const c=await sync.inspectTestHistoryMerge(studentId);expect(c).not.toBeNull();
+      c!.renumbered[0].to=4;
+      await expect(sync.resolveTestHistoryMerge(studentId,c!)).rejects.toThrow("統合計画が一致しません");expect(commitTestHistoryMerge).not.toHaveBeenCalled();
+    });
     it("確認後に追加履歴が変化すれば保存を拒否する",async()=>{
       const {sync,remoteTests}=extraHistory();const c=await sync.inspectTestHistoryMerge(studentId);expect(c).not.toBeNull();
       remoteTests.rows["/answer"][1].student_answer="確認後の変更";
