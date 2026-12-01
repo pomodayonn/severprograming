@@ -5,11 +5,15 @@ import { norm, shuffle } from "./logic";
 export type WordQuestion = { questionText: string; modelAnswer: string };
 
 /** 採点に使える単語だけを選ぶ。元のノート・単語は変更しない。 */
-export function wordQuestions(words: readonly Word[], type: TestType.MEANING_TO_TERM | TestType.TERM_TO_MEANING): WordQuestion[] {
+export function wordQuestions(
+  words: readonly Word[],
+  type: TestType.MEANING_TO_TERM | TestType.TERM_TO_MEANING,
+): WordQuestion[] {
   const groups = new Map<string, Map<string, WordQuestion>>();
   for (const w of words) {
     if (typeof w?.term !== "string" || typeof w?.meaning !== "string") continue;
-    const term = w.term.trim(), meaning = w.meaning.trim();
+    const term = w.term.trim(),
+      meaning = w.meaning.trim();
     if (!term || !meaning) continue;
     const questionText = type === TestType.MEANING_TO_TERM ? meaning : term;
     const modelAnswer = type === TestType.MEANING_TO_TERM ? term : meaning;
@@ -28,8 +32,9 @@ export function wordQuestions(words: readonly Word[], type: TestType.MEANING_TO_
 export function wordChoices(pool: readonly string[], index: number, graded: boolean): string[] {
   const correct = pool[index];
   if (typeof correct !== "string" || !correct.trim()) return [];
-  const key = (s: string) => graded ? norm(s) : s.trim();
-  const seen = new Set([key(correct)]), others: string[] = [];
+  const key = (s: string) => (graded ? norm(s) : s.trim());
+  const seen = new Set([key(correct)]),
+    others: string[] = [];
   for (const value of shuffle([...pool])) {
     if (typeof value !== "string") continue;
     const k = key(value);

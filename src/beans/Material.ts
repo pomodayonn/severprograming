@@ -9,7 +9,7 @@
 import type { DateTime } from "./DateTime";
 
 export class Material {
-   /** 資料ID */
+  /** 資料ID */
   materialId: string = "";
   /** 資料の所有者である学生ID（端末内のデータ管理に使用） */
   studentId: string = "";
@@ -27,5 +27,7 @@ export class Material {
   addedAt: DateTime = "";
 
   /** 渡した分だけ値を入れて作る。例：new Material({ materialId: "..." }) */
-  constructor(init?: Partial<Material>) { Object.assign(this, init); }
+  constructor(init?: Partial<Material>) {
+    Object.assign(this, init);
+  }
 }

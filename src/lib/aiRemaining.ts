@@ -1,11 +1,21 @@
 /** サーバーが返す利用回数は、正常な整数の組だけ採用する。 */
-export interface AiRemaining { remaining: number; limit: number }
+export interface AiRemaining {
+  remaining: number;
+  limit: number;
+}
 export function readAiRemaining(value: unknown): AiRemaining | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const { remaining, limit } = value as Record<string, unknown>;
-  if (typeof remaining !== "number" || typeof limit !== "number" ||
-      !Number.isSafeInteger(remaining) || !Number.isSafeInteger(limit) ||
-      limit <= 0 || remaining < 0 || remaining > limit) return null;
+  if (
+    typeof remaining !== "number" ||
+    typeof limit !== "number" ||
+    !Number.isSafeInteger(remaining) ||
+    !Number.isSafeInteger(limit) ||
+    limit <= 0 ||
+    remaining < 0 ||
+    remaining > limit
+  )
+    return null;
   return { remaining, limit };
 }
 
@@ -15,10 +25,16 @@ export type AiRemainingState =
   | { status: "error"; message: string };
 
 /** 最後に開始された取得だけが状態を更新できる。画面破棄時は invalidate する。 */
-export function createAiRemainingReader(load: () => Promise<unknown>, publish: (state: AiRemainingState) => void, errorMessage: (error: unknown) => string) {
+export function createAiRemainingReader(
+  load: () => Promise<unknown>,
+  publish: (state: AiRemainingState) => void,
+  errorMessage: (error: unknown) => string,
+) {
   let revision = 0;
   return {
-    invalidate() { revision++; },
+    invalidate() {
+      revision++;
+    },
     async refresh() {
       const current = ++revision;
       publish({ status: "loading" });

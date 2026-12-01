@@ -12,9 +12,7 @@ const app = express();
 
 //許可するフロントの URL（来客名簿）
 //.envのFRONT_ORIGIN を読む。カンマ区切りで複数書ける。なければ開発用の localhost:5173
-const allowed = (process.env.FRONT_ORIGIN || "http://localhost:5173")
-  .split(",")
-  .map((s) => s.trim());
+const allowed = (process.env.FRONT_ORIGIN || "http://localhost:5173").split(",").map(s => s.trim());
 
 //名簿に載っているURLからのアクセスだけを許可する
 app.use(cors({ origin: allowed }));

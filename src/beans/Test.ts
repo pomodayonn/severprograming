@@ -35,5 +35,7 @@ export class Test {
   updatedAt: DateTime = "";
 
   /** 渡した分だけ値を入れて作る。例：new Test({ testId: "..." }) */
-  constructor(init?: Partial<Test>) { Object.assign(this, init); }
+  constructor(init?: Partial<Test>) {
+    Object.assign(this, init);
+  }
 }

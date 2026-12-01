@@ -20,7 +20,10 @@ export class AccountError extends AppError {}
 /** SyncManager のうち AccountManager が使う部分（ログインで受け取る・ログアウトの前に送る） */
 export interface PullOnLogin {
   readonly enabled: boolean;
-  pullAll(expectedStudentId?: string): Promise<void>; pullIfStale(): Promise<void>; forgetPull(studentId: string): Promise<void>; sendAll(expectedStudentId?: string): Promise<boolean>;
+  pullAll(expectedStudentId?: string): Promise<void>;
+  pullIfStale(): Promise<void>;
+  forgetPull(studentId: string): Promise<void>;
+  sendAll(expectedStudentId?: string): Promise<boolean>;
 }
 
 /** logout() の結果。done＝ログアウトした、unsent＝アカウントに送れていない変更があるので、消さずに止めた */
@@ -30,11 +33,15 @@ const nfkc = (s: string) => s.normalize("NFKC").trim(); // 全角英数で打っ
 const emailOk = (v: string) => v.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 
 export class AccountManager {
-  constructor(private readonly authClient: NeonAuthClient, private readonly syncManager: PullOnLogin | null = null) {}
+  constructor(
+    private readonly authClient: NeonAuthClient,
+    private readonly syncManager: PullOnLogin | null = null,
+  ) {}
 
   /** 登録する。空欄・メールの形・パスワードの条件・再入力との一致を確かめてから Neon Auth に頼む */
   async register(mail: string, pass: string, passConfirm: string): Promise<Student> {
-    const m = nfkc(mail).toLowerCase(), p = nfkc(pass);
+    const m = nfkc(mail).toLowerCase(),
+      p = nfkc(pass);
     if (!m || !pass || !passConfirm) throw new AccountError("入力されていない項目があります");
     if (!emailOk(m)) throw new AccountError("メールアドレスの形が正しくありません");
     if (!this.checkPassword(p)) throw new AccountError("パスワードは8〜16文字で、英字と数字の両方を含めてください");
@@ -55,7 +62,9 @@ export class AccountManager {
   }
 
   /** Google でログインする。ページが移動するので、戻ってきた後は getCurrentStudent() で分かる */
-  async loginWithGoogle(): Promise<void> { await this.withAccountTransition(() => this.authClient.signInWithGoogle()); }
+  async loginWithGoogle(): Promise<void> {
+    await this.withAccountTransition(() => this.authClient.signInWithGoogle());
+  }
 
   /**
    * ログアウトする。ふだんは端末のデータは消さない。
@@ -81,8 +90,11 @@ export class AccountManager {
       }
       if (clearLocal && s) {
         // forceでもDAOの送達保護は迂回しない。
-        try { await clearStudentData(s.studentId); }
-        catch { return "unsent"; }
+        try {
+          await clearStudentData(s.studentId);
+        } catch {
+          return "unsent";
+        }
       }
       if (s) await this.syncManager?.forgetPull(s.studentId).catch(() => {});
       await this.authClient.signOut();
@@ -96,7 +108,13 @@ export class AccountManager {
    */
   async getCurrentStudent(): Promise<Student | null> {
     const s = await this.authClient.getSession();
-    if (s) { try { await this.syncManager?.pullIfStale(); } catch { /* 同期の失敗はログインの失敗にしない */ } }
+    if (s) {
+      try {
+        await this.syncManager?.pullIfStale();
+      } catch {
+        /* 同期の失敗はログインの失敗にしない */
+      }
+    }
     return s;
   }
 
@@ -107,27 +125,44 @@ export class AccountManager {
   async refresh(): Promise<void> {
     if (!this.syncManager?.enabled) throw new AccountError("アカウントと同期する設定がないため、最新にできません");
     if (!(await this.authClient.getSession())) throw new AccountError("ログインしていないため、最新にできません");
-    try { await this.syncManager.pullAll(); }
-    catch (e) { throw new AccountError(e instanceof Error && e.message ? e.message : "最新にできませんでした。時間をおいて試してください"); }
+    try {
+      await this.syncManager.pullAll();
+    } catch (e) {
+      throw new AccountError(
+        e instanceof Error && e.message ? e.message : "最新にできませんでした。時間をおいて試してください",
+      );
+    }
   }
 
   /** 8〜16文字で、英字と数字を両方含むか（Neon Auth が確認するか分からないので自分たちで確認する） */
-  checkPassword(pass: string): boolean { return pass.length >= 8 && pass.length <= 16 && /[A-Za-z]/.test(pass) && /\d/.test(pass); }
+  checkPassword(pass: string): boolean {
+    return pass.length >= 8 && pass.length <= 16 && /[A-Za-z]/.test(pass) && /\d/.test(pass);
+  }
 
   /** アプリ内の認証変更を旧/新同期と共通の排他で囲む。非対応環境の旧動作のみ維持。 */
   private async withAccountTransition<T>(run: () => Promise<T>): Promise<T> {
-    try { return await withSyncExclusive(run, false); }
-    catch (e) {
+    try {
+      return await withSyncExclusive(run, false);
+    } catch (e) {
       if (e instanceof AccountError) throw e;
       throw new AccountError("同期中または認証状態を確認できないため操作を保留しました。時間をおいて試してください");
     }
   }
 
   private async readTransitionSession() {
-    try { return await this.authClient.getSessionForTransition(); }
-    catch { throw new AccountError("ログイン状態を確認できないため操作を中止しました"); }
+    try {
+      return await this.authClient.getSessionForTransition();
+    } catch {
+      throw new AccountError("ログイン状態を確認できないため操作を中止しました");
+    }
   }
 
   /** 受け取りに失敗しても、端末のデータでそのまま使えるようにする */
-  private async pull(expectedStudentId: string) { try { await this.syncManager?.pullAll(expectedStudentId); } catch { /* 同期の失敗はログインの失敗にしない */ } }
+  private async pull(expectedStudentId: string) {
+    try {
+      await this.syncManager?.pullAll(expectedStudentId);
+    } catch {
+      /* 同期の失敗はログインの失敗にしない */
+    }
+  }
 }

@@ -20,7 +20,10 @@ import { AppError, checkName, newId, pushQuietly, type ChangePusher } from "./co
 export class ItemError extends AppError {}
 
 /** 関連図を描くためのデータ */
-export interface RelationMap { items: LearningItem[]; prerequisites: Prerequisite[] }
+export interface RelationMap {
+  items: LearningItem[];
+  prerequisites: Prerequisite[];
+}
 
 export class LearningItemManager {
   constructor(
@@ -40,7 +43,8 @@ export class LearningItemManager {
   /** 学習項目を作り、同時に空のノートを1枚作る（資料とテストは学習項目IDでまとまるので、入れ物を作る必要はない） */
   async createItem(studentId: string, subjectId: string, name: string): Promise<LearningItem> {
     const n = checkName(name, "学習項目名", ItemError);
-    if ((await this.getItems(subjectId)).some(i => i.itemName === n)) throw new ItemError("同じ名前の学習項目がすでにあります");
+    if ((await this.getItems(subjectId)).some(i => i.itemName === n))
+      throw new ItemError("同じ名前の学習項目がすでにあります");
     const item = new LearningItem({ itemId: newId(), studentId, subjectId, itemName: n });
     await this.itemDAO.insert(item);
     await this.noteDAO.insertEmpty(item.itemId, studentId);
@@ -51,9 +55,12 @@ export class LearningItemManager {
   /** 学習項目の名前を変える */
   async renameItem(itemId: string, name: string): Promise<void> {
     const n = checkName(name, "学習項目名", ItemError);
-    const item = await this.itemDAO.findById(itemId); if (!item) throw new ItemError("学習項目が見つかりません");
-    if ((await this.getItems(item.subjectId)).some(i => i.itemName === n && i.itemId !== itemId)) throw new ItemError("同じ名前の学習項目がすでにあります");
-    await this.itemDAO.updateName(itemId, n); await this.sync();
+    const item = await this.itemDAO.findById(itemId);
+    if (!item) throw new ItemError("学習項目が見つかりません");
+    if ((await this.getItems(item.subjectId)).some(i => i.itemName === n && i.itemId !== itemId))
+      throw new ItemError("同じ名前の学習項目がすでにあります");
+    await this.itemDAO.updateName(itemId, n);
+    await this.sync();
   }
 
   /**
@@ -74,105 +81,68 @@ export class LearningItemManager {
    * つながりを設定する（11/26：「次に学ぶ項目」もまとめて決められるようにした）。
    * prereqItemIds：この項目の前に学ぶ項目。nextItemIds：この項目のあとに学ぶ項目（渡さなければ今のまま）
    */
-  async setPrerequisites(
-    itemId: string,
-    prereqItemIds: string[],
-    nextItemIds?: string[]
-  ): Promise<void> {
-    await this.prerequisiteDAO.editLinks(
-      (items, links) => {
-        const item = items.find(
-          i => i.itemId === itemId
-        );
+  async setPrerequisites(itemId: string, prereqItemIds: string[], nextItemIds?: string[]): Promise<void> {
+    await this.prerequisiteDAO.editLinks((items, links) => {
+      const item = items.find(i => i.itemId === itemId);
 
-        if (!item?.studentId) {
-          throw new ItemError(
-            "学習項目が見つかりません"
-          );
-        }
-
-        const sameSubject = new Set(
-          items
-            .filter(i =>
-              i.subjectId === item.subjectId &&
-              i.studentId === item.studentId
-            )
-            .map(i => i.itemId)
-        );
-
-        for (const id of [
-          ...prereqItemIds,
-          ...(nextItemIds ?? []),
-        ]) {
-          if (id === itemId) {
-            throw new ItemError(
-              "自分自身とはつなげません"
-            );
-          }
-
-          if (!sameSubject.has(id)) {
-            throw new ItemError(
-              "つなげられるのは同じ科目の学習項目だけです"
-            );
-          }
-        }
-
-        if (
-          nextItemIds?.some(
-            id => prereqItemIds.includes(id)
-          )
-        ) {
-          throw new ItemError(
-            "同じ項目を「前に学ぶ」と「次に学ぶ」の両方にはできません"
-          );
-        }
-
-        const list = links.filter(l =>
-          sameSubject.has(l.itemId) ||
-          sameSubject.has(l.prereqItemId)
-        );
-
-        // 所有者や所属科目が不正な既存関係は
-        // 勝手に変更せず、保存を中止する。
-        if (list.some(l =>
-          l.studentId !== item.studentId ||
-          !sameSubject.has(l.itemId) ||
-          !sameSubject.has(l.prereqItemId)
-        )) {
-          throw new ItemError(
-            "前提関係の所有者または所属科目に不整合があります"
-          );
-        }
-
-        const plan = planLinks(
-          list,
-          itemId,
-          prereqItemIds,
-          nextItemIds
-        );
-
-        if (hasCycle(plan.result)) {
-          throw new ItemError(
-            "前提項目が輪になるため設定できません（A → B → A のように一周するつなぎ方はできません）"
-          );
-        }
-
-        return {
-          studentId: item.studentId,
-          add: plan.add,
-          remove: plan.remove,
-        };
+      if (!item?.studentId) {
+        throw new ItemError("学習項目が見つかりません");
       }
-    );
+
+      const sameSubject = new Set(
+        items.filter(i => i.subjectId === item.subjectId && i.studentId === item.studentId).map(i => i.itemId),
+      );
+
+      for (const id of [...prereqItemIds, ...(nextItemIds ?? [])]) {
+        if (id === itemId) {
+          throw new ItemError("自分自身とはつなげません");
+        }
+
+        if (!sameSubject.has(id)) {
+          throw new ItemError("つなげられるのは同じ科目の学習項目だけです");
+        }
+      }
+
+      if (nextItemIds?.some(id => prereqItemIds.includes(id))) {
+        throw new ItemError("同じ項目を「前に学ぶ」と「次に学ぶ」の両方にはできません");
+      }
+
+      const list = links.filter(l => sameSubject.has(l.itemId) || sameSubject.has(l.prereqItemId));
+
+      // 所有者や所属科目が不正な既存関係は
+      // 勝手に変更せず、保存を中止する。
+      if (
+        list.some(l => l.studentId !== item.studentId || !sameSubject.has(l.itemId) || !sameSubject.has(l.prereqItemId))
+      ) {
+        throw new ItemError("前提関係の所有者または所属科目に不整合があります");
+      }
+
+      const plan = planLinks(list, itemId, prereqItemIds, nextItemIds);
+
+      if (hasCycle(plan.result)) {
+        throw new ItemError("前提項目が輪になるため設定できません（A → B → A のように一周するつなぎ方はできません）");
+      }
+
+      return {
+        studentId: item.studentId,
+        add: plan.add,
+        remove: plan.remove,
+      };
+    });
 
     await this.sync();
   }
 
   /** 関連図を描くための、学習項目と前提関係の一覧を返す */
   async getRelationMap(subjectId: string): Promise<RelationMap> {
-    const [items, prerequisites] = await Promise.all([this.getItems(subjectId), this.prerequisiteDAO.findBySubject(subjectId)]);
+    const [items, prerequisites] = await Promise.all([
+      this.getItems(subjectId),
+      this.prerequisiteDAO.findBySubject(subjectId),
+    ]);
     return { items, prerequisites };
   }
 
-  private sync() { return pushQuietly(this.syncManager); }
+  private sync() {
+    return pushQuietly(this.syncManager);
+  }
 }

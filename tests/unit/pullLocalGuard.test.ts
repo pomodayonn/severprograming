@@ -13,16 +13,30 @@ const metaKey = "lastPulledAt:" + sid;
 const stores = ["subjects", "learningItems", "prerequisites", "notes", "tests", "deletions", "meta"];
 const subject = new Subject({ subjectId: "s1", studentId: sid, subjectName: "端末の科目", updatedAt: at });
 const item = new LearningItem({ itemId: "i1", subjectId: "s1", studentId: sid, updatedAt: at });
-const note = new Note({ noteId: "n1", itemId: "i1", studentId: sid, updatedAt: at, parts: [new NotePart({ partId: "p1", noteId: "n1", studentId: sid, text: "端末の内容" })] });
-const incoming = () => ({ subjects: [new Subject({ ...subject, subjectName: "クラウドの科目" })], learningItems: [item], prerequisites: [], notes: [new Note({ ...note, parts: [] })], tests: [] });
+const note = new Note({
+  noteId: "n1",
+  itemId: "i1",
+  studentId: sid,
+  updatedAt: at,
+  parts: [new NotePart({ partId: "p1", noteId: "n1", studentId: sid, text: "端末の内容" })],
+});
+const incoming = () => ({
+  subjects: [new Subject({ ...subject, subjectName: "クラウドの科目" })],
+  learningItems: [item],
+  prerequisites: [],
+  notes: [new Note({ ...note, parts: [] })],
+  tests: [],
+});
 const meta = { [metaKey]: "new" };
 // 合成ログだけを直接投入し、製品の削除経路は迂回しない。
-const seedDeletion = (key: string, studentId: string) => put("deletions", { table: "test", key, studentId, at, revision: "a".repeat(32) });
-const completed = (tx: IDBTransaction) => new Promise<void>((resolve, reject) => {
-  tx.oncomplete = () => resolve();
-  tx.onabort = () => reject(tx.error ?? new Error("aborted"));
-  tx.onerror = () => reject(tx.error ?? new Error("failed"));
-});
+const seedDeletion = (key: string, studentId: string) =>
+  put("deletions", { table: "test", key, studentId, at, revision: "a".repeat(32) });
+const completed = (tx: IDBTransaction) =>
+  new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error("aborted"));
+    tx.onerror = () => reject(tx.error ?? new Error("failed"));
+  });
 
 beforeEach(async () => {
   const db = await openDb();

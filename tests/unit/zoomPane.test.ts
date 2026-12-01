@@ -8,7 +8,10 @@ describe("stepZoom：ノートの大きさを1段ずつ変える", () => {
   it("100% から−で 90%", () => expect(stepZoom(1, -1)).toBe(0.9));
   it("いちばん大きい 150% より大きくならない", () => expect(stepZoom(1.5, 1)).toBe(1.5));
   it("いちばん小さい 50% より小さくならない", () => expect(stepZoom(0.5, -1)).toBe(0.5));
-  it("「全体」で 76% のときは、＋で 80%、−で 70%", () => { expect(stepZoom(0.76, 1)).toBe(0.8); expect(stepZoom(0.76, -1)).toBe(0.7); });
+  it("「全体」で 76% のときは、＋で 80%、−で 70%", () => {
+    expect(stepZoom(0.76, 1)).toBe(0.8);
+    expect(stepZoom(0.76, -1)).toBe(0.7);
+  });
 });
 
 describe("clampPane：左右の欄の幅", () => {

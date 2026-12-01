@@ -47,17 +47,14 @@ describe("calls：実際の文章分割数による利用回数", () => {
   });
 
   it("1万文字は1回、1万1文字は2回", () => {
-    expect(calls("あ".repeat(SEND_LIMIT)))
-      .toBe(1);
+    expect(calls("あ".repeat(SEND_LIMIT))).toBe(1);
 
-    expect(calls("あ".repeat(SEND_LIMIT + 1)))
-      .toBe(2);
+    expect(calls("あ".repeat(SEND_LIMIT + 1))).toBe(2);
   });
 
   it("splitで分けた数と同じ", () => {
     const text = "あ".repeat(25000);
 
-    expect(calls(text))
-      .toBe(split(text).length);
+    expect(calls(text)).toBe(split(text).length);
   });
 });

@@ -1,10 +1,34 @@
 // SYNC-07f-a4: 削除時の未送信版整理。fake-indexeddbの合成データのみ。
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { openDb, getAll, put, putTracked, deleteSyncedLeaf, deleteTestBatch, deleteLearningItemTree, deleteSubjectTree, type PendingUpdate, type SyncedStore, type StoreName } from "../../src/dao/idb";
+import {
+  openDb,
+  getAll,
+  put,
+  putTracked,
+  deleteSyncedLeaf,
+  deleteTestBatch,
+  deleteLearningItemTree,
+  deleteSubjectTree,
+  type PendingUpdate,
+  type SyncedStore,
+  type StoreName,
+} from "../../src/dao/idb";
 
-const sid = "student-a", other = "student-b";
-const stores: StoreName[] = ["subjects", "learningItems", "prerequisites", "notes", "tests", "materials", "materialContents", "deletions", "meta", "pendingUpdates"];
+const sid = "student-a",
+  other = "student-b";
+const stores: StoreName[] = [
+  "subjects",
+  "learningItems",
+  "prerequisites",
+  "notes",
+  "tests",
+  "materials",
+  "materialContents",
+  "deletions",
+  "meta",
+  "pendingUpdates",
+];
 const snapshot = () => Promise.all(stores.map(s => getAll(s)));
 type Target = [SyncedStore, string | string[]];
 const fixtures: [SyncedStore, Record<string, unknown>][] = [
@@ -20,8 +44,18 @@ const fixtures: [SyncedStore, Record<string, unknown>][] = [
   ["tests", { testId: "t3", itemId: "i3", studentId: other, questions: [], attempts: [] }],
   ["subjects", { subjectId: "s3", studentId: sid }],
 ];
-const foreign: PendingUpdate = { studentId: other, store: "tests", key: JSON.stringify("t1"), revision: "a".repeat(32) };
-const orphan: PendingUpdate = { studentId: sid, store: "tests", key: JSON.stringify("missing"), revision: "b".repeat(32) };
+const foreign: PendingUpdate = {
+  studentId: other,
+  store: "tests",
+  key: JSON.stringify("t1"),
+  revision: "a".repeat(32),
+};
+const orphan: PendingUpdate = {
+  studentId: sid,
+  store: "tests",
+  key: JSON.stringify("missing"),
+  revision: "b".repeat(32),
+};
 const pending = () => getAll<PendingUpdate>("pendingUpdates");
 const identity = (store: SyncedStore, key: string | string[]) => JSON.stringify([sid, store, JSON.stringify(key)]);
 const identityOf = (p: PendingUpdate) => JSON.stringify([p.studentId, p.store, p.key]);
@@ -45,13 +79,53 @@ beforeEach(async () => {
   await put("deletions", { table: "test", key: "unrelated", studentId: other, at: "2026-11-25T00:00:00.000Z" });
 });
 
-const itemTargets: Target[] = [["learningItems", "i1"], ["prerequisites", ["i2", "i1"]], ["notes", "n1"], ["tests", "t1"]];
+const itemTargets: Target[] = [
+  ["learningItems", "i1"],
+  ["prerequisites", ["i2", "i1"]],
+  ["notes", "n1"],
+  ["tests", "t1"],
+];
 const cases: { name: string; action: () => Promise<unknown>; targets: Target[]; logs: string[][] }[] = [
-  { name: "単独テスト", action: () => deleteSyncedLeaf("tests", "t1"), targets: [["tests", "t1"]], logs: [["test", "t1"]] },
-  { name: "単独前提関係", action: () => deleteSyncedLeaf("prerequisites", ["i2", "i1"]), targets: [["prerequisites", ["i2", "i1"]]], logs: [["prerequisite", "i2|i1"]] },
-  { name: "複数テスト", action: () => deleteTestBatch(["t1", "t2"]), targets: [["tests", "t1"], ["tests", "t2"]], logs: [["test", "t1"], ["test", "t2"]] },
-  { name: "学習項目", action: () => deleteLearningItemTree("i1"), targets: itemTargets, logs: [["learning_item", "i1"]] },
-  { name: "科目", action: () => deleteSubjectTree("s1"), targets: [...itemTargets, ["subjects", "s1"], ["learningItems", "i2"], ["tests", "t2"]], logs: [["subject", "s1"], ["learning_item", "i1"], ["learning_item", "i2"]] },
+  {
+    name: "単独テスト",
+    action: () => deleteSyncedLeaf("tests", "t1"),
+    targets: [["tests", "t1"]],
+    logs: [["test", "t1"]],
+  },
+  {
+    name: "単独前提関係",
+    action: () => deleteSyncedLeaf("prerequisites", ["i2", "i1"]),
+    targets: [["prerequisites", ["i2", "i1"]]],
+    logs: [["prerequisite", "i2|i1"]],
+  },
+  {
+    name: "複数テスト",
+    action: () => deleteTestBatch(["t1", "t2"]),
+    targets: [
+      ["tests", "t1"],
+      ["tests", "t2"],
+    ],
+    logs: [
+      ["test", "t1"],
+      ["test", "t2"],
+    ],
+  },
+  {
+    name: "学習項目",
+    action: () => deleteLearningItemTree("i1"),
+    targets: itemTargets,
+    logs: [["learning_item", "i1"]],
+  },
+  {
+    name: "科目",
+    action: () => deleteSubjectTree("s1"),
+    targets: [...itemTargets, ["subjects", "s1"], ["learningItems", "i2"], ["tests", "t2"]],
+    logs: [
+      ["subject", "s1"],
+      ["learning_item", "i1"],
+      ["learning_item", "i2"],
+    ],
+  },
 ];
 
 describe.each(cases)("SYNC-07f-a4：$name の削除", c => {
@@ -63,20 +137,38 @@ describe.each(cases)("SYNC-07f-a4：$name の削除", c => {
     expect(await pending()).toEqual(before.filter(p => !removed.has(identityOf(p))));
     const logs = await getAll("deletions");
     expect(logs).toHaveLength(c.logs.length + 1);
-    for (const [table, key] of c.logs) expect(logs).toContainEqual(expect.objectContaining({ table, key, studentId: sid, revision: expect.stringMatching(/^[a-f0-9]{32}$/) }));
+    for (const [table, key] of c.logs)
+      expect(logs).toContainEqual(
+        expect.objectContaining({ table, key, studentId: sid, revision: expect.stringMatching(/^[a-f0-9]{32}$/) }),
+      );
     expect(logs).toContainEqual(expect.objectContaining({ table: "test", key: "unrelated", studentId: other }));
   });
   it("未送信版削除後のログ書込でabortすると全ストアを巻き戻す", async () => {
     const before = await snapshot();
     const original = IDBObjectStore.prototype.put;
     let observed = false;
-    const spy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function(this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
+    const spy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (
+      this: IDBObjectStore,
+      value: unknown,
+      key?: IDBValidKey,
+    ) {
       const req = original.call(this, value, key);
-      if (this.name === "deletions") req.addEventListener("success", () => { observed = true; this.transaction.abort(); }, { once: true });
+      if (this.name === "deletions")
+        req.addEventListener(
+          "success",
+          () => {
+            observed = true;
+            this.transaction.abort();
+          },
+          { once: true },
+        );
       return req;
     });
-    try { await expect(c.action()).rejects.toThrow(); }
-    finally { spy.mockRestore(); }
+    try {
+      await expect(c.action()).rejects.toThrow();
+    } finally {
+      spy.mockRestore();
+    }
     expect(observed).toBe(true);
     expect(await snapshot()).toEqual(before);
   });
@@ -93,7 +185,12 @@ it("欠落を含む一括削除は全件保持する", async () => {
   expect(await snapshot()).toEqual(before);
 });
 it("欠落した科目の未送信記録も保持する", async () => {
-  await put("pendingUpdates", { studentId: sid, store: "subjects", key: JSON.stringify("missing"), revision: "c".repeat(32) } satisfies PendingUpdate);
+  await put("pendingUpdates", {
+    studentId: sid,
+    store: "subjects",
+    key: JSON.stringify("missing"),
+    revision: "c".repeat(32),
+  } satisfies PendingUpdate);
   const before = await snapshot();
   await deleteSubjectTree("missing");
   expect(await snapshot()).toEqual(before);

@@ -1,7 +1,16 @@
 // SYNC-07f-a2: DAOの通常保存経路。合成データ・fake-indexeddbのみ。
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { openDb, get, getAll, put, replaceStudentData, type PendingUpdate, type SyncedStore, type StoreName } from "../../src/dao/idb";
+import {
+  openDb,
+  get,
+  getAll,
+  put,
+  replaceStudentData,
+  type PendingUpdate,
+  type SyncedStore,
+  type StoreName,
+} from "../../src/dao/idb";
 import { SubjectDAO } from "../../src/dao/SubjectDAO";
 import { LearningItemDAO } from "../../src/dao/LearningItemDAO";
 import { NoteDAO } from "../../src/dao/NoteDAO";
@@ -15,15 +24,35 @@ import { Prerequisite } from "../../src/beans/Prerequisite";
 import { Test } from "../../src/beans/Test";
 import { Question } from "../../src/beans/Question";
 
-const sid = "student-a", other = "student-b";
+const sid = "student-a",
+  other = "student-b";
 const at = "2026-11-25T00:00:00.000Z";
-const subjects = new SubjectDAO(), items = new LearningItemDAO(), notes = new NoteDAO();
-const links = new PrerequisiteDAO(), tests = new TestDAO();
-const stores: StoreName[] = ["subjects", "learningItems", "notes", "prerequisites", "tests", "pendingUpdates", "deletions", "meta", "materials", "materialContents"];
+const subjects = new SubjectDAO(),
+  items = new LearningItemDAO(),
+  notes = new NoteDAO();
+const links = new PrerequisiteDAO(),
+  tests = new TestDAO();
+const stores: StoreName[] = [
+  "subjects",
+  "learningItems",
+  "notes",
+  "prerequisites",
+  "tests",
+  "pendingUpdates",
+  "deletions",
+  "meta",
+  "materials",
+  "materialContents",
+];
 const snapshot = () => Promise.all(stores.map(store => getAll(store)));
 async function pending(store: SyncedStore, key: string | string[]) {
   const entry = await get<PendingUpdate>("pendingUpdates", [sid, store, JSON.stringify(key)]);
-  expect(entry).toEqual({ studentId: sid, store, key: JSON.stringify(key), revision: expect.stringMatching(/^[a-f0-9]{32}$/) });
+  expect(entry).toEqual({
+    studentId: sid,
+    store,
+    key: JSON.stringify(key),
+    revision: expect.stringMatching(/^[a-f0-9]{32}$/),
+  });
   return entry!;
 }
 
@@ -39,7 +68,9 @@ beforeEach(async () => {
   for (const store of stores) tx.objectStore(store).clear();
   await done;
 });
-afterEach(() => { vi.useRealTimers(); });
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("SYNC-07f-a2：通常DAO保存の未送信記録", () => {
   it("科目の作成と同一時刻の名称変更を記録する", async () => {
@@ -56,7 +87,12 @@ describe("SYNC-07f-a2：通常DAO保存の未送信記録", () => {
     const first = await pending("learningItems", "i1");
     await items.updateName("i1", "新");
     expect((await pending("learningItems", "i1")).revision).not.toBe(first.revision);
-    expect(await get("learningItems", "i1")).toMatchObject({ itemName: "新", subjectId: "s1", studentId: sid, updatedAt: at });
+    expect(await get("learningItems", "i1")).toMatchObject({
+      itemName: "新",
+      subjectId: "s1",
+      studentId: sid,
+      updatedAt: at,
+    });
   });
   it("空ノート作成と時計後退後の保存を記録する", async () => {
     const note = await notes.insertEmpty("i1", sid);
@@ -64,7 +100,9 @@ describe("SYNC-07f-a2：通常DAO保存の未送信記録", () => {
     expect(await get("notes", note.noteId)).toMatchObject({ parts: [], lastSavedAt: null });
     const earlier = "2020-01-01T00:00:00.000Z";
     vi.setSystemTime(new Date(earlier));
-    const saved = await notes.save(new Note({ ...note, parts: [new NotePart({ partId: "p1", text: "保存する内容" })] }));
+    const saved = await notes.save(
+      new Note({ ...note, parts: [new NotePart({ partId: "p1", text: "保存する内容" })] }),
+    );
     expect((await pending("notes", note.noteId)).revision).not.toBe(first.revision);
     expect(await get("notes", note.noteId)).toEqual(structuredClone(saved));
     expect(saved.updatedAt).toBe(earlier);
@@ -76,10 +114,22 @@ describe("SYNC-07f-a2：通常DAO保存の未送信記録", () => {
     expect(await get("prerequisites", ["i1", "i2"])).toMatchObject({ studentId: sid, updatedAt: at });
   });
   it("新規テストは問題を含む親行の版として記録する", async () => {
-    await tests.insert(new Test({ testId: "t1", studentId: sid, itemId: "i1", questions: [new Question({ questionId: "q1", number: 1, questionText: "問題", modelAnswer: "解答" })] }));
+    await tests.insert(
+      new Test({
+        testId: "t1",
+        studentId: sid,
+        itemId: "i1",
+        questions: [new Question({ questionId: "q1", number: 1, questionText: "問題", modelAnswer: "解答" })],
+      }),
+    );
     await pending("tests", "t1");
-    expect(await get("tests", "t1")).toMatchObject({ studentId: sid, questionCount: 1, attempts: [], updatedAt: at,
-      questions: [{ questionId: "q1", studentId: sid, testId: "t1", updatedAt: at }] });
+    expect(await get("tests", "t1")).toMatchObject({
+      studentId: sid,
+      questionCount: 1,
+      attempts: [],
+      updatedAt: at,
+      questions: [{ questionId: "q1", studentId: sid, testId: "t1", updatedAt: at }],
+    });
     expect(await getAll("pendingUpdates")).toHaveLength(1);
   });
   it("存在しない科目・学習項目の名称変更は何も記録しない", async () => {
@@ -91,27 +141,45 @@ describe("SYNC-07f-a2：通常DAO保存の未送信記録", () => {
   it("別所有者の科目と同一主キーなら保存・記録とも拒否する", async () => {
     await subjects.insert(new Subject({ subjectId: "s1", studentId: other, subjectName: "他の科目" }));
     const before = await snapshot();
-    await expect(subjects.insert(new Subject({ subjectId: "s1", studentId: sid }))).rejects.toThrow("所有者が一致しません");
+    await expect(subjects.insert(new Subject({ subjectId: "s1", studentId: sid }))).rejects.toThrow(
+      "所有者が一致しません",
+    );
     expect(await snapshot()).toEqual(before);
   });
   it("通常のノート保存で未送信記録書込後にabortしても旧内容と版を保持する", async () => {
     const note = await notes.insertEmpty("i1", sid);
     const before = await snapshot();
     const original = IDBObjectStore.prototype.put;
-    const spy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function(this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
+    const spy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (
+      this: IDBObjectStore,
+      value: unknown,
+      key?: IDBValidKey,
+    ) {
       const req = original.call(this, value, key);
-      if (this.name === "pendingUpdates") req.addEventListener("success", () => this.transaction.abort(), { once: true });
+      if (this.name === "pendingUpdates")
+        req.addEventListener("success", () => this.transaction.abort(), { once: true });
       return req;
     });
-    try { await expect(notes.save(new Note({ ...note, parts: [new NotePart({ partId: "p1", text: "変更" })] }))).rejects.toThrow(); }
-    finally { spy.mockRestore(); }
+    try {
+      await expect(
+        notes.save(new Note({ ...note, parts: [new NotePart({ partId: "p1", text: "変更" })] })),
+      ).rejects.toThrow();
+    } finally {
+      spy.mockRestore();
+    }
     expect(await snapshot()).toEqual(before);
   });
   it("受信置換・汎用put・metaは未送信記録を新規作成せず、送達不明の旧行も保護する", async () => {
     const local = new Subject({ subjectId: "s1", studentId: sid, updatedAt: at });
     await put("subjects", local);
     await put("meta", at, "lastSyncedAt:" + sid);
-    const incoming = { subjects: [new Subject({ ...local, subjectName: "受信" })], learningItems: [], prerequisites: [], notes: [], tests: [] };
+    const incoming = {
+      subjects: [new Subject({ ...local, subjectName: "受信" })],
+      learningItems: [],
+      prerequisites: [],
+      notes: [],
+      tests: [],
+    };
     const before = await snapshot();
     // 未送信記録がなくても内容不一致の旧行は上書きしない。
     expect(await replaceStudentData(sid, incoming)).toBe(false);

@@ -1,5 +1,5 @@
 // AiSummaryManager（Entity Manager／フロントエンド）：AIでノートをまとめる流れを担当する
-// 
+//
 // AIへの送信は services/ai.ts（JWT を付けて ApiController に HTTP で頼む）を使う
 //
 // 【このファイルで何が起きているか】
@@ -24,22 +24,31 @@ export interface SuggestionApplier {
 }
 
 export class AiSummaryManager {
-  constructor(private readonly sendContentManager: SendContentManager, private readonly noteManager: SuggestionApplier) {}
+  constructor(
+    private readonly sendContentManager: SendContentManager,
+    private readonly noteManager: SuggestionApplier,
+  ) {}
 
   /**
    * AIに送り、枠の種類ごとに振り分けた提案のリストを受け取る。
    * 1万文字を超えるときは SendContentManager の split() で分けて送る。同じ種類の既存の枠があれば、その枠の書き換えとして提案される
    */
   async summarize(content: SendContent, note: Note, frameTypes: FrameType[]): Promise<Suggestion[]> {
-    const frames = note.parts.filter(p => p.partType === PartType.FRAME).map(p => ({ id: p.partId, ft: (p.frameType ?? undefined) as FrameType | undefined }));
+    const frames = note.parts
+      .filter(p => p.partType === PartType.FRAME)
+      .map(p => ({ id: p.partId, ft: (p.frameType ?? undefined) as FrameType | undefined }));
     const all: Suggestion[] = [];
     for (const chunk of this.sendContentManager.split(content)) {
       const proposals = await organize(chunk, frameTypes, frames);
       for (const p of proposals) {
         const text = p.ft === "word" ? wordsToText(p.words ?? []) : p.text;
         const same = all.find(s => s.frameType === p.ft && s.targetPartId === (p.targetId ?? null));
-        if (same) same.content = `${same.content}\n${text}`; // 分けて送ったときは、同じ枠への提案を1つにまとめる
-        else all.push(new Suggestion({ targetPartId: p.targetId ?? null, frameType: p.ft, content: text, approved: true }));
+        if (same)
+          same.content = `${same.content}\n${text}`; // 分けて送ったときは、同じ枠への提案を1つにまとめる
+        else
+          all.push(
+            new Suggestion({ targetPartId: p.targetId ?? null, frameType: p.ft, content: text, approved: true }),
+          );
       }
     }
     return all;
@@ -50,6 +59,9 @@ export class AiSummaryManager {
    * 画面ではこれを下書きにして、学習画面の「保存」を押したときに本当に保存する（勝手に保存しないため）
    */
   mergeApproved(note: Note, suggestions: Suggestion[]): Note {
-    return this.noteManager.mergeSuggestions(note, suggestions.filter(s => s.approved));
+    return this.noteManager.mergeSuggestions(
+      note,
+      suggestions.filter(s => s.approved),
+    );
   }
 }

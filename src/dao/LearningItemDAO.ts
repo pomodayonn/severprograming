@@ -18,7 +18,8 @@ export class LearningItemDAO {
   }
   /** 学習項目を1つ返す（なければ null） */
   async findById(itemId: string): Promise<LearningItem | null> {
-    const r = await get<LearningItem>("learningItems", itemId); return r ? new LearningItem(r) : null;
+    const r = await get<LearningItem>("learningItems", itemId);
+    return r ? new LearningItem(r) : null;
   }
   /** 学習項目を追加する */
   async insert(item: LearningItem): Promise<void> {
@@ -27,7 +28,8 @@ export class LearningItemDAO {
   }
   /** 学習項目名を変える */
   async updateName(itemId: string, name: string): Promise<void> {
-    const i = await get<LearningItem>("learningItems", itemId); if (!i) return;
+    const i = await get<LearningItem>("learningItems", itemId);
+    if (!i) return;
     await putTracked("learningItems", new LearningItem({ ...i, itemName: name, updatedAt: now() })); // 11/23：ほかの保存と同じく beans で
   }
   /** 学習項目・関連行・資料本体・削除記録を同一トランザクションで処理する。 */

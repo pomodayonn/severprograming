@@ -17,7 +17,10 @@
 // PDF.js は「legacy 版」を使う。ふつうの版は最新のブラウザにしかない機能を使っていて、少し古い Chrome や Safari では PDF を開けないため
 import type { PDFPageProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 
-export interface OcrResult { text: string; failedPages: number[] }
+export interface OcrResult {
+  text: string;
+  failedPages: number[];
+}
 
 /** 読む言語。日本語と英語（講義資料には英単語も多いため） */
 const LANG = "jpn+eng";
@@ -36,7 +39,11 @@ const OCR_FILES = new URL(`${import.meta.env.BASE_URL}ocr/${__OCR_VERSION__}/`, 
  * @param kind       資料の種類（画像か PDF か。テキストファイルは文字起こしをしないので来ない）
  * @param onProgress 進み具合（0〜100）を受け取る関数
  */
-export async function transcribe(file: File, kind: "image" | "pdf", onProgress: (pct: number) => void): Promise<OcrResult> {
+export async function transcribe(
+  file: File,
+  kind: "image" | "pdf",
+  onProgress: (pct: number) => void,
+): Promise<OcrResult> {
   onProgress(0);
   try {
     const r = kind === "image" ? await readImage(file, onProgress) : await readPdf(file, onProgress);
@@ -57,7 +64,9 @@ async function readImage(file: File, onProgress: (pct: number) => void): Promise
     const text = tidy(await ocr.read(file));
     // 文字が1つも見つからなくても、空の .txt は作る（「修正」で自分で入力できるように）
     return { text, failedPages: text ? [] : [1] };
-  } finally { await ocr.close().catch(() => {}); }
+  } finally {
+    await ocr.close().catch(() => {});
+  }
 }
 
 // ---------- PDF ----------
@@ -68,28 +77,35 @@ async function readPdf(file: File, onProgress: (pct: number) => void): Promise<O
   const files = OCR_FILES + "pdfjs/";
   const task = pdfjs.getDocument({
     data: new Uint8Array(await file.arrayBuffer()),
-    cMapUrl: files + "cmaps/", cMapPacked: true, // 日本語の文字を正しく取り出すための表
-    standardFontDataUrl: files + "standard_fonts/", wasmUrl: files + "wasm/",
+    cMapUrl: files + "cmaps/",
+    cMapPacked: true, // 日本語の文字を正しく取り出すための表
+    standardFontDataUrl: files + "standard_fonts/",
+    wasmUrl: files + "wasm/",
   });
   const pdf = await task.promise;
 
-  const pages: string[] = [], failedPages: number[] = [];
+  const pages: string[] = [],
+    failedPages: number[] = [];
   let ocr: Ocr | null = null; // 画像として読むページが出てきたときだけ作る（作るのに時間がかかるため）
   try {
     for (let n = 1; n <= pdf.numPages; n++) {
       // 全体の進み具合 =（終わったページ数 + 今のページの進み具合）÷ 全ページ数
       const report = (r: number) => onProgress(Math.round(((n - 1 + r) / pdf.numPages) * 100));
-      let page: PDFPageProxy | null = null, text = "";
+      let page: PDFPageProxy | null = null,
+        text = "";
       try {
         page = await pdf.getPage(n);
         text = await pageText(page);
-        if (text.replace(/\s/g, "").length < MIN_TEXT) { // 文字のデータがほぼない → 画像にして読む
+        if (text.replace(/\s/g, "").length < MIN_TEXT) {
+          // 文字のデータがほぼない → 画像にして読む
           ocr ??= await openOcr();
           ocr.onRatio = report;
           const read = await ocr.read(await pageImage(page));
           if (read.trim()) text = read;
         }
-      } catch { /* このページは読めなかった（下で failedPages に入る） */ }
+      } catch {
+        /* このページは読めなかった（下で failedPages に入る） */
+      }
       text = tidy(text);
       if (!text) failedPages.push(n);
       pages.push(`【${n}ページ】\n${text}`);
@@ -113,7 +129,10 @@ const JA_SPACE = new RegExp(`(?<=[${JA}])[ \\t]+(?=[${JA}])`, "gu");
 const RADICAL = /[\u2F00-\u2FDF]/gu;
 
 function tidy(text: string): string {
-  return text.replace(RADICAL, c => c.normalize("NFKC")).replace(JA_SPACE, "").trim();
+  return text
+    .replace(RADICAL, c => c.normalize("NFKC"))
+    .replace(JA_SPACE, "")
+    .trim();
 }
 
 /** PDF のページに入っている文字のデータを、そのまま取り出す */
@@ -146,15 +165,19 @@ async function openOcr(): Promise<Ocr> {
   const ocr: Ocr = {
     onRatio: () => {},
     read: async image => (await worker.recognize(image)).data.text,
-    close: async () => { await worker.terminate(); },
+    close: async () => {
+      await worker.terminate();
+    },
   };
   const worker = await createWorker(LANG, undefined, {
     // どこからファイルを取るか（書かないと jsDelivr から取ってしまう）
     workerPath: OCR_FILES + "tesseract/worker.min.js", // 作業員のプログラム
-    corePath: OCR_FILES + "tesseract-core",            // 本体（ブラウザに合う1つを自動で選ぶ）
-    langPath: OCR_FILES + "lang",                      // 学習データ（jpn・eng）
+    corePath: OCR_FILES + "tesseract-core", // 本体（ブラウザに合う1つを自動で選ぶ）
+    langPath: OCR_FILES + "lang", // 学習データ（jpn・eng）
     // logger は Tesseract.js が「今ここまで進んだ」と知らせてくる窓口。文字を読んでいる最中の進み具合だけ使う
-    logger: m => { if (m.status === "recognizing text") ocr.onRatio(m.progress); },
+    logger: m => {
+      if (m.status === "recognizing text") ocr.onRatio(m.progress);
+    },
   });
   return ocr;
 }

@@ -1,44 +1,23 @@
 // AI-04・TEST-04：記述テストの生成問題数の保証
 // AI通信・認証・DBをモック化して検証する。
 
-import {
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import {
-  readEssay,
-} from "../../server/src/service/AiPrompts.js";
+import { readEssay } from "../../server/src/service/AiPrompts.js";
 
-import {
-  AiService,
-} from "../../server/src/boundary/AiService.js";
+import { AiService } from "../../server/src/boundary/AiService.js";
 
-import {
-  ApiController,
-} from "../../server/src/controller/ApiController.js";
+import { ApiController } from "../../server/src/controller/ApiController.js";
 
-import {
-  TestManager,
-} from "../../src/managers/TestManager";
+import { TestManager } from "../../src/managers/TestManager";
 
-import type {
-  TestDAO,
-} from "../../src/dao/TestDAO";
+import type { TestDAO } from "../../src/dao/TestDAO";
 
-import {
-  Test,
-} from "../../src/beans/Test";
+import { Test } from "../../src/beans/Test";
 
-import {
-  SendContent,
-} from "../../src/beans/SendContent";
+import { SendContent } from "../../src/beans/SendContent";
 
-import {
-  makeEssay,
-} from "../../src/services/ai";
+import { makeEssay } from "../../src/services/ai";
 
 vi.mock("../../src/services/ai", () => ({
   explain: vi.fn(),
@@ -59,30 +38,23 @@ const reply = (count: number) =>
 
 describe("AI-04：バックエンドの生成問題数検証", () => {
   it("指定数の問題を正常に取得できる", () => {
-    expect(readEssay(reply(5), 5))
-      .toEqual(questions(5));
+    expect(readEssay(reply(5), 5)).toEqual(questions(5));
   });
 
   it("問題数が不足している場合は拒否する", () => {
-    expect(() => readEssay(reply(3), 5))
-      .toThrow("問題数が不足");
+    expect(() => readEssay(reply(3), 5)).toThrow("問題数が不足");
   });
 
   it("無効な問題を除いた結果が不足していれば拒否する", () => {
     const invalid = JSON.stringify({
-      questions: [
-        ...questions(4),
-        { q: "問題5", a: " " },
-      ],
+      questions: [...questions(4), { q: "問題5", a: " " }],
     });
 
-    expect(() => readEssay(invalid, 5))
-      .toThrow("問題数が不足");
+    expect(() => readEssay(invalid, 5)).toThrow("問題数が不足");
   });
 
   it("問題数が多い場合は指定数までにする", () => {
-    expect(readEssay(reply(7), 5))
-      .toEqual(questions(5));
+    expect(readEssay(reply(7), 5)).toEqual(questions(5));
   });
 
   it("問題数が不足した場合は次のAIを試す", async () => {
@@ -103,17 +75,16 @@ describe("AI-04：バックエンドの生成問題数検証", () => {
 
       const service = new AiService(
         [first, second],
-        [{
-          name: "test",
-          maxChars: 100000,
-          providers: ["first", "second"],
-        }]
+        [
+          {
+            name: "test",
+            maxChars: 100000,
+            providers: ["first", "second"],
+          },
+        ],
       );
 
-      const result = await service.send(
-        "問題を5問作ってください",
-        r => readEssay(r, 5)
-      );
+      const result = await service.send("問題を5問作ってください", r => readEssay(r, 5));
 
       expect(first.send).toHaveBeenCalledOnce();
       expect(second.send).toHaveBeenCalledOnce();
@@ -123,12 +94,10 @@ describe("AI-04：バックエンドの生成問題数検証", () => {
       expect(warnLog).toHaveBeenCalledTimes(1);
       expect(warnLog).toHaveBeenCalledWith(
         expect.stringMatching(/^\[AI\] first：.*で失敗。次を試します:$/),
-        expect.stringContaining("問題数が不足")
+        expect.stringContaining("問題数が不足"),
       );
       expect(successLog).toHaveBeenCalledTimes(1);
-      expect(successLog).toHaveBeenCalledWith(
-        expect.stringMatching(/^\[AI\] second：.*で成功$/)
-      );
+      expect(successLog).toHaveBeenCalledWith(expect.stringMatching(/^\[AI\] second：.*で成功$/));
     } finally {
       successLog.mockRestore();
       warnLog.mockRestore();
@@ -146,11 +115,13 @@ describe("AI-04：バックエンドの生成問題数検証", () => {
 
       const service = new AiService(
         [provider],
-        [{
-          name: "test",
-          maxChars: 100000,
-          providers: ["test-ai"],
-        }]
+        [
+          {
+            name: "test",
+            maxChars: 100000,
+            providers: ["test-ai"],
+          },
+        ],
       );
 
       const usage = {
@@ -164,11 +135,10 @@ describe("AI-04：バックエンドの生成問題数検証", () => {
 
       const controller = new ApiController(
         {
-          verify: vi.fn()
-            .mockResolvedValue("student-1"),
+          verify: vi.fn().mockResolvedValue("student-1"),
         },
         usage,
-        service
+        service,
       );
 
       const res = {
@@ -188,35 +158,27 @@ describe("AI-04：バックエンドの生成問題数検証", () => {
             count: 5,
           },
         },
-        res
+        res,
       );
 
-      expect(usage.reserve)
-        .toHaveBeenCalledWith("student-1", 1);
+      expect(usage.reserve).toHaveBeenCalledWith("student-1", 1);
 
-      expect(usage.release)
-        .toHaveBeenCalledWith(
-          "student-1",
-          "2026-11-28",
-          1
-        );
+      expect(usage.release).toHaveBeenCalledWith("student-1", "2026-11-28", 1);
 
-      expect(res.status)
-        .toHaveBeenCalledWith(503);
+      expect(res.status).toHaveBeenCalledWith(503);
 
-      expect(res.json)
-        .toHaveBeenCalledWith(
-          expect.objectContaining({
-            error: expect.objectContaining({
-              code: "AI_UNAVAILABLE",
-            }),
-          })
-        );
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          error: expect.objectContaining({
+            code: "AI_UNAVAILABLE",
+          }),
+        }),
+      );
 
       expect(warnLog).toHaveBeenCalledTimes(1);
       expect(warnLog).toHaveBeenCalledWith(
         expect.stringMatching(/^\[AI\] test-ai：.*で失敗。次を試します:$/),
-        expect.stringContaining("問題数が不足")
+        expect.stringContaining("問題数が不足"),
       );
     } finally {
       warnLog.mockRestore();
@@ -236,8 +198,7 @@ function setupManager() {
   };
 
   const sync = {
-    pushChanges: vi.fn()
-      .mockResolvedValue(undefined),
+    pushChanges: vi.fn().mockResolvedValue(undefined),
   };
 
   const manager = new TestManager(
@@ -245,7 +206,7 @@ function setupManager() {
     {
       getWords: vi.fn().mockResolvedValue([]),
     },
-    sync
+    sync,
   );
 
   const create = () =>
@@ -255,7 +216,7 @@ function setupManager() {
       new SendContent({
         text: "テスト用の学習資料",
       }),
-      5
+      5,
     );
 
   return {
@@ -269,11 +230,9 @@ describe("TEST-04：不完全な記述テストの保存防止", () => {
   it("問題数が不足した場合は保存も同期もしない", async () => {
     const { dao, sync, create } = setupManager();
 
-    vi.mocked(makeEssay)
-      .mockResolvedValue(questions(3));
+    vi.mocked(makeEssay).mockResolvedValue(questions(3));
 
-    await expect(create())
-      .rejects.toThrow("有効な問題を生成できません");
+    await expect(create()).rejects.toThrow("有効な問題を生成できません");
 
     expect(dao.insert).not.toHaveBeenCalled();
     expect(sync.pushChanges).not.toHaveBeenCalled();
@@ -282,13 +241,9 @@ describe("TEST-04：不完全な記述テストの保存防止", () => {
   it("空の模範解答が含まれている場合は保存しない", async () => {
     const { dao, sync, create } = setupManager();
 
-    vi.mocked(makeEssay).mockResolvedValue([
-      ...questions(4),
-      { q: "問題5", a: " " },
-    ]);
+    vi.mocked(makeEssay).mockResolvedValue([...questions(4), { q: "問題5", a: " " }]);
 
-    await expect(create())
-      .rejects.toThrow("有効な問題を生成できません");
+    await expect(create()).rejects.toThrow("有効な問題を生成できません");
 
     expect(dao.insert).not.toHaveBeenCalled();
     expect(sync.pushChanges).not.toHaveBeenCalled();
@@ -297,16 +252,14 @@ describe("TEST-04：不完全な記述テストの保存防止", () => {
   it("指定された問題数を満たした場合は保存する", async () => {
     const { dao, sync, create } = setupManager();
 
-    vi.mocked(makeEssay)
-      .mockResolvedValue(questions(5));
+    vi.mocked(makeEssay).mockResolvedValue(questions(5));
 
     const result = await create();
 
     expect(result.questionCount).toBe(5);
     expect(result.questions).toHaveLength(5);
 
-    expect(result.questions.map(q => q.number))
-      .toEqual([1, 2, 3, 4, 5]);
+    expect(result.questions.map(q => q.number)).toEqual([1, 2, 3, 4, 5]);
 
     expect(dao.insert).toHaveBeenCalledOnce();
     expect(sync.pushChanges).toHaveBeenCalledOnce();

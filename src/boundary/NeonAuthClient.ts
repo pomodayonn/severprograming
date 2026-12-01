@@ -45,7 +45,12 @@ interface NeonAuth {
   signOut(): Promise<unknown>;
   getSession(): Promise<NeonRes<{ user: NeonUser; session: NeonSession }>>;
 }
-const toStudent = (u: NeonUser): Student => new Student({ studentId: u.id, mail: u.email, registeredAt: u.createdAt ? new Date(u.createdAt).toISOString() : now() });
+const toStudent = (u: NeonUser): Student =>
+  new Student({
+    studentId: u.id,
+    mail: u.email,
+    registeredAt: u.createdAt ? new Date(u.createdAt).toISOString() : now(),
+  });
 
 export class NeonAuthClient {
   private client: NeonAuth | null = null;
@@ -54,7 +59,9 @@ export class NeonAuthClient {
   constructor(private readonly url?: string) {}
 
   /** Neon Auth の URL が設定されているか（false ならログインも同期もできない） */
-  get neon(): boolean { return !!this.url; }
+  get neon(): boolean {
+    return !!this.url;
+  }
 
   /** 登録する */
   async signUp(email: string, password: string): Promise<AuthResult> {
@@ -62,7 +69,9 @@ export class NeonAuthClient {
     try {
       const r = await (await this.auth()).signUp.email({ name: email.split("@")[0] || "User", email, password });
       return r.error || !r.data ? this.fail(r.error ?? {}, "up") : { ok: true, student: toStudent(r.data.user) };
-    } catch (e) { return this.failThrown(e, "up"); }
+    } catch (e) {
+      return this.failThrown(e, "up");
+    }
   }
 
   /** ログインする */
@@ -71,33 +80,52 @@ export class NeonAuthClient {
     try {
       const r = await (await this.auth()).signIn.email({ email, password });
       return r.error || !r.data ? this.fail(r.error ?? {}, "in") : { ok: true, student: toStudent(r.data.user) };
-    } catch (e) { return this.failThrown(e, "in"); }
+    } catch (e) {
+      return this.failThrown(e, "in");
+    }
   }
 
   /** Google でログインする（Neon の管理画面で Google ログインを有効にしておく）。ページが Google に移動し、戻ってきたら getSession で分かる */
   async signInWithGoogle(): Promise<void> {
     if (!this.neon) return; // 設定がないときは何もしない
-    await (await this.auth()).signIn.social({ provider: "google", callbackURL: window.location.origin + window.location.pathname });
+    await (await this.auth()).signIn.social({
+      provider: "google",
+      callbackURL: window.location.origin + window.location.pathname,
+    });
   }
 
   /** ログアウトする */
   async signOut(): Promise<void> {
     if (!this.neon) return;
-    try { await (await this.auth()).signOut(); } catch { /* 端末側はログアウト扱いにする */ }
+    try {
+      await (await this.auth()).signOut();
+    } catch {
+      /* 端末側はログアウト扱いにする */
+    }
   }
 
   /** 今ログインしている学生を返す。いなければ null */
   async getSession(): Promise<Student | null> {
     if (!this.neon) return null;
-    try { const r = await (await this.auth()).getSession(); return r.data?.user ? toStudent(r.data.user) : null; } catch { return null; }
+    try {
+      const r = await (await this.auth()).getSession();
+      return r.data?.user ? toStudent(r.data.user) : null;
+    } catch {
+      return null;
+    }
   }
 
   /** サーバー（Render）に送る JWT（getSession() の session.token）。ログインしていなければ null */
   async getAccessToken(): Promise<string | null> {
     if (!this.neon) return null;
-    try { const r = await (await this.auth()).getSession(); return r.data?.session?.token ?? null; } catch { return null; }
+    try {
+      const r = await (await this.auth()).getSession();
+      return r.data?.session?.token ?? null;
+    } catch {
+      return null;
+    }
   }
-    /**
+  /**
    * 学生IDとアクセストークンを
    * 同一の認証応答から取得する。
    */
@@ -105,9 +133,7 @@ export class NeonAuthClient {
     if (!this.neon) return null;
 
     try {
-      const r = await (
-        await this.auth()
-      ).getSession();
+      const r = await (await this.auth()).getSession();
 
       if (r.error) return null;
 
@@ -133,11 +159,24 @@ export class NeonAuthClient {
     try {
       const r = await (await this.auth()).getSession();
       if (r.error || !r.data) return null;
-      const sid = r.data.user?.id, session = r.data.session;
-      if (typeof sid !== "string" || !sid.trim() || !session || session.userId !== sid ||
-          typeof session.id !== "string" || !session.id.trim() || typeof session.token !== "string" || !session.token.trim() || session.id === session.token) return null;
+      const sid = r.data.user?.id,
+        session = r.data.session;
+      if (
+        typeof sid !== "string" ||
+        !sid.trim() ||
+        !session ||
+        session.userId !== sid ||
+        typeof session.id !== "string" ||
+        !session.id.trim() ||
+        typeof session.token !== "string" ||
+        !session.token.trim() ||
+        session.id === session.token
+      )
+        return null;
       return { studentId: sid, sessionId: session.id, token: session.token };
-    } catch { return null; }
+    } catch {
+      return null;
+    }
   }
 
   /** 既存ログアウト用。認証エラーを未ログインへ変換しない。世代IDのない旧環境はnullで区別。 */
@@ -147,17 +186,32 @@ export class NeonAuthClient {
       const r = await (await this.auth()).getSession();
       if (r.error) throw new Error(MSG.net);
       if (!r.data) return null;
-      const u = r.data.user, session = r.data.session;
-      if (!u || typeof u.id !== "string" || !u.id.trim() || !session ||
-          (session.userId !== undefined && session.userId !== u.id)) throw new Error(MSG.net);
-      const sessionId = session.userId === u.id && typeof session.id === "string" && !!session.id.trim() && session.id !== session.token ? session.id : null;
+      const u = r.data.user,
+        session = r.data.session;
+      if (
+        !u ||
+        typeof u.id !== "string" ||
+        !u.id.trim() ||
+        !session ||
+        (session.userId !== undefined && session.userId !== u.id)
+      )
+        throw new Error(MSG.net);
+      const sessionId =
+        session.userId === u.id && typeof session.id === "string" && !!session.id.trim() && session.id !== session.token
+          ? session.id
+          : null;
       return { student: toStudent(u), sessionId };
-    } catch { throw new Error(MSG.net); }
+    } catch {
+      throw new Error(MSG.net);
+    }
   }
 
   // ---------- ここから private ----------
   private async auth(): Promise<NeonAuth> {
-    if (!this.client) { const { createAuthClient } = await import("@neon/neon-js/auth"); this.client = createAuthClient(this.url!) as unknown as NeonAuth; }
+    if (!this.client) {
+      const { createAuthClient } = await import("@neon/neon-js/auth");
+      this.client = createAuthClient(this.url!) as unknown as NeonAuth;
+    }
     return this.client;
   }
   /**
@@ -167,7 +221,8 @@ export class NeonAuthClient {
    */
   private failThrown(e: unknown, kind: "in" | "up"): AuthResult {
     const x = (e ?? {}) as { name?: string; status?: number; code?: string; message?: string };
-    if (typeof x.status === "number" || x.name === "AuthApiError") return this.fail({ status: x.status ?? 400, code: x.code, message: x.message }, kind);
+    if (typeof x.status === "number" || x.name === "AuthApiError")
+      return this.fail({ status: x.status ?? 400, code: x.code, message: x.message }, kind);
     return { ok: false, error: MSG.net };
   }
   private fail(e: NonNullable<NeonRes<unknown>["error"]>, kind: "in" | "up"): AuthResult {

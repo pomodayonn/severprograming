@@ -25,5 +25,7 @@ export class Note {
   updatedAt: DateTime = "";
 
   /** 渡した分だけ値を入れて作る。例：new Note({ noteId: "..." }) */
-  constructor(init?: Partial<Note>) { Object.assign(this, init); }
+  constructor(init?: Partial<Note>) {
+    Object.assign(this, init);
+  }
 }

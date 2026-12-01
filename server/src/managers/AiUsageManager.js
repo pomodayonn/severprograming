@@ -32,7 +32,7 @@ export class AiUsageManager {
     return Math.max(0, DAILY_LIMIT - usage.count);
   }
 
-    /**
+  /**
    * AIを呼ぶ前に calls 回分を予約する。残りが足りなければ null。
    * 「残りを確かめる」と「足す」を DB の1文（AiUsageDAO.reserve）でやるので、
    * 同じ学生のリクエストがほぼ同時に来ても上限を超えない（Java の synchronized の代わりを DB がしてくれる）
@@ -43,7 +43,6 @@ export class AiUsageManager {
     const count = await this.aiUsageDAO.reserve(studentId, useDate, calls, DAILY_LIMIT);
     return count === null ? null : { useDate, remaining: Math.max(0, DAILY_LIMIT - count) };
   }
-
 
   /** AIが失敗したとき、予約した分を戻す。useDate は reserve が返した日付（夜12時をまたいでも、予約した日の分を戻すため） */
   async release(studentId, useDate, calls) {

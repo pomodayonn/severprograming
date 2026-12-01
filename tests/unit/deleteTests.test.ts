@@ -17,7 +17,14 @@ function fakeDao(ids: string[]) {
   };
   return { store, manager: new TestManager(dao as unknown as TestDAO, null as never, null) };
 }
-const errorOf = async (f: () => Promise<unknown>) => { try { await f(); return ""; } catch (e) { return (e as Error).message; } };
+const errorOf = async (f: () => Promise<unknown>) => {
+  try {
+    await f();
+    return "";
+  } catch (e) {
+    return (e as Error).message;
+  }
+};
 
 describe("deleteTests：テストを消す", () => {
   it("1つ消せる", async () => {

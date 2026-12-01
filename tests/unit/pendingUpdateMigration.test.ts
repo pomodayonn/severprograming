@@ -25,7 +25,8 @@ it("v2からv3への追加移行は旧9ストアの行を保持し、送達状�
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
-  const sid = "student-a", at = "2026-11-25T00:00:00.000Z";
+  const sid = "student-a",
+    at = "2026-11-25T00:00:00.000Z";
   const fixtures = [
     ["subjects", { subjectId: "s1", studentId: sid, updatedAt: at }],
     ["learningItems", { itemId: "i1", subjectId: "s1", studentId: sid }],
@@ -38,7 +39,10 @@ it("v2からv3への追加移行は旧9ストアの行を保持し、送達状�
     ["meta", at, "lastSyncedAt:" + sid],
   ] as const;
   try {
-    const tx = old.transaction(fixtures.map(([store]) => store), "readwrite");
+    const tx = old.transaction(
+      fixtures.map(([store]) => store),
+      "readwrite",
+    );
     const done = new Promise<void>((resolve, reject) => {
       tx.oncomplete = () => resolve();
       tx.onabort = () => reject(tx.error ?? new Error("aborted"));
@@ -48,10 +52,14 @@ it("v2からv3への追加移行は旧9ストアの行を保持し、送達状�
       else tx.objectStore(store).put(value, key);
     }
     await done;
-  } finally { old.close(); }
+  } finally {
+    old.close();
+  }
   const db = await openDb();
   expect(db.version).toBe(3);
-  expect(Array.from(db.objectStoreNames).sort()).toEqual([...fixtures.map(([store]) => store), "pendingUpdates"].sort());
+  expect(Array.from(db.objectStoreNames).sort()).toEqual(
+    [...fixtures.map(([store]) => store), "pendingUpdates"].sort(),
+  );
   for (const [store, value] of fixtures) expect(await getAll(store)).toEqual([value]);
   expect(await get("meta", "lastSyncedAt:" + sid)).toBe(at);
   expect(await get("materialContents", "m1")).toBe("旧資料");

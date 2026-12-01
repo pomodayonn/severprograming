@@ -28,5 +28,7 @@ export class Attempt {
   updatedAt: DateTime = "";
 
   /** 渡した分だけ値を入れて作る。例：new Attempt({ attemptId: "..." }) */
-  constructor(init?: Partial<Attempt>) { Object.assign(this, init); }
+  constructor(init?: Partial<Attempt>) {
+    Object.assign(this, init);
+  }
 }

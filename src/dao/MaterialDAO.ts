@@ -1,5 +1,5 @@
 // MaterialDAO（DAO／フロントエンド）：資料と文字起こしを端末（IndexedDB）に保存する。サーバーには送らない
-// 
+//
 //
 // 【このファイルで何が起きているか】
 // 資料（情報は materials、ファイルの中身は materialContents）を、端末の IndexedDB（dao/idb.ts）に保存したり読み出したりする係（DAO）です。
@@ -8,13 +8,7 @@
 // 資料は大きいので Neon には送らない（この端末だけ）
 import { Material } from "../beans/Material";
 import { now } from "../beans/DateTime";
-import {
-  get,
-  getAllBy,
-  putMaterialWithContent,
-  deleteMaterialWithContent,
-  updateMaterialText,
-} from "./idb";
+import { get, getAllBy, putMaterialWithContent, deleteMaterialWithContent, updateMaterialText } from "./idb";
 
 export class MaterialDAO {
   /** その学習項目（ストレージ）の資料を、追加した順に返す */
@@ -24,20 +18,16 @@ export class MaterialDAO {
   }
   /** 資料を1つ返す（なければ null） */
   async findById(materialId: string): Promise<Material | null> {
-    const r = await get<Material>("materials", materialId); return r ? new Material(r) : null;
+    const r = await get<Material>("materials", materialId);
+    return r ? new Material(r) : null;
   }
   /** 資料の中身（画像・PDF は Blob、テキスト・文字起こしは文字列）を返す */
   async findContent(materialId: string): Promise<Blob | string | null> {
     return (await get<Blob | string>("materialContents", materialId)) ?? null;
   }
   /** 資料情報とファイル本体を同時に保存する */
-  async insert(
-    material: Material,
-    content: Blob | string
-  ): Promise<void> {
-    const size = typeof content === "string"
-      ? new Blob([content]).size
-      : content.size;
+  async insert(material: Material, content: Blob | string): Promise<void> {
+    const size = typeof content === "string" ? new Blob([content]).size : content.size;
 
     await putMaterialWithContent(
       new Material({
@@ -45,14 +35,11 @@ export class MaterialDAO {
         fileSize: material.fileSize || size,
         addedAt: material.addedAt || now(),
       }),
-      content
+      content,
     );
   }
-   /** 文字起こしの内容と資料情報を同時に更新する */
-  async updateText(
-    materialId: string,
-    text: string
-  ): Promise<void> {
+  /** 文字起こしの内容と資料情報を同時に更新する */
+  async updateText(materialId: string, text: string): Promise<void> {
     await updateMaterialText(materialId, text);
   }
   /** 資料情報とファイル本体を同時に削除する */

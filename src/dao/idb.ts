@@ -13,12 +13,27 @@ import type { Link } from "../lib/logic";
 import type { Test } from "../beans/Test";
 import type { Subject } from "../beans/Subject";
 import type { Note } from "../beans/Note";
-import { atomicTestBaselineKey, atomicTestBaselinePrefix, collectAtomicTestBaselines, type AtomicTestBaselines } from "../lib/atomicTestBaseline";
+import {
+  atomicTestBaselineKey,
+  atomicTestBaselinePrefix,
+  collectAtomicTestBaselines,
+  type AtomicTestBaselines,
+} from "../lib/atomicTestBaseline";
 // 前に使っていた "runndesu" という名前のデータベースは、services/db.ts の removeOldData() が消している
 export const DB_NAME = "runndesu-data";
 const DB_VERSION = 3; // SYNC-07f-a1: 未送信管理ストアの追加（開発ブランチのみ）
 
-export type StoreName = "subjects" | "learningItems" | "prerequisites" | "notes" | "tests" | "materials" | "materialContents" | "deletions" | "meta" | "pendingUpdates";
+export type StoreName =
+  | "subjects"
+  | "learningItems"
+  | "prerequisites"
+  | "notes"
+  | "tests"
+  | "materials"
+  | "materialContents"
+  | "deletions"
+  | "meta"
+  | "pendingUpdates";
 
 let opening: Promise<IDBDatabase> | null = null;
 
@@ -50,17 +65,34 @@ export function openDb(): Promise<IDBDatabase> {
     req.onsuccess = () => {
       const db = req.result;
       // ほかのタブで新しい版に上げるとき・データベースを消すときは、閉じて次回開き直す
-      db.onversionchange = () => { db.close(); opening = null; };
-      db.onclose = () => { opening = null; };
+      db.onversionchange = () => {
+        db.close();
+        opening = null;
+      };
+      db.onclose = () => {
+        opening = null;
+      };
       resolve(db);
     };
-    req.onerror = () => { opening = null; reject(req.error); };
+    req.onerror = () => {
+      opening = null;
+      reject(req.error);
+    };
   });
   return opening;
 }
 
-const wrap = <T>(req: IDBRequest<T>) => new Promise<T>((resolve, reject) => { req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error); });
-const done = (tx: IDBTransaction) => new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); });
+const wrap = <T>(req: IDBRequest<T>) =>
+  new Promise<T>((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+const done = (tx: IDBTransaction) =>
+  new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
 
 /** 1件読む */
 export async function get<T>(store: StoreName, key: IDBValidKey): Promise<T | undefined> {
@@ -128,7 +160,16 @@ export async function readTrackedPushSnapshot(studentId: string): Promise<Deleti
     throw new Error("送信対象の所有者を確認できません");
   }
   const db = await openDb();
-  const stores: StoreName[] = ["subjects", "learningItems", "prerequisites", "notes", "tests", "deletions", "pendingUpdates", "meta"];
+  const stores: StoreName[] = [
+    "subjects",
+    "learningItems",
+    "prerequisites",
+    "notes",
+    "tests",
+    "deletions",
+    "pendingUpdates",
+    "meta",
+  ];
   const tx = db.transaction(stores, "readonly");
   const completed = new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve();
@@ -138,7 +179,19 @@ export async function readTrackedPushSnapshot(studentId: string): Promise<Deleti
   // ルート行と全削除ログは全件、従来のログと未送信版は指定学生の索引から取得する。
   // 時刻・版・孤立記録による選別はここでは行わない。
   const journals = atomicJournalReads(tx);
-  const [subjects, learningItems, prerequisites, notes, tests, deletions, allDeletions, pendingUpdates, subjectBases, itemBases, testBases] = await Promise.all([
+  const [
+    subjects,
+    learningItems,
+    prerequisites,
+    notes,
+    tests,
+    deletions,
+    allDeletions,
+    pendingUpdates,
+    subjectBases,
+    itemBases,
+    testBases,
+  ] = await Promise.all([
     read<Subject>("subjects"),
     read<LearningItem>("learningItems"),
     read<Prerequisite>("prerequisites"),
@@ -150,37 +203,49 @@ export async function readTrackedPushSnapshot(studentId: string): Promise<Deleti
     wrap(tx.objectStore("meta").get(rootSyncBasesKey(studentId, "subjects"))) as Promise<unknown>,
     wrap(tx.objectStore("meta").get(rootSyncBasesKey(studentId, "learningItems"))) as Promise<unknown>,
     wrap(tx.objectStore("meta").get(testSyncBasesKey(studentId))) as Promise<unknown>,
-    wrap(journals.keys), wrap(journals.values),
+    wrap(journals.keys),
+    wrap(journals.values),
     completed,
   ]);
   // 旧送信経路・競合確認は未確定操作と混在させない。同一読取txの結果を使用する。
-  if (!atomicJournalAllows(journals, studentId)) throw new Error("未確定の一括保存操作があるため従来の同期を保留しました");
-  return { subjects, learningItems, prerequisites, notes, tests, deletions, pendingUpdates, allDeletions, rootSyncBases: { subjects: subjectBases, learningItems: itemBases }, testSyncBases: testBases };
+  if (!atomicJournalAllows(journals, studentId))
+    throw new Error("未確定の一括保存操作があるため従来の同期を保留しました");
+  return {
+    subjects,
+    learningItems,
+    prerequisites,
+    notes,
+    tests,
+    deletions,
+    pendingUpdates,
+    allDeletions,
+    rootSyncBases: { subjects: subjectBases, learningItems: itemBases },
+    testSyncBases: testBases,
+  };
 }
 
 /** 保存する（同じキーがあれば上書き）。key は keyPath がない入れ物だけで使う */
 export async function put(store: StoreName, value: unknown, key?: IDBValidKey): Promise<void> {
-  const db = await openDb(); const tx = db.transaction(store, "readwrite");
-  tx.objectStore(store).put(structuredClone(value), key); return done(tx);
+  const db = await openDb();
+  const tx = db.transaction(store, "readwrite");
+  tx.objectStore(store).put(structuredClone(value), key);
+  return done(tx);
 }
 /** まとめて保存する */
 export async function putMany(store: StoreName, values: unknown[]): Promise<void> {
   if (!values.length) return;
-  const db = await openDb(); const tx = db.transaction(store, "readwrite"); const os = tx.objectStore(store);
-  values.forEach(v => os.put(structuredClone(v))); return done(tx);
+  const db = await openDb();
+  const tx = db.transaction(store, "readwrite");
+  const os = tx.objectStore(store);
+  values.forEach(v => os.put(structuredClone(v)));
+  return done(tx);
 }
 /** 同期管理用meta専用。同期行・削除ログ・資料は専用の原子化処理を使う。 */
-export async function del(
-  store: "meta",
-  key: IDBValidKey | IDBKeyRange
-): Promise<void> {
+export async function del(store: "meta", key: IDBValidKey | IDBKeyRange): Promise<void> {
   if (store !== "meta") throw new Error("meta以外の直接削除はできません");
   const db = await openDb();
 
-  const tx = db.transaction(
-    store,
-    "readwrite"
-  );
+  const tx = db.transaction(store, "readwrite");
 
   tx.objectStore(store).delete(key);
 
@@ -190,25 +255,17 @@ export async function del(
  * 資料情報とファイル本体を同時に保存する。
  * 所有者は端末に保存されている学習項目から取得する。
  */
-export async function putMaterialWithContent(
-  material: Material,
-  content: Blob | string
-): Promise<void> {
+export async function putMaterialWithContent(material: Material, content: Blob | string): Promise<void> {
   const db = await openDb();
 
-  const tx = db.transaction(
-    ["learningItems", "materials", "materialContents"],
-    "readwrite"
-  );
+  const tx = db.transaction(["learningItems", "materials", "materialContents"], "readwrite");
 
   let missingOwner = false;
 
-  const req = tx.objectStore("learningItems")
-    .get(material.itemId);
+  const req = tx.objectStore("learningItems").get(material.itemId);
 
   req.onsuccess = () => {
-    const item = req.result as
-      { studentId: string } | undefined;
+    const item = req.result as { studentId: string } | undefined;
 
     if (!item?.studentId) {
       missingOwner = true;
@@ -220,22 +277,17 @@ export async function putMaterialWithContent(
       structuredClone({
         ...material,
         studentId: item.studentId,
-      })
+      }),
     );
 
-    tx.objectStore("materialContents").put(
-      structuredClone(content),
-      material.materialId
-    );
+    tx.objectStore("materialContents").put(structuredClone(content), material.materialId);
   };
 
   try {
     await done(tx);
   } catch (e) {
     if (missingOwner) {
-      throw new Error(
-        "資料の学習項目または所有者が見つかりません"
-      );
+      throw new Error("資料の学習項目または所有者が見つかりません");
     }
 
     throw e;
@@ -243,21 +295,14 @@ export async function putMaterialWithContent(
 }
 
 /** 資料情報とファイル本体を同時に削除する */
-export async function deleteMaterialWithContent(
-  materialId: string
-): Promise<void> {
+export async function deleteMaterialWithContent(materialId: string): Promise<void> {
   const db = await openDb();
 
-  const tx = db.transaction(
-    ["materials", "materialContents"],
-    "readwrite"
-  );
+  const tx = db.transaction(["materials", "materialContents"], "readwrite");
 
   tx.objectStore("materials").delete(materialId);
 
-  tx.objectStore("materialContents").delete(
-    materialId
-  );
+  tx.objectStore("materialContents").delete(materialId);
 
   await done(tx);
 }
@@ -266,16 +311,10 @@ export async function deleteMaterialWithContent(
  * 文字起こしの内容と資料情報を同時に更新する。
  * 読み込み・存在確認・更新を同一トランザクションで行う。
  */
-export async function updateMaterialText(
-  materialId: string,
-  text: string
-): Promise<void> {
+export async function updateMaterialText(materialId: string, text: string): Promise<void> {
   const db = await openDb();
 
-  const tx = db.transaction(
-    ["materials", "materialContents"],
-    "readwrite"
-  );
+  const tx = db.transaction(["materials", "materialContents"], "readwrite");
 
   const materials = tx.objectStore("materials");
   const contents = tx.objectStore("materialContents");
@@ -292,13 +331,8 @@ export async function updateMaterialText(
         throw new Error("資料が見つかりません");
       }
 
-      if (
-        material.fileType !== "text" &&
-        material.fileType !== "transcript"
-      ) {
-        throw new Error(
-          "直せるのは文字起こしだけです"
-        );
+      if (material.fileType !== "text" && material.fileType !== "transcript") {
+        throw new Error("直せるのは文字起こしだけです");
       }
 
       materials.put({
@@ -307,7 +341,6 @@ export async function updateMaterialText(
       });
 
       contents.put(text, materialId);
-
     } catch (e) {
       failure = e;
       tx.abort();
@@ -317,9 +350,7 @@ export async function updateMaterialText(
   try {
     await done(tx);
   } catch (e) {
-    throw failure ?? e ?? new Error(
-      "資料の更新に失敗しました"
-    );
+    throw failure ?? e ?? new Error("資料の更新に失敗しました");
   }
 }
 
@@ -330,30 +361,12 @@ export async function updateMaterialText(
  *   旧形式の資料は学習項目から所有者を確認する）
  * ほかの学生のデータは消さない。Neon（アカウント）のデータも消さない（次にログインすれば受け取れる）
  */
-export async function clearStudentData(
-  studentId: string
-): Promise<void> {
+export async function clearStudentData(studentId: string): Promise<void> {
   const db = await openDb();
 
-  const stores = [
-    "subjects",
-    "learningItems",
-    "prerequisites",
-    "notes",
-    "tests",
-    "deletions",
-  ] as const;
+  const stores = ["subjects", "learningItems", "prerequisites", "notes", "tests", "deletions"] as const;
 
-  const tx = db.transaction(
-    [
-      ...stores,
-      "materials",
-      "materialContents",
-      "meta",
-      "pendingUpdates",
-    ],
-    "readwrite"
-  );
+  const tx = db.transaction([...stores, "materials", "materialContents", "meta", "pendingUpdates"], "readwrite");
 
   // 確認と削除を同一readwrite txに閉じ込める。送信成功の申告やforceだけでは消さない。
   let applied = false;
@@ -364,18 +377,14 @@ export async function clearStudentData(
   const apply = () => {
     applied = true;
     // 学習項目を消す前に、その学生の項目IDを取得する。
-    const itemReq = tx.objectStore("learningItems")
-      .index("studentId")
-      .getAllKeys(studentId);
+    const itemReq = tx.objectStore("learningItems").index("studentId").getAllKeys(studentId);
 
     itemReq.onsuccess = () => {
       const itemIds = new Set(itemReq.result);
 
       const materials = tx.objectStore("materials");
 
-      const contents = tx.objectStore(
-        "materialContents"
-      );
+      const contents = tx.objectStore("materialContents");
 
       const req = materials.getAll();
 
@@ -383,9 +392,7 @@ export async function clearStudentData(
         for (const m of req.result as Material[]) {
           // 新しい資料は学生IDで判定する。
           // 旧形式は親の学習項目から所有者を判定する。
-          const owned =
-            m.studentId === studentId ||
-            (!m.studentId && itemIds.has(m.itemId));
+          const owned = m.studentId === studentId || (!m.studentId && itemIds.has(m.itemId));
 
           if (!owned) continue;
 
@@ -399,8 +406,7 @@ export async function clearStudentData(
     for (const store of stores) {
       const os = tx.objectStore(store);
 
-      const req = os.index("studentId")
-        .getAllKeys(studentId);
+      const req = os.index("studentId").getAllKeys(studentId);
 
       req.onsuccess = () => {
         for (const key of req.result) {
@@ -421,7 +427,10 @@ export async function clearStudentData(
     for (const store of ["subjects", "learningItems"] as const) meta.delete(rootSyncBasesKey(studentId, store));
   };
   checkUnresolvedSync(tx, studentId, allowed => {
-    if (allowed) checkVerifiedHistory(tx, studentId, Object.keys(pendingKeyPaths) as SyncedStore[], undefined, ok => { if (ok) apply(); });
+    if (allowed)
+      checkVerifiedHistory(tx, studentId, Object.keys(pendingKeyPaths) as SyncedStore[], undefined, ok => {
+        if (ok) apply();
+      });
   });
   await committed;
   if (!applied) throw new Error("未送信記録または送達を確認できないデータが残っているため、端末データを保持しました");
@@ -438,22 +447,40 @@ export function atomicJournalReads(tx: IDBTransaction) {
 /** @internal 初回登録・旧経路の共通ガード。 */
 export function atomicJournalAllows(reads: ReturnType<typeof atomicJournalReads>, sid: string): boolean {
   try {
-    const keys = reads.keys.result, values = reads.values.result;
+    const keys = reads.keys.result,
+      values = reads.values.result;
     if (typeof sid !== "string" || !sid.trim() || keys.length !== values.length) return false;
     for (let i = 0; i < keys.length; i++) {
-      const k = keys[i], raw = values[i];
+      const k = keys[i],
+        raw = values[i];
       if (typeof k !== "string" || !k.startsWith("atomicTestJournal:v1:")) return false;
       const pair: unknown = JSON.parse(k.slice("atomicTestJournal:v1:".length));
-      if (!Array.isArray(pair) || pair.length !== 2 || typeof pair[0] !== "string" || !pair[0].trim() ||
-          typeof pair[1] !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(pair[1]) ||
-          k !== "atomicTestJournal:v1:" + JSON.stringify(pair)) return false;
+      if (
+        !Array.isArray(pair) ||
+        pair.length !== 2 ||
+        typeof pair[0] !== "string" ||
+        !pair[0].trim() ||
+        typeof pair[1] !== "string" ||
+        !/^[A-Za-z0-9_-]{1,128}$/.test(pair[1]) ||
+        k !== "atomicTestJournal:v1:" + JSON.stringify(pair)
+      )
+        return false;
       if (pair[0] === sid) return false;
-      if (!raw || typeof raw !== "object" || raw.studentId !== pair[0] || raw.testId !== pair[1] ||
-          typeof raw.pendingRevision !== "string" || !/^[a-f0-9]{32}$/.test(raw.pendingRevision) ||
-          raw.operation?.studentId !== pair[0]) return false;
+      if (
+        !raw ||
+        typeof raw !== "object" ||
+        raw.studentId !== pair[0] ||
+        raw.testId !== pair[1] ||
+        typeof raw.pendingRevision !== "string" ||
+        !/^[a-f0-9]{32}$/.test(raw.pendingRevision) ||
+        raw.operation?.studentId !== pair[0]
+      )
+        return false;
     }
     return true;
-  } catch { return false; }
+  } catch {
+    return false;
+  }
 }
 
 /** P0: 所有者索引で見えない異常記録も確認し、同じtx内で破壊的な端末操作を保留する。 */
@@ -469,10 +496,13 @@ function checkUnresolvedSync(tx: IDBTransaction, studentId: string, checked: (al
     const req = tx.objectStore(name).getAll();
     req.onsuccess = () => {
       // 所有者不明の記録は誰の未送信データか証明できない。補正も消費もしない。
-      if (req.result.some((row: unknown) => {
-        const owner = row && typeof row === "object" ? (row as Record<string, unknown>).studentId : undefined;
-        return typeof owner !== "string" || !owner.trim() || owner === studentId;
-      })) allowed = false;
+      if (
+        req.result.some((row: unknown) => {
+          const owner = row && typeof row === "object" ? (row as Record<string, unknown>).studentId : undefined;
+          return typeof owner !== "string" || !owner.trim() || owner === studentId;
+        })
+      )
+        allowed = false;
       complete();
     };
   }
@@ -499,18 +529,28 @@ function sameStoredValue(a: unknown, b: unknown, comparePayload = false): boolea
   // 受信内容照合だけで、図形のshape/textの互換表現を同一視する。
   // 任意の本文や異なる形は除外しない。厳密な端末版照合は変更しない。
   const shapeKind = (p: Record<string, unknown>): string | undefined => {
-    if (p.partType !== "SHAPE" || typeof p.partId !== "string" ||
-        ![null, "rect", "ellipse"].includes(p.shape as null | string) ||
-        !["", "rect", "ellipse"].includes(p.text as string)) return undefined;
+    if (
+      p.partType !== "SHAPE" ||
+      typeof p.partId !== "string" ||
+      ![null, "rect", "ellipse"].includes(p.shape as null | string) ||
+      !["", "rect", "ellipse"].includes(p.text as string)
+    )
+      return undefined;
     return p.shape === "rect" || p.shape === "ellipse" ? p.shape : p.text === "ellipse" ? "ellipse" : "rect";
   };
   const kind = comparePayload ? shapeKind(left) : undefined;
   const sameShape = kind !== undefined && kind === shapeKind(right);
   const keys = Object.keys(left);
-  return keys.length === Object.keys(right).length && keys.every(k =>
-    Object.prototype.hasOwnProperty.call(right, k) && (
-      (sameShape && (k === "shape" || k === "text")) || (comparePayload && sameServerField(k, left[k], right[k])) || sameStoredValue(left[k], right[k], comparePayload)
-    ));
+  return (
+    keys.length === Object.keys(right).length &&
+    keys.every(
+      k =>
+        Object.prototype.hasOwnProperty.call(right, k) &&
+        ((sameShape && (k === "shape" || k === "text")) ||
+          (comparePayload && sameServerField(k, left[k], right[k])) ||
+          sameStoredValue(left[k], right[k], comparePayload)),
+    )
+  );
 }
 
 /** サーバーが生成する更新時刻と、同じUTC時刻の表記差だけを内容照合で除外する。 */
@@ -522,12 +562,19 @@ function sameServerField(key: string, a: unknown, b: unknown): boolean {
     const m = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(?:Z|\+00:00)$/.exec(v);
     return m && Number.isFinite(Date.parse(v)) ? m[1] + "." + (m[2] ?? "").replace(/0+$/, "") : undefined;
   };
-  const left = utc(a), right = utc(b);
+  const left = utc(a),
+    right = utc(b);
   return left !== undefined && left === right;
 }
 
 /** P0: 未送信記録が空でも旧行を送達済みとみなさない。前回受信した値または今回の受信内容と照合する。 */
-function checkVerifiedHistory(tx: IDBTransaction, studentId: string, stores: readonly SyncedStore[], incoming: Partial<Record<SyncedStore, unknown[]>> | undefined, checked: (allowed: boolean) => void): void {
+function checkVerifiedHistory(
+  tx: IDBTransaction,
+  studentId: string,
+  stores: readonly SyncedStore[],
+  incoming: Partial<Record<SyncedStore, unknown[]>> | undefined,
+  checked: (allowed: boolean) => void,
+): void {
   const baseline = tx.objectStore("meta").get(`verifiedSnapshot:${studentId}`);
   const current = stores.map(store => ({ store, request: tx.objectStore(store).index("studentId").getAll(studentId) }));
   let remaining = current.length + 1;
@@ -540,11 +587,15 @@ function checkVerifiedHistory(tx: IDBTransaction, studentId: string, stores: rea
         const previous = proof?.[store];
         const received = incoming?.[store];
         if (previous !== undefined && !Array.isArray(previous)) return false;
-        return request.result.every((row: unknown) =>
-          (previous ?? []).some(v => sameStoredValue(row, v)) ||
-          (received ?? []).some(v => sameStoredValue(row, v, true)));
+        return request.result.every(
+          (row: unknown) =>
+            (previous ?? []).some(v => sameStoredValue(row, v)) ||
+            (received ?? []).some(v => sameStoredValue(row, v, true)),
+        );
       });
-    } catch { /* 不明な旧データの形式は送達証明に使わない。 */ }
+    } catch {
+      /* 不明な旧データの形式は送達証明に使わない。 */
+    }
     checked(allowed);
   };
   baseline.onsuccess = complete;
@@ -565,46 +616,53 @@ export async function replaceStudentData(
   data: Record<SyncedStore, unknown[]>,
   meta: Record<string, unknown> = {},
   expected?: PushSnapshot,
-  atomicTestSnapshot?: unknown
+  atomicTestSnapshot?: unknown,
 ): Promise<boolean> {
   // 呼出側の変更が照合と書込みの間に入らないよう、受信値を固定する。
   data = structuredClone(data);
   meta = structuredClone(meta);
   expected = structuredClone(expected);
-  if (Object.keys(meta).some(k => k.startsWith("atomicTestJournal:v1:") || k.startsWith(atomicTestBaselinePrefix))) return false;
+  if (Object.keys(meta).some(k => k.startsWith("atomicTestJournal:v1:") || k.startsWith(atomicTestBaselinePrefix)))
+    return false;
   const stores = Object.keys(data) as SyncedStore[];
   // 呼出側は認証済みRPCの原本を渡す。旧GETや端末データから基準を推定しない。
   let completeTestBases: AtomicTestBaselines | undefined;
   if (atomicTestSnapshot !== undefined) {
     if (!stores.includes("tests")) return false;
-    try { completeTestBases = collectAtomicTestBaselines(studentId, structuredClone(atomicTestSnapshot), data.tests); }
-    catch { return false; }
+    try {
+      completeTestBases = collectAtomicTestBaselines(studentId, structuredClone(atomicTestSnapshot), data.tests);
+    } catch {
+      return false;
+    }
   }
   const verified: Partial<Record<SyncedStore, unknown[]>> = {};
   const conflicts = meta[`noteConflicts:${studentId}`];
-  if (conflicts !== undefined && (!Array.isArray(conflicts) || !conflicts.every(id => typeof id === "string"))) return false;
+  if (conflicts !== undefined && (!Array.isArray(conflicts) || !conflicts.every(id => typeof id === "string")))
+    return false;
   const conflicted = new Set<string>((conflicts as string[] | undefined) ?? []);
   for (const store of stores) {
     if (!Object.prototype.hasOwnProperty.call(pendingKeyPaths, store) || !Array.isArray(data[store])) return false;
-    if (data[store].some(row => !row || typeof row !== "object" || (row as Record<string, unknown>).studentId !== studentId)) return false;
+    if (
+      data[store].some(
+        row => !row || typeof row !== "object" || (row as Record<string, unknown>).studentId !== studentId,
+      )
+    )
+      return false;
     // 競合で端末から戻したノートを遠隔送達の証拠にしない。
-    verified[store] = store === "notes" ? data[store].filter(row => !conflicted.has((row as Note).noteId)) : data[store];
+    verified[store] =
+      store === "notes" ? data[store].filter(row => !conflicted.has((row as Note).noteId)) : data[store];
   }
 
   const db = await openDb();
 
-  const tx = db.transaction(
-    [...stores, "materials", "meta", "deletions", "pendingUpdates"],
-    "readwrite"
-  );
+  const tx = db.transaction([...stores, "materials", "meta", "deletions", "pendingUpdates"], "readwrite");
 
   let applied = false;
   const apply = () => {
     for (const store of stores) {
       const os = tx.objectStore(store);
 
-      const req = os.index("studentId")
-        .getAllKeys(studentId);
+      const req = os.index("studentId").getAllKeys(studentId);
 
       req.onsuccess = () => {
         if (store === "learningItems") {
@@ -612,20 +670,13 @@ export async function replaceStudentData(
           // 旧形式の資料へ所有者情報を補完する。
           const oldItemIds = new Set(req.result);
 
-          const materials = tx.objectStore(
-            "materials"
-          );
+          const materials = tx.objectStore("materials");
 
           const materialReq = materials.getAll();
 
           materialReq.onsuccess = () => {
-            for (
-              const m of materialReq.result as Material[]
-            ) {
-              if (
-                !m.studentId &&
-                oldItemIds.has(m.itemId)
-              ) {
+            for (const m of materialReq.result as Material[]) {
+              if (!m.studentId && oldItemIds.has(m.itemId)) {
                 materials.put({
                   ...m,
                   studentId,
@@ -661,7 +712,8 @@ export async function replaceStudentData(
     }
     // 基準版は今回受信した遠隔行からのみ作る。端末の編集日時や旧行から推定しない。
     for (const store of ["subjects", "learningItems"] as const) {
-      if (stores.includes(store)) ms.put(receivedRootSyncBases(store, verified[store] ?? []), rootSyncBasesKey(studentId, store));
+      if (stores.includes(store))
+        ms.put(receivedRootSyncBases(store, verified[store] ?? []), rootSyncBasesKey(studentId, store));
     }
     applied = true;
   };
@@ -685,7 +737,10 @@ export async function replaceStudentData(
   } else {
     // expectedなしでも送達を確認できない旧行は上書き・削除しない。
     checkUnresolvedSync(tx, studentId, allowed => {
-      if (allowed) checkVerifiedHistory(tx, studentId, stores, verified, ok => { if (ok) apply(); });
+      if (allowed)
+        checkVerifiedHistory(tx, studentId, stores, verified, ok => {
+          if (ok) apply();
+        });
     });
   }
 
@@ -702,53 +757,91 @@ export async function replaceStudentData(
  * 受信済み基準は更新しない。遠隔全体の送達・同時更新を証明するAPIではない。
  */
 export async function commitNoteConflictResolution(
-  studentId: string, snapshot: DeletionAwarePushSnapshot, bases: Record<string, string>,
-  conflicts: string[], noteId: string, version: string, remote?: Note
+  studentId: string,
+  snapshot: DeletionAwarePushSnapshot,
+  bases: Record<string, string>,
+  conflicts: string[],
+  noteId: string,
+  version: string,
+  remote?: Note,
 ): Promise<boolean> {
-  snapshot = structuredClone(snapshot); bases = structuredClone(bases);
-  conflicts = structuredClone(conflicts); remote = structuredClone(remote);
+  snapshot = structuredClone(snapshot);
+  bases = structuredClone(bases);
+  conflicts = structuredClone(conflicts);
+  remote = structuredClone(remote);
   if (typeof version !== "string" || !version || !Number.isFinite(Date.parse(version))) return false;
   const notes = snapshot.notes.filter(n => n.noteId === noteId);
   if (notes.length !== 1 || notes[0].studentId !== studentId || !conflicts.includes(noteId)) return false;
-  const local = notes[0], identity = pendingIdentity("notes", local);
+  const local = notes[0],
+    identity = pendingIdentity("notes", local);
   const items = snapshot.learningItems.filter(i => i.itemId === local.itemId);
   if (items.length !== 1 || items[0].studentId !== studentId) return false;
-  const item = items[0], subjects = snapshot.subjects.filter(s => s.subjectId === item.subjectId);
+  const item = items[0],
+    subjects = snapshot.subjects.filter(s => s.subjectId === item.subjectId);
   if (subjects.length !== 1 || subjects[0].studentId !== studentId) return false;
   const subject = subjects[0];
-  if (remote && (remote.noteId !== noteId || remote.studentId !== studentId || remote.itemId !== local.itemId)) return false;
+  if (remote && (remote.noteId !== noteId || remote.studentId !== studentId || remote.itemId !== local.itemId))
+    return false;
   const logs = validatePushDeletionLogs(studentId, snapshot);
-  if (logs.own.length || logs.foreign.some(d =>
-    (d.table === "note" && d.key === noteId) || (d.table === "learning_item" && d.key === item.itemId) ||
-    (d.table === "subject" && d.key === subject.subjectId))) return false;
+  if (
+    logs.own.length ||
+    logs.foreign.some(
+      d =>
+        (d.table === "note" && d.key === noteId) ||
+        (d.table === "learning_item" && d.key === item.itemId) ||
+        (d.table === "subject" && d.key === subject.subjectId),
+    )
+  )
+    return false;
   const entries = snapshot.pendingUpdates.filter(p => p.store === "notes" && p.key === identity.key);
-  if (entries.length > 1 || entries.some(p => p.studentId !== studentId || typeof p.revision !== "string" || !/^[a-f0-9]{32}$/.test(p.revision))) return false;
+  if (
+    entries.length > 1 ||
+    entries.some(p => p.studentId !== studentId || typeof p.revision !== "string" || !/^[a-f0-9]{32}$/.test(p.revision))
+  )
+    return false;
   if (remote) {
     const pending: PendingUpdate = { studentId, store: "notes", key: identity.key, revision: "a".repeat(32) };
-    validateTrackedPushChildren(studentId, { ...snapshot, notes: snapshot.notes.map(n => n.noteId === noteId ? remote! : n) },
-      { subjects: [], learningItems: [], prerequisites: [], notes: [{ row: remote, pending }], tests: [] });
+    validateTrackedPushChildren(
+      studentId,
+      { ...snapshot, notes: snapshot.notes.map(n => (n.noteId === noteId ? remote! : n)) },
+      { subjects: [], learningItems: [], prerequisites: [], notes: [{ row: remote, pending }], tests: [] },
+    );
   }
   const db = await openDb();
   const tx = db.transaction(["notes", "pendingUpdates", "deletions", "learningItems", "subjects", "meta"], "readwrite");
-  let applied = false, failure: unknown;
+  let applied = false,
+    failure: unknown;
   const committed = new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve();
     tx.onabort = () => reject(failure ?? tx.error ?? new Error("競合解決の保存に失敗しました"));
   });
   try {
-    const ns = tx.objectStore("notes"), ps = tx.objectStore("pendingUpdates"), ms = tx.objectStore("meta");
-    const baseKey = `noteBases:${studentId}`, conflictKey = `noteConflicts:${studentId}`;
-    const row = ns.getAll(), pending = ps.getAll(), deleted = tx.objectStore("deletions").getAll();
-    const parent = tx.objectStore("learningItems").get(item.itemId), root = tx.objectStore("subjects").get(subject.subjectId);
-    const base = ms.get(baseKey), conflict = ms.get(conflictKey);
+    const ns = tx.objectStore("notes"),
+      ps = tx.objectStore("pendingUpdates"),
+      ms = tx.objectStore("meta");
+    const baseKey = `noteBases:${studentId}`,
+      conflictKey = `noteConflicts:${studentId}`;
+    const row = ns.getAll(),
+      pending = ps.getAll(),
+      deleted = tx.objectStore("deletions").getAll();
+    const parent = tx.objectStore("learningItems").get(item.itemId),
+      root = tx.objectStore("subjects").get(subject.subjectId);
+    const base = ms.get(baseKey),
+      conflict = ms.get(conflictKey);
     const requests = [row, pending, deleted, parent, root, base, conflict];
     let remaining = requests.length;
     const check = () => {
       if (--remaining !== 0) return;
       try {
-        if (!sameStoredValue(row.result, snapshot.notes) || !sameStoredValue(parent.result, item) || !sameStoredValue(root.result, subject) ||
-            !sameStoredValue(base.result ?? {}, bases) || !sameStoredValue(conflict.result ?? [], conflicts) ||
-            !sameStoredValue(deleted.result, snapshot.allDeletions)) return;
+        if (
+          !sameStoredValue(row.result, snapshot.notes) ||
+          !sameStoredValue(parent.result, item) ||
+          !sameStoredValue(root.result, subject) ||
+          !sameStoredValue(base.result ?? {}, bases) ||
+          !sameStoredValue(conflict.result ?? [], conflicts) ||
+          !sameStoredValue(deleted.result, snapshot.allDeletions)
+        )
+          return;
         const current = pending.result.filter((p: PendingUpdate) => p?.store === "notes" && p.key === identity.key);
         if (!sameStoredValue(current, entries)) return;
         if (remote) {
@@ -759,23 +852,37 @@ export async function commitNoteConflictResolution(
           ps.put({ studentId, store: "notes", key: identity.key, revision: deletionRevision() });
         }
         ms.put({ ...bases, [noteId]: version }, baseKey);
-        ms.put(conflicts.filter(id => id !== noteId), conflictKey);
+        ms.put(
+          conflicts.filter(id => id !== noteId),
+          conflictKey,
+        );
         applied = true;
-      } catch (error) { failure = error; tx.abort(); }
+      } catch (error) {
+        failure = error;
+        tx.abort();
+      }
     };
     for (const request of requests) request.onsuccess = check;
-  } catch (error) { failure = error; tx.abort(); }
+  } catch (error) {
+    failure = error;
+    tx.abort();
+  }
   await committed;
   return applied;
 }
 
 /** Neon にまだ伝えていない削除を記録する（SyncManager.pushChanges で送る） */
-export interface Deletion { table: string; key: string; studentId: string; at: string; revision?: string }
+export interface Deletion {
+  table: string;
+  key: string;
+  studentId: string;
+  at: string;
+  revision?: string;
+}
 
 // 同一ミリ秒の再登録でも別の削除ログとして区別する。旧ログのrevision欠落は許容する。
 function deletionRevision(): string {
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)),
-    b => b.toString(16).padStart(2, "0")).join("");
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
 }
 
 /** SYNC-07f-a: ローカル保存の未送信版。旧行の同期済み証明には使わない。 */
@@ -787,11 +894,17 @@ export interface PendingUpdate {
 }
 
 const pendingKeyPaths: Record<SyncedStore, string | readonly string[]> = {
-  subjects: "subjectId", learningItems: "itemId", prerequisites: ["itemId", "prereqItemId"],
-  notes: "noteId", tests: "testId",
+  subjects: "subjectId",
+  learningItems: "itemId",
+  prerequisites: ["itemId", "prereqItemId"],
+  notes: "noteId",
+  tests: "testId",
 };
 
-function pendingIdentity(store: SyncedStore, input: unknown): { studentId: string; rawKey: string | string[]; key: string } {
+function pendingIdentity(
+  store: SyncedStore,
+  input: unknown,
+): { studentId: string; rawKey: string | string[]; key: string } {
   if (!Object.prototype.hasOwnProperty.call(pendingKeyPaths, store) || !input || typeof input !== "object") {
     throw new Error("未送信記録の対象が不正です");
   }
@@ -820,29 +933,45 @@ export type PendingPushCandidates = {
  * 親子・削除ログ・旧行の照合は後段で行うため、この結果だけで送信してはいけない。
  */
 export function selectPendingPushCandidates(studentId: string, snapshot: TrackedPushSnapshot): PendingPushCandidates {
-  const fail = (detail: string): never => { throw new Error(`未送信候補の整合性を確認できません（${detail}）`); };
+  const fail = (detail: string): never => {
+    throw new Error(`未送信候補の整合性を確認できません（${detail}）`);
+  };
   const validId = (id: unknown): id is string => typeof id === "string" && !!id && !/[^A-Za-z0-9_-]/.test(id);
   if (typeof studentId !== "string" || !studentId.trim()) return fail("所有者");
   if (!Array.isArray(snapshot.pendingUpdates)) return fail("記録一覧");
   const byStore: Record<SyncedStore, Map<string, PendingUpdate>> = {
-    subjects: new Map(), learningItems: new Map(), prerequisites: new Map(), notes: new Map(), tests: new Map(),
+    subjects: new Map(),
+    learningItems: new Map(),
+    prerequisites: new Map(),
+    notes: new Map(),
+    tests: new Map(),
   };
   for (const entry of snapshot.pendingUpdates) {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) return fail("記録形式");
     if (entry.studentId !== studentId) return fail("記録の所有者");
-    if (typeof entry.store !== "string" || !Object.prototype.hasOwnProperty.call(pendingKeyPaths, entry.store)) return fail("ストア");
-    if (typeof entry.revision !== "string" || entry.revision.length !== 32 || /[^a-f0-9]/.test(entry.revision)) return fail("版");
+    if (typeof entry.store !== "string" || !Object.prototype.hasOwnProperty.call(pendingKeyPaths, entry.store))
+      return fail("ストア");
+    if (typeof entry.revision !== "string" || entry.revision.length !== 32 || /[^a-f0-9]/.test(entry.revision))
+      return fail("版");
     if (typeof entry.key !== "string") return fail("主キー");
     let rawKey: unknown;
-    try { rawKey = JSON.parse(entry.key); } catch { return fail("主キー"); }
+    try {
+      rawKey = JSON.parse(entry.key);
+    } catch {
+      return fail("主キー");
+    }
     const compound = entry.store === "prerequisites";
-    if (compound ? !Array.isArray(rawKey) || rawKey.length !== 2 || !rawKey.every(validId) : !validId(rawKey)) return fail("主キー");
+    if (compound ? !Array.isArray(rawKey) || rawKey.length !== 2 || !rawKey.every(validId) : !validId(rawKey))
+      return fail("主キー");
     if (JSON.stringify(rawKey) !== entry.key) return fail("正規キー");
     const entries = byStore[entry.store];
     if (entries.has(entry.key)) return fail("記録の重複");
     entries.set(entry.key, entry);
   }
-  const collect = <R extends { studentId: string }>(store: SyncedStore, rows: readonly R[]): PendingPushCandidate<R>[] => {
+  const collect = <R extends { studentId: string }>(
+    store: SyncedStore,
+    rows: readonly R[],
+  ): PendingPushCandidate<R>[] => {
     const entries = byStore[store];
     const matched = new Set<string>();
     const result: PendingPushCandidate<R>[] = [];
@@ -877,9 +1006,14 @@ export function selectPendingPushCandidates(studentId: string, snapshot: Tracked
 }
 
 /** SYNC-07f-b2b1: 候補のローカル親子参照を検証する。クラウド送達の証明ではない。 */
-export function selectParentCheckedPushCandidates(studentId: string, snapshot: TrackedPushSnapshot): PendingPushCandidates {
+export function selectParentCheckedPushCandidates(
+  studentId: string,
+  snapshot: TrackedPushSnapshot,
+): PendingPushCandidates {
   const candidates = selectPendingPushCandidates(studentId, snapshot);
-  const fail = (detail: string): never => { throw new Error(`送信候補の親子関係を確認できません（${detail}）`); };
+  const fail = (detail: string): never => {
+    throw new Error(`送信候補の親子関係を確認できません（${detail}）`);
+  };
   const validId = (id: unknown): id is string => typeof id === "string" && !!id && !/[^A-Za-z0-9_-]/.test(id);
   // 所有者で先に絞らない。同じキーの別所有者や重複を見落とさないため。
   const index = <R extends { studentId: string }>(rows: readonly R[], key: keyof R): Map<string, R[]> => {
@@ -896,7 +1030,11 @@ export function selectParentCheckedPushCandidates(studentId: string, snapshot: T
   };
   const subjects = index(snapshot.subjects, "subjectId");
   const items = index(snapshot.learningItems, "itemId");
-  const requireParent = <R extends { studentId: string }>(parents: Map<string, R[]>, id: unknown, relation: string): R => {
+  const requireParent = <R extends { studentId: string }>(
+    parents: Map<string, R[]>,
+    id: unknown,
+    relation: string,
+  ): R => {
     if (!validId(id)) return fail(`${relation}: 主キー`);
     const rows = parents.get(id);
     if (!rows?.length) return fail(`${relation}: 親が存在しません`);
@@ -928,8 +1066,11 @@ export function selectParentCheckedPushCandidates(studentId: string, snapshot: T
 
 // 削除ログのキーはpendingUpdatesのJSONキーとは別形式。直接対応するログだけを照合する。
 const deletionTables: Record<SyncedStore, string> = {
-  subjects: "subject", learningItems: "learning_item", prerequisites: "prerequisite",
-  notes: "note", tests: "test",
+  subjects: "subject",
+  learningItems: "learning_item",
+  prerequisites: "prerequisite",
+  notes: "note",
+  tests: "test",
 };
 /** SYNC-07f-b2b2b: 形式検証済みログ。削除許可を表すものではない。 */
 export interface ValidatedPushDeletionLogs {
@@ -938,8 +1079,13 @@ export interface ValidatedPushDeletionLogs {
 }
 
 /** 全ログと指定学生の索引結果を照合する純粋関数。不明なログは補正せず全体を保留する。 */
-export function validatePushDeletionLogs(studentId: string, snapshot: DeletionAwarePushSnapshot): ValidatedPushDeletionLogs {
-  const fail = (detail: string): never => { throw new Error(`削除ログの整合性を確認できません（${detail}）`); };
+export function validatePushDeletionLogs(
+  studentId: string,
+  snapshot: DeletionAwarePushSnapshot,
+): ValidatedPushDeletionLogs {
+  const fail = (detail: string): never => {
+    throw new Error(`削除ログの整合性を確認できません（${detail}）`);
+  };
   const validId = (id: unknown): id is string => typeof id === "string" && !!id && !/[^A-Za-z0-9_-]/.test(id);
   const validOwner = (id: unknown): id is string => typeof id === "string" && !!id.trim();
   if (!validOwner(studentId)) return fail("指定学生の所有者");
@@ -955,9 +1101,14 @@ export function validatePushDeletionLogs(studentId: string, snapshot: DeletionAw
       const ids = d.key.split("|");
       if (ids.length !== 2 || !ids.every(validId)) return fail("複合キー");
     } else if (!validId(d.key)) return fail("主キー");
-    if (typeof d.at !== "string" || !Number.isFinite(Date.parse(d.at)) || new Date(d.at).toISOString() !== d.at) return fail("削除日時");
+    if (typeof d.at !== "string" || !Number.isFinite(Date.parse(d.at)) || new Date(d.at).toISOString() !== d.at)
+      return fail("削除日時");
     // revision欠落は旧ログとして区別し、ここでは形式上許容する。送信可否は後段で判定する。
-    if (d.revision !== undefined && (typeof d.revision !== "string" || d.revision.length !== 32 || /[^a-f0-9]/.test(d.revision))) return fail("削除ログの版");
+    if (
+      d.revision !== undefined &&
+      (typeof d.revision !== "string" || d.revision.length !== 32 || /[^a-f0-9]/.test(d.revision))
+    )
+      return fail("削除ログの版");
     return structuredClone(value) as Deletion;
   };
   const identity = (d: Deletion): string => JSON.stringify([d.table, d.key]);
@@ -966,7 +1117,8 @@ export function validatePushDeletionLogs(studentId: string, snapshot: DeletionAw
   const foreign: Deletion[] = [];
   // 所有者で除外する前に全ログを検証する。別所有者の正常ログも衝突確認用に保持する。
   for (const value of snapshot.allDeletions) {
-    const d = parse(value), key = identity(d);
+    const d = parse(value),
+      key = identity(d);
     if (all.has(key)) return fail("全ログの重複");
     all.set(key, d);
     if (d.studentId === studentId) own.set(key, d);
@@ -974,7 +1126,8 @@ export function validatePushDeletionLogs(studentId: string, snapshot: DeletionAw
   }
   const indexed = new Set<string>();
   for (const value of snapshot.deletions) {
-    const d = parse(value), key = identity(d);
+    const d = parse(value),
+      key = identity(d);
     if (d.studentId !== studentId) return fail("索引ログの所有者");
     if (indexed.has(key)) return fail("索引ログの重複");
     indexed.add(key);
@@ -996,8 +1149,13 @@ export interface PushDeletionCollision {
 }
 
 /** 自分の削除ログを本体の有無と未送信版で分類する。所有者衝突は全体を拒否する。 */
-export function classifyPushDeletionCollisions(studentId: string, snapshot: DeletionAwarePushSnapshot): PushDeletionCollision[] {
-  const fail = (detail: string): never => { throw new Error(`削除ログと本体の整合性を確認できません（${detail}）`); };
+export function classifyPushDeletionCollisions(
+  studentId: string,
+  snapshot: DeletionAwarePushSnapshot,
+): PushDeletionCollision[] {
+  const fail = (detail: string): never => {
+    throw new Error(`削除ログと本体の整合性を確認できません（${detail}）`);
+  };
   const validId = (id: unknown): id is string => typeof id === "string" && !!id && !/[^A-Za-z0-9_-]/.test(id);
   const logs = validatePushDeletionLogs(studentId, snapshot);
   const candidates = selectParentCheckedPushCandidates(studentId, snapshot);
@@ -1044,8 +1202,13 @@ export interface PushAncestorCollision extends PushDeletionCollision {
 }
 
 /** 科目・学習項目の削除ログから、現存する子孫を全所有者の行で照合する。 */
-export function classifyPushAncestorCollisions(studentId: string, snapshot: DeletionAwarePushSnapshot): PushAncestorCollision[] {
-  const fail = (detail: string): never => { throw new Error(`祖先の削除ログと本体の整合性を確認できません（${detail}）`); };
+export function classifyPushAncestorCollisions(
+  studentId: string,
+  snapshot: DeletionAwarePushSnapshot,
+): PushAncestorCollision[] {
+  const fail = (detail: string): never => {
+    throw new Error(`祖先の削除ログと本体の整合性を確認できません（${detail}）`);
+  };
   const direct = classifyPushDeletionCollisions(studentId, snapshot);
   const logs = validatePushDeletionLogs(studentId, snapshot);
   const identity = (d: Deletion): string => JSON.stringify([d.table, d.key]);
@@ -1057,7 +1220,8 @@ export function classifyPushAncestorCollisions(studentId: string, snapshot: Dele
   }
   const pending = new Set(snapshot.pendingUpdates.map(p => JSON.stringify([p.store, p.key])));
   const validId = (v: unknown): v is string => typeof v === "string" && !!v && !/[^A-Za-z0-9_-]/.test(v);
-  const objectRow = (v: unknown): Record<string, unknown> | undefined => v && typeof v === "object" ? v as Record<string, unknown> : undefined;
+  const objectRow = (v: unknown): Record<string, unknown> | undefined =>
+    v && typeof v === "object" ? (v as Record<string, unknown>) : undefined;
   const keyOf = (store: SyncedStore, row: Record<string, unknown>): string | undefined => {
     const path = pendingKeyPaths[store];
     const ids = (typeof path === "string" ? [path] : path).map(p => row[p]);
@@ -1065,13 +1229,19 @@ export function classifyPushAncestorCollisions(studentId: string, snapshot: Dele
   };
   const stores = ["learningItems", "prerequisites", "notes", "tests"] as const;
   const counts = new Map<string, number>();
-  for (const store of stores) for (const value of snapshot[store]) {
-    const row = objectRow(value), key = row && keyOf(store, row);
-    if (key === undefined) continue;
-    const id = JSON.stringify([store, key]);
-    counts.set(id, (counts.get(id) ?? 0) + 1);
-  }
-  const record = (store: PushDeletionDescendant["store"], row: Record<string, unknown>, ancestors: readonly Deletion[]): void => {
+  for (const store of stores)
+    for (const value of snapshot[store]) {
+      const row = objectRow(value),
+        key = row && keyOf(store, row);
+      if (key === undefined) continue;
+      const id = JSON.stringify([store, key]);
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+  const record = (
+    store: PushDeletionDescendant["store"],
+    row: Record<string, unknown>,
+    ancestors: readonly Deletion[],
+  ): void => {
     if (!ancestors.length) return;
     const key = keyOf(store, row);
     if (key === undefined) return fail("子孫の主キー");
@@ -1082,7 +1252,8 @@ export function classifyPushAncestorCollisions(studentId: string, snapshot: Dele
       result.get(identity(d))?.descendants.push({ store, key, localState: pending.has(id) ? "tracked" : "untracked" });
     }
   };
-  const lookup = (table: string, id: unknown): Deletion | undefined => validId(id) ? byKey.get(JSON.stringify([table, id])) : undefined;
+  const lookup = (table: string, id: unknown): Deletion | undefined =>
+    validId(id) ? byKey.get(JSON.stringify([table, id])) : undefined;
   const subjectByItem = new Map<string, Deletion>();
   for (const value of snapshot.learningItems) {
     const row = objectRow(value);
@@ -1093,30 +1264,38 @@ export function classifyPushAncestorCollisions(studentId: string, snapshot: Dele
     // recordで主キー・所有者・重複確認済み。
     if (validId(row.itemId)) subjectByItem.set(row.itemId, parent);
   }
-  for (const store of ["prerequisites", "notes", "tests"] as const) for (const value of snapshot[store]) {
-    const row = objectRow(value);
-    if (!row) continue;
-    const ancestors: Deletion[] = [];
-    const refs = store === "prerequisites" ? [row.itemId, row.prereqItemId] : [row.itemId];
-    for (const ref of refs) {
-      const item = lookup("learning_item", ref);
-      const subject = validId(ref) ? subjectByItem.get(ref) : undefined;
-      if (item) ancestors.push(item);
-      if (subject) ancestors.push(subject);
+  for (const store of ["prerequisites", "notes", "tests"] as const)
+    for (const value of snapshot[store]) {
+      const row = objectRow(value);
+      if (!row) continue;
+      const ancestors: Deletion[] = [];
+      const refs = store === "prerequisites" ? [row.itemId, row.prereqItemId] : [row.itemId];
+      for (const ref of refs) {
+        const item = lookup("learning_item", ref);
+        const subject = validId(ref) ? subjectByItem.get(ref) : undefined;
+        if (item) ancestors.push(item);
+        if (subject) ancestors.push(subject);
+      }
+      record(store, row, ancestors);
     }
-    record(store, row, ancestors);
-  }
   // 中間行が欠損した先の科目、遠隔にのみある子孫、入れ子はここでは証明できない。
   // 空のdescendantsも安全なCASCADEを意味しない。ログ・本体・版は変更しない。
   return [...result.values()];
 }
 
 /** SYNC-07f-b2c: ローカル送信候補の入れ子の形式・所有者・参照・キー衝突を検証する。 */
-function validateTrackedPushChildren(studentId: string, snapshot: DeletionAwarePushSnapshot, candidates: PendingPushCandidates): void {
-  const fail = (detail: string): never => { throw new Error(`送信候補の入れ子を確認できません（${detail}）`); };
+function validateTrackedPushChildren(
+  studentId: string,
+  snapshot: DeletionAwarePushSnapshot,
+  candidates: PendingPushCandidates,
+): void {
+  const fail = (detail: string): never => {
+    throw new Error(`送信候補の入れ子を確認できません（${detail}）`);
+  };
   const validId = (v: unknown): v is string => typeof v === "string" && !!v && !/[^A-Za-z0-9_-]/.test(v);
-  const object = (v: unknown): Record<string, unknown> | undefined => v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : undefined;
-  const rows = (v: unknown): unknown[] => Array.isArray(v) ? v : [];
+  const object = (v: unknown): Record<string, unknown> | undefined =>
+    v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+  const rows = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
   const counts = new Map<string, number>();
   const identity = (table: string, id: string) => JSON.stringify([table, id]);
   const count = (table: string, key: string, value: unknown): void => {
@@ -1126,10 +1305,11 @@ function validateTrackedPushChildren(studentId: string, snapshot: DeletionAwareP
     counts.set(k, (counts.get(k) ?? 0) + 1);
   };
   // 候補以外・別所有者の行にある同一キーも数える。無関係な旧行の修復はしない。
-  for (const note of snapshot.notes) for (const part of rows(object(note)?.parts)) {
-    count("note_part", "partId", part);
-    for (const word of rows(object(part)?.words)) count("word", "wordId", word);
-  }
+  for (const note of snapshot.notes)
+    for (const part of rows(object(note)?.parts)) {
+      count("note_part", "partId", part);
+      for (const word of rows(object(part)?.words)) count("word", "wordId", word);
+    }
   for (const test of snapshot.tests) {
     for (const question of rows(object(test)?.questions)) count("question", "questionId", question);
     for (const attempt of rows(object(test)?.attempts)) {
@@ -1137,8 +1317,14 @@ function validateTrackedPushChildren(studentId: string, snapshot: DeletionAwareP
       for (const answer of rows(object(attempt)?.answers)) count("answer", "answerId", answer);
     }
   }
-  const array = (value: unknown, table: string): unknown[] => Array.isArray(value) ? value : fail(`${table}: 一覧`);
-  const check = (value: unknown, table: string, key: string, parentKey: string, parentId: string): { row: Record<string, unknown>; id: string } => {
+  const array = (value: unknown, table: string): unknown[] => (Array.isArray(value) ? value : fail(`${table}: 一覧`));
+  const check = (
+    value: unknown,
+    table: string,
+    key: string,
+    parentKey: string,
+    parentId: string,
+  ): { row: Record<string, unknown>; id: string } => {
     const row = object(value);
     if (!row) return fail(`${table}: 形式`);
     const id = row[key];
@@ -1148,13 +1334,15 @@ function validateTrackedPushChildren(studentId: string, snapshot: DeletionAwareP
     if (counts.get(identity(table, id)) !== 1) return fail(`${table}: 重複`);
     return { row, id };
   };
-  for (const { row: note } of candidates.notes) for (const value of array(note.parts, "note_part")) {
-    const part = check(value, "note_part", "partId", "noteId", note.noteId);
-    for (const word of array(part.row.words, "word")) check(word, "word", "wordId", "partId", part.id);
-  }
+  for (const { row: note } of candidates.notes)
+    for (const value of array(note.parts, "note_part")) {
+      const part = check(value, "note_part", "partId", "noteId", note.noteId);
+      for (const word of array(part.row.words, "word")) check(word, "word", "wordId", "partId", part.id);
+    }
   for (const { row: test } of candidates.tests) {
     const questions = new Set<string>();
-    for (const value of array(test.questions, "question")) questions.add(check(value, "question", "questionId", "testId", test.testId).id);
+    for (const value of array(test.questions, "question"))
+      questions.add(check(value, "question", "questionId", "testId", test.testId).id);
     for (const value of array(test.attempts, "attempt")) {
       const attempt = check(value, "attempt", "attemptId", "testId", test.testId);
       for (const value of array(attempt.row.answers, "answer")) {
@@ -1232,26 +1420,41 @@ export async function putTracked(storeName: SyncedStore, input: unknown): Promis
         // 同じ所有者のログは送達確認まで保持し、保存した行を新版として記録する。
         store.put(row);
         pending.put(entry);
-      } catch (error) { failure = error; tx.abort(); }
+      } catch (error) {
+        failure = error;
+        tx.abort();
+      }
     };
-  } catch (error) { failure = error; tx.abort(); }
+  } catch (error) {
+    failure = error;
+    tx.abort();
+  }
   await committed;
   return entry;
 }
 
 /** 科目・学習項目の遠隔基準版。時刻は比較用に丸めずサーバーの文字列を保持する。 */
 export type RootSyncStore = "subjects" | "learningItems";
-export interface RootSyncBase { key: string; version: string; }
+export interface RootSyncBase {
+  key: string;
+  version: string;
+}
 const rootSyncBasesKey = (studentId: string, store: RootSyncStore): string => `rootSyncBases:${studentId}:${store}`;
 export function isRootSyncVersion(value: unknown): value is string {
-  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value));
+  return (
+    typeof value === "string" &&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(value) &&
+    Number.isFinite(Date.parse(value))
+  );
 }
 function isRootSyncKey(value: unknown): value is string {
   if (typeof value !== "string") return false;
   try {
     const id: unknown = JSON.parse(value);
     return typeof id === "string" && /^[A-Za-z0-9_-]+$/.test(id) && JSON.stringify(id) === value;
-  } catch { return false; }
+  } catch {
+    return false;
+  }
 }
 function receivedRootSyncBases(store: RootSyncStore, rows: unknown[]): RootSyncBase[] {
   const key = store === "subjects" ? "subjectId" : "itemId";
@@ -1271,7 +1474,13 @@ function mergeRootSyncBase(previous: unknown, entry: RootSyncBase): RootSyncBase
   const seen = new Set<string>();
   const result: RootSyncBase[] = [];
   for (const row of previous) {
-    if (!row || typeof row !== "object" || !isRootSyncKey(row.key) || !isRootSyncVersion(row.version) || seen.has(row.key)) {
+    if (
+      !row ||
+      typeof row !== "object" ||
+      !isRootSyncKey(row.key) ||
+      !isRootSyncVersion(row.version) ||
+      seen.has(row.key)
+    ) {
       throw new Error("遠隔基準版の整合性を確認できません");
     }
     seen.add(row.key);
@@ -1284,45 +1493,88 @@ function mergeRootSyncBase(previous: unknown, entry: RootSyncBase): RootSyncBase
 /** 明示的な名称競合解決。表示した端末版・基準・削除ログが変わっていれば何も変更しない。
  * 遠隔版の検証は呼出側の責務。新しい未送信版を残し、通常のCASでのみ送信する。
  */
-export async function commitRootNameResolution(sent: PendingUpdate, local: unknown, bases: unknown,
-  allDeletions: unknown[], remoteVersion: string, nextName: string): Promise<boolean> {
-  sent = structuredClone(sent); local = structuredClone(local); bases = structuredClone(bases);
+export async function commitRootNameResolution(
+  sent: PendingUpdate,
+  local: unknown,
+  bases: unknown,
+  allDeletions: unknown[],
+  remoteVersion: string,
+  nextName: string,
+): Promise<boolean> {
+  sent = structuredClone(sent);
+  local = structuredClone(local);
+  bases = structuredClone(bases);
   allDeletions = structuredClone(allDeletions);
-  if ((sent.store !== "subjects" && sent.store !== "learningItems") || !isRootSyncVersion(remoteVersion) ||
-      typeof nextName !== "string" || !nextName.trim() || nextName.length > 50 || !/^[a-f0-9]{32}$/.test(sent.revision)) return false;
+  if (
+    (sent.store !== "subjects" && sent.store !== "learningItems") ||
+    !isRootSyncVersion(remoteVersion) ||
+    typeof nextName !== "string" ||
+    !nextName.trim() ||
+    nextName.length > 50 ||
+    !/^[a-f0-9]{32}$/.test(sent.revision)
+  )
+    return false;
   const identity = pendingIdentity(sent.store, local);
   if (identity.studentId !== sent.studentId || identity.key !== sent.key) return false;
   const field = sent.store === "subjects" ? "subjectName" : "itemName";
   const basisKey = rootSyncBasesKey(sent.studentId, sent.store);
   const db = await openDb();
   const tx = db.transaction([sent.store, "pendingUpdates", "deletions", "meta"], "readwrite");
-  let matched = false, failure: unknown;
+  let matched = false,
+    failure: unknown;
   const done = new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve();
     tx.onabort = () => reject(failure ?? tx.error ?? new Error("名称競合の解決に失敗しました"));
   });
   try {
-    const store = tx.objectStore(sent.store), pending = tx.objectStore("pendingUpdates"), meta = tx.objectStore("meta");
+    const store = tx.objectStore(sent.store),
+      pending = tx.objectStore("pendingUpdates"),
+      meta = tx.objectStore("meta");
     const pk = [sent.studentId, sent.store, sent.key];
-    const basis = meta.get(basisKey), logs = tx.objectStore("deletions").getAll();
-    const row = store.get(identity.rawKey), siblings = store.index("studentId").getAll(sent.studentId);
+    const basis = meta.get(basisKey),
+      logs = tx.objectStore("deletions").getAll();
+    const row = store.get(identity.rawKey),
+      siblings = store.index("studentId").getAll(sent.studentId);
     const req = pending.get(pk);
     req.onsuccess = () => {
       try {
-        if (!sameStoredValue(req.result, sent) || !sameStoredValue(row.result, local) ||
-            !sameStoredValue(basis.result, bases) || !sameStoredValue(logs.result, allDeletions) ||
-            logs.result.some(d => !d || typeof d.studentId !== "string" || !d.studentId.trim() || d.studentId === sent.studentId)) return;
-        if (siblings.result.some(r => r !== undefined && r[field] === nextName &&
-            (sent.store === "subjects" ? r.subjectId !== row.result.subjectId : r.itemId !== row.result.itemId && r.subjectId === row.result.subjectId))) return;
+        if (
+          !sameStoredValue(req.result, sent) ||
+          !sameStoredValue(row.result, local) ||
+          !sameStoredValue(basis.result, bases) ||
+          !sameStoredValue(logs.result, allDeletions) ||
+          logs.result.some(
+            d => !d || typeof d.studentId !== "string" || !d.studentId.trim() || d.studentId === sent.studentId,
+          )
+        )
+          return;
+        if (
+          siblings.result.some(
+            r =>
+              r !== undefined &&
+              r[field] === nextName &&
+              (sent.store === "subjects"
+                ? r.subjectId !== row.result.subjectId
+                : r.itemId !== row.result.itemId && r.subjectId === row.result.subjectId),
+          )
+        )
+          return;
         const merged = mergeRootSyncBase(basis.result, { key: sent.key, version: remoteVersion });
         // 「クラウド名を採用」も端末で明示的に選んだ編集。勝手に送達済みにはしない。
-        if (row.result[field] !== nextName) store.put({ ...row.result, [field]: nextName, updatedAt: new Date().toISOString() });
+        if (row.result[field] !== nextName)
+          store.put({ ...row.result, [field]: nextName, updatedAt: new Date().toISOString() });
         meta.put(merged, basisKey);
         pending.put({ ...sent, revision: deletionRevision() });
         matched = true;
-      } catch (e) { failure = e; tx.abort(); }
+      } catch (e) {
+        failure = e;
+        tx.abort();
+      }
     };
-  } catch (e) { failure = e; tx.abort(); }
+  } catch (e) {
+    failure = e;
+    tx.abort();
+  }
   await done;
   return matched;
 }
@@ -1336,48 +1588,86 @@ export interface NoteDeliveryProof {
 }
 
 async function acknowledgeNoteDelivery(sent: PendingUpdate, proof: NoteDeliveryProof): Promise<boolean> {
-  sent = structuredClone(sent); proof = structuredClone(proof);
-  if (sent.store !== "notes" || !isRootSyncKey(sent.key) || !/^[a-f0-9]{32}$/.test(sent.revision) ||
-      !isRootSyncVersion(proof.version) || !proof.bases || Object.getPrototypeOf(proof.bases) !== Object.prototype ||
-      Object.values(proof.bases).some(v => !isRootSyncVersion(v)) || !Array.isArray(proof.conflicts) ||
-      proof.conflicts.some(id => typeof id !== "string" || !id.trim()) || new Set(proof.conflicts).size !== proof.conflicts.length) return false;
+  sent = structuredClone(sent);
+  proof = structuredClone(proof);
+  if (
+    sent.store !== "notes" ||
+    !isRootSyncKey(sent.key) ||
+    !/^[a-f0-9]{32}$/.test(sent.revision) ||
+    !isRootSyncVersion(proof.version) ||
+    !proof.bases ||
+    Object.getPrototypeOf(proof.bases) !== Object.prototype ||
+    Object.values(proof.bases).some(v => !isRootSyncVersion(v)) ||
+    !Array.isArray(proof.conflicts) ||
+    proof.conflicts.some(id => typeof id !== "string" || !id.trim()) ||
+    new Set(proof.conflicts).size !== proof.conflicts.length
+  )
+    return false;
   const identity = pendingIdentity("notes", proof.local);
-  if (identity.studentId !== sent.studentId || identity.key !== sent.key || typeof identity.rawKey !== "string") return false;
+  if (identity.studentId !== sent.studentId || identity.key !== sent.key || typeof identity.rawKey !== "string")
+    return false;
   const noteId = identity.rawKey;
-  const baseKey = `noteBases:${sent.studentId}`, conflictKey = `noteConflicts:${sent.studentId}`;
+  const baseKey = `noteBases:${sent.studentId}`,
+    conflictKey = `noteConflicts:${sent.studentId}`;
   const db = await openDb();
   const tx = db.transaction(["notes", "pendingUpdates", "meta"], "readwrite");
-  let matched = false, failure: unknown;
+  let matched = false,
+    failure: unknown;
   const committed = new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve();
     tx.onabort = () => reject(failure ?? tx.error ?? new Error("ノートの送達確認の保存に失敗しました"));
   });
   try {
-    const pending = tx.objectStore("pendingUpdates"), meta = tx.objectStore("meta");
+    const pending = tx.objectStore("pendingUpdates"),
+      meta = tx.objectStore("meta");
     const key = [sent.studentId, sent.store, sent.key];
-    const row = tx.objectStore("notes").get(noteId), base = meta.get(baseKey), conflict = meta.get(conflictKey), req = pending.get(key);
+    const row = tx.objectStore("notes").get(noteId),
+      base = meta.get(baseKey),
+      conflict = meta.get(conflictKey),
+      req = pending.get(key);
     const requests = [row, base, conflict, req];
     let remaining = requests.length;
     const check = () => {
       if (--remaining !== 0) return;
       try {
-        if (!sameStoredValue(req.result, sent) || !sameStoredValue(row.result, proof.local) ||
-            !sameStoredValue(base.result ?? {}, proof.bases) || !sameStoredValue(conflict.result ?? [], proof.conflicts)) return;
+        if (
+          !sameStoredValue(req.result, sent) ||
+          !sameStoredValue(row.result, proof.local) ||
+          !sameStoredValue(base.result ?? {}, proof.bases) ||
+          !sameStoredValue(conflict.result ?? [], proof.conflicts)
+        )
+          return;
         meta.put({ ...proof.bases, [noteId]: proof.version }, baseKey);
-        meta.put(proof.conflicts.filter(id => id !== noteId), conflictKey);
+        meta.put(
+          proof.conflicts.filter(id => id !== noteId),
+          conflictKey,
+        );
         pending.delete(key);
         matched = true;
-      } catch (error) { failure = error; tx.abort(); }
+      } catch (error) {
+        failure = error;
+        tx.abort();
+      }
     };
     for (const request of requests) request.onsuccess = check;
-  } catch (error) { failure = error; tx.abort(); }
+  } catch (error) {
+    failure = error;
+    tx.abort();
+  }
   await committed;
   return matched;
 }
 
 /** テストの遠隔版はローカルの編集時刻とは別に保存する。 */
-export interface TestSyncVersion { table: "test" | "question" | "attempt" | "answer"; id: string; version: string }
-export interface TestSyncBase { testId: string; versions: TestSyncVersion[] }
+export interface TestSyncVersion {
+  table: "test" | "question" | "attempt" | "answer";
+  id: string;
+  version: string;
+}
+export interface TestSyncBase {
+  testId: string;
+  versions: TestSyncVersion[];
+}
 const testSyncBasesKey = (studentId: string): string => `testSyncBases:${studentId}`;
 const validTestSyncId = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_-]+$/.test(v);
 const testSyncIdentity = (v: Pick<TestSyncVersion, "table" | "id">): string => JSON.stringify([v.table, v.id]);
@@ -1385,15 +1675,28 @@ const testSyncIdentity = (v: Pick<TestSyncVersion, "table" | "id">): string => J
 function testSyncGraph(sid: string, value: unknown): { testId: string; rows: TestSyncVersion[] } | null {
   if (!value || typeof value !== "object") return null;
   const t = value as Test;
-  if (!validTestSyncId(t.testId) || t.studentId !== sid || !validTestSyncId(t.itemId) || !Array.isArray(t.questions) || !Array.isArray(t.attempts)) return null;
+  if (
+    !validTestSyncId(t.testId) ||
+    t.studentId !== sid ||
+    !validTestSyncId(t.itemId) ||
+    !Array.isArray(t.questions) ||
+    !Array.isArray(t.attempts)
+  )
+    return null;
   const rows: TestSyncVersion[] = [];
   const seen = new Set<string>();
-  const add = (table: TestSyncVersion["table"], id: unknown, row: { studentId?: unknown; updatedAt?: unknown }): boolean => {
+  const add = (
+    table: TestSyncVersion["table"],
+    id: unknown,
+    row: { studentId?: unknown; updatedAt?: unknown },
+  ): boolean => {
     if (!validTestSyncId(id) || row.studentId !== sid) return false;
     const v = { table, id, version: typeof row.updatedAt === "string" ? row.updatedAt : "" };
     const key = testSyncIdentity(v);
     if (seen.has(key)) return false;
-    seen.add(key); rows.push(v); return true;
+    seen.add(key);
+    rows.push(v);
+    return true;
   };
   if (!add("test", t.testId, t)) return null;
   const questionIds = new Set<string>();
@@ -1404,7 +1707,8 @@ function testSyncGraph(sid: string, value: unknown): { testId: string; rows: Tes
   for (const a of t.attempts) {
     if (!a || a.testId !== t.testId || !Array.isArray(a.answers) || !add("attempt", a.attemptId, a)) return null;
     for (const x of a.answers) {
-      if (!x || x.attemptId !== a.attemptId || !questionIds.has(x.questionId) || !add("answer", x.answerId, x)) return null;
+      if (!x || x.attemptId !== a.attemptId || !questionIds.has(x.questionId) || !add("answer", x.answerId, x))
+        return null;
     }
   }
   return { testId: t.testId, rows };
@@ -1414,7 +1718,8 @@ function receivedTestSyncBases(sid: string, values: unknown[]): TestSyncBase[] {
   for (const value of values) {
     const graph = testSyncGraph(sid, value);
     // 版が欠落したグラフは一部分だけ基準にしない。旧データの時刻も補完しない。
-    if (graph && graph.rows.every(r => isRootSyncVersion(r.version))) bases.push({ testId: graph.testId, versions: graph.rows });
+    if (graph && graph.rows.every(r => isRootSyncVersion(r.version)))
+      bases.push({ testId: graph.testId, versions: graph.rows });
   }
   return bases;
 }
@@ -1425,11 +1730,20 @@ export function validTestSyncBase(value: unknown): value is TestSyncBase {
   const seen = new Set<string>();
   let root = 0;
   for (const v of b.versions) {
-    if (!v || !["test", "question", "attempt", "answer"].includes(v.table) || !validTestSyncId(v.id) || !isRootSyncVersion(v.version)) return false;
+    if (
+      !v ||
+      !["test", "question", "attempt", "answer"].includes(v.table) ||
+      !validTestSyncId(v.id) ||
+      !isRootSyncVersion(v.version)
+    )
+      return false;
     const key = testSyncIdentity(v);
     if (seen.has(key)) return false;
     seen.add(key);
-    if (v.table === "test") { if (v.id !== b.testId) return false; root++; }
+    if (v.table === "test") {
+      if (v.id !== b.testId) return false;
+      root++;
+    }
   }
   return root === 1;
 }
@@ -1441,35 +1755,62 @@ export interface TestConflictEdit {
   theirs: string | null;
 }
 /** 明示的に確認した本文だけを解決し、遠隔基準・本体・新しい未送信版を一括保存する。 */
-export async function commitTestConflictResolution(sent: PendingUpdate, snapshot: DeletionAwarePushSnapshot,
-  versions: TestSyncVersion[], edits: TestConflictEdit[], choice: "mine" | "theirs"): Promise<boolean> {
-  sent = structuredClone(sent); snapshot = structuredClone(snapshot);
-  versions = structuredClone(versions); edits = structuredClone(edits);
-  if (sent.store !== "tests" || !/^[a-f0-9]{32}$/.test(sent.revision) || !edits.length || (choice !== "mine" && choice !== "theirs")) return false;
+export async function commitTestConflictResolution(
+  sent: PendingUpdate,
+  snapshot: DeletionAwarePushSnapshot,
+  versions: TestSyncVersion[],
+  edits: TestConflictEdit[],
+  choice: "mine" | "theirs",
+): Promise<boolean> {
+  sent = structuredClone(sent);
+  snapshot = structuredClone(snapshot);
+  versions = structuredClone(versions);
+  edits = structuredClone(edits);
+  if (
+    sent.store !== "tests" ||
+    !/^[a-f0-9]{32}$/.test(sent.revision) ||
+    !edits.length ||
+    (choice !== "mine" && choice !== "theirs")
+  )
+    return false;
   const sid = sent.studentId;
   const matches = snapshot.tests.filter(t => JSON.stringify(t.testId) === sent.key && t.studentId === sid);
   if (matches.length !== 1 || !snapshot.pendingUpdates.some(p => sameStoredValue(p, sent))) return false;
-  const local = matches[0], graph = testSyncGraph(sid, local);
-  if (!graph || !validTestSyncBase({ testId: graph.testId, versions }) || versions.length !== graph.rows.length) return false;
+  const local = matches[0],
+    graph = testSyncGraph(sid, local);
+  if (!graph || !validTestSyncBase({ testId: graph.testId, versions }) || versions.length !== graph.rows.length)
+    return false;
   const keys = new Set(graph.rows.map(testSyncIdentity));
   if (versions.some(v => !keys.has(testSyncIdentity(v)))) return false;
   const bases = snapshot.testSyncBases === undefined ? [] : snapshot.testSyncBases;
-  if (!Array.isArray(bases) || !bases.every(validTestSyncBase) || new Set(bases.map(b => b.testId)).size !== bases.length ||
-      bases.some(b => b.testId === graph.testId && b.versions.some(v => !keys.has(testSyncIdentity(v))))) return false;
+  if (
+    !Array.isArray(bases) ||
+    !bases.every(validTestSyncBase) ||
+    new Set(bases.map(b => b.testId)).size !== bases.length ||
+    bases.some(b => b.testId === graph.testId && b.versions.some(v => !keys.has(testSyncIdentity(v))))
+  )
+    return false;
   const plan = prepareLocalPushPlan(sid, snapshot);
   if (plan.status !== "local-only" || !plan.candidates.tests.some(c => sameStoredValue(c.pending, sent))) return false;
   const item = snapshot.learningItems.find(i => i.itemId === local.itemId && i.studentId === sid);
   const subject = item && snapshot.subjects.find(s => s.subjectId === item.subjectId && s.studentId === sid);
   if (!item || !subject) return false;
-  const next = structuredClone(local), changed = new Set<string>(), time = new Date().toISOString();
+  const next = structuredClone(local),
+    changed = new Set<string>(),
+    time = new Date().toISOString();
   for (const e of edits) {
     const key = JSON.stringify([e.table, e.id, e.field]);
     if (changed.has(key) || e.mine === e.theirs) return false;
     changed.add(key);
     if (e.table === "question") {
       const q = next.questions.find(q => q.questionId === e.id);
-      if (!q || (e.field !== "questionText" && e.field !== "modelAnswer" && e.field !== "explanation") ||
-          q[e.field] !== e.mine || (e.field === "explanation" ? e.theirs !== null && typeof e.theirs !== "string" : typeof e.theirs !== "string")) return false;
+      if (
+        !q ||
+        (e.field !== "questionText" && e.field !== "modelAnswer" && e.field !== "explanation") ||
+        q[e.field] !== e.mine ||
+        (e.field === "explanation" ? e.theirs !== null && typeof e.theirs !== "string" : typeof e.theirs !== "string")
+      )
+        return false;
       if (choice === "theirs") {
         if (e.field === "explanation") q.explanation = e.theirs;
         else if (typeof e.theirs === "string") q[e.field] = e.theirs;
@@ -1478,88 +1819,196 @@ export async function commitTestConflictResolution(sent: PendingUpdate, snapshot
     } else if (e.table === "answer") {
       const attempt = next.attempts.find(a => a.answers.some(x => x.answerId === e.id));
       const answer = attempt?.answers.find(x => x.answerId === e.id);
-      if (!attempt || !answer || e.field !== "studentAnswer" || answer.correct !== null || answer.studentAnswer !== e.mine || typeof e.theirs !== "string") return false;
-      if (choice === "theirs") { answer.studentAnswer = e.theirs; answer.updatedAt = time; attempt.updatedAt = time; }
+      if (
+        !attempt ||
+        !answer ||
+        e.field !== "studentAnswer" ||
+        answer.correct !== null ||
+        answer.studentAnswer !== e.mine ||
+        typeof e.theirs !== "string"
+      )
+        return false;
+      if (choice === "theirs") {
+        answer.studentAnswer = e.theirs;
+        answer.updatedAt = time;
+        attempt.updatedAt = time;
+      }
     } else return false;
   }
   if (choice === "theirs") next.updatedAt = time;
   const db = await openDb();
   const tx = db.transaction(["tests", "pendingUpdates", "meta", "deletions", "learningItems", "subjects"], "readwrite");
-  let matched = false, failure: unknown;
+  let matched = false,
+    failure: unknown;
   const done = new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve();
     tx.onabort = () => reject(failure ?? tx.error ?? new Error("テスト競合の保存に失敗しました"));
   });
   try {
-    const store = tx.objectStore("tests"), pending = tx.objectStore("pendingUpdates"), meta = tx.objectStore("meta");
-    const pk = [sid, sent.store, sent.key], basisKey = testSyncBasesKey(sid);
-    const row = store.get(graph.testId), base = meta.get(basisKey), req = pending.get(pk);
-    const logs = tx.objectStore("deletions").getAll(), parent = tx.objectStore("learningItems").get(item.itemId), root = tx.objectStore("subjects").get(subject.subjectId);
+    const store = tx.objectStore("tests"),
+      pending = tx.objectStore("pendingUpdates"),
+      meta = tx.objectStore("meta");
+    const pk = [sid, sent.store, sent.key],
+      basisKey = testSyncBasesKey(sid);
+    const row = store.get(graph.testId),
+      base = meta.get(basisKey),
+      req = pending.get(pk);
+    const logs = tx.objectStore("deletions").getAll(),
+      parent = tx.objectStore("learningItems").get(item.itemId),
+      root = tx.objectStore("subjects").get(subject.subjectId);
     const journals = atomicJournalReads(tx);
     const requests = [row, base, req, logs, parent, root, journals.keys, journals.values];
     let remaining = requests.length;
     const check = () => {
       if (--remaining !== 0) return;
       try {
-        if (!atomicJournalAllows(journals, sid) || !sameStoredValue(row.result, local) || !sameStoredValue(base.result, snapshot.testSyncBases) || !sameStoredValue(req.result, sent) ||
-            !sameStoredValue(logs.result, snapshot.allDeletions) || !sameStoredValue(parent.result, item) || !sameStoredValue(root.result, subject)) return;
+        if (
+          !atomicJournalAllows(journals, sid) ||
+          !sameStoredValue(row.result, local) ||
+          !sameStoredValue(base.result, snapshot.testSyncBases) ||
+          !sameStoredValue(req.result, sent) ||
+          !sameStoredValue(logs.result, snapshot.allDeletions) ||
+          !sameStoredValue(parent.result, item) ||
+          !sameStoredValue(root.result, subject)
+        )
+          return;
         if (choice === "theirs") store.put(next);
         meta.put([...bases.filter(b => b.testId !== graph.testId), { testId: graph.testId, versions }], basisKey);
         meta.delete(atomicTestBaselineKey(sid));
         pending.put({ ...sent, revision: deletionRevision() });
         matched = true;
-      } catch (e) { failure = e; tx.abort(); }
+      } catch (e) {
+        failure = e;
+        tx.abort();
+      }
     };
     for (const r of requests) r.onsuccess = check;
-  } catch (e) { failure = e; tx.abort(); }
+  } catch (e) {
+    failure = e;
+    tx.abort();
+  }
   await done;
   return matched;
 }
 
-export interface TestAttemptRenumber { id: string; from: number; to: number }
+export interface TestAttemptRenumber {
+  id: string;
+  from: number;
+  to: number;
+}
 /** 共通履歴を保護し、確認対象の端末のみの受験番号衝突だけを解消する計画。 */
-export function planTestHistoryMerge(sid: string, localInput: Test, remoteInput: Test, rawBases: unknown): { next: Test; versions: TestSyncVersion[]; added: number[]; renumbered: TestAttemptRenumber[] } | null {
-  const local = structuredClone(localInput), remote = structuredClone(remoteInput);
-  const lg = testSyncGraph(sid, local), rg = testSyncGraph(sid, remote);
+export function planTestHistoryMerge(
+  sid: string,
+  localInput: Test,
+  remoteInput: Test,
+  rawBases: unknown,
+): { next: Test; versions: TestSyncVersion[]; added: number[]; renumbered: TestAttemptRenumber[] } | null {
+  const local = structuredClone(localInput),
+    remote = structuredClone(remoteInput);
+  const lg = testSyncGraph(sid, local),
+    rg = testSyncGraph(sid, remote);
   if (!lg || !rg || lg.testId !== rg.testId || !rg.rows.every(v => isRootSyncVersion(v.version))) return null;
   const bases = rawBases === undefined ? [] : rawBases;
-  if (!Array.isArray(bases) || !bases.every(validTestSyncBase) || new Set(bases.map(b => b.testId)).size !== bases.length) return null;
+  if (
+    !Array.isArray(bases) ||
+    !bases.every(validTestSyncBase) ||
+    new Set(bases.map(b => b.testId)).size !== bases.length
+  )
+    return null;
   const remoteKeys = new Set(rg.rows.map(testSyncIdentity));
   const localKeys = new Set(lg.rows.map(testSyncIdentity));
   const base = bases.find(b => b.testId === local.testId);
-  if (base?.versions.some(v => !remoteKeys.has(testSyncIdentity(v)) || !localKeys.has(testSyncIdentity(v)))) return null;
-  const sorted = <T extends { questionId: string }>(rows: T[]) => [...rows].sort((a,b) => a.questionId.localeCompare(b.questionId));
+  if (base?.versions.some(v => !remoteKeys.has(testSyncIdentity(v)) || !localKeys.has(testSyncIdentity(v))))
+    return null;
+  const sorted = <T extends { questionId: string }>(rows: T[]) =>
+    [...rows].sort((a, b) => a.questionId.localeCompare(b.questionId));
   const shape = (t: Test) => ({ ...t, questions: sorted(t.questions), attempts: [], lastTakenAt: null });
-  if (!sameStoredValue(shape(local), shape(remote), true) || !Number.isSafeInteger(local.questionCount) || local.questionCount < 1 || local.questionCount > 20 || local.questions.length !== local.questionCount) return null;
-  const qids = new Set(local.questions.map(q => q.questionId)), nums = new Set(local.questions.map(q => q.number));
-  if (nums.size !== local.questionCount || local.questions.some(q => !Number.isSafeInteger(q.number) || q.number < 1 || q.number > local.questionCount || typeof q.questionText !== "string" || typeof q.modelAnswer !== "string" || (q.explanation !== null && typeof q.explanation !== "string"))) return null;
-  const validAttempts = (t: Test) => new Set(t.attempts.map(a => a.attemptNo)).size === t.attempts.length && t.attempts.every(a =>
-    Number.isSafeInteger(a.attemptNo) && a.attemptNo > 0 && isRootSyncVersion(a.takenAt) && a.answers.length === qids.size &&
-    new Set(a.answers.map(x => x.questionId)).size === qids.size && a.answers.every(x => qids.has(x.questionId) && typeof x.studentAnswer === "string" && (x.correct === null || typeof x.correct === "boolean") && isRootSyncVersion(x.answeredAt)));
+  if (
+    !sameStoredValue(shape(local), shape(remote), true) ||
+    !Number.isSafeInteger(local.questionCount) ||
+    local.questionCount < 1 ||
+    local.questionCount > 20 ||
+    local.questions.length !== local.questionCount
+  )
+    return null;
+  const qids = new Set(local.questions.map(q => q.questionId)),
+    nums = new Set(local.questions.map(q => q.number));
+  if (
+    nums.size !== local.questionCount ||
+    local.questions.some(
+      q =>
+        !Number.isSafeInteger(q.number) ||
+        q.number < 1 ||
+        q.number > local.questionCount ||
+        typeof q.questionText !== "string" ||
+        typeof q.modelAnswer !== "string" ||
+        (q.explanation !== null && typeof q.explanation !== "string"),
+    )
+  )
+    return null;
+  const validAttempts = (t: Test) =>
+    new Set(t.attempts.map(a => a.attemptNo)).size === t.attempts.length &&
+    t.attempts.every(
+      a =>
+        Number.isSafeInteger(a.attemptNo) &&
+        a.attemptNo > 0 &&
+        isRootSyncVersion(a.takenAt) &&
+        a.answers.length === qids.size &&
+        new Set(a.answers.map(x => x.questionId)).size === qids.size &&
+        a.answers.every(
+          x =>
+            qids.has(x.questionId) &&
+            typeof x.studentAnswer === "string" &&
+            (x.correct === null || typeof x.correct === "boolean") &&
+            isRootSyncVersion(x.answeredAt),
+        ),
+    );
   if (!validAttempts(local) || !validAttempts(remote)) return null;
-  const compareDate = (a: string, b: string) => Date.parse(a) - Date.parse(b) || Number((a.match(/\.(\d{1,6})/)?.[1] ?? "").padEnd(6,"0").slice(3)) - Number((b.match(/\.(\d{1,6})/)?.[1] ?? "").padEnd(6,"0").slice(3));
-  const last = (t: Test) => t.attempts.reduce<string | null>((v,a) => v === null || compareDate(a.takenAt,v)>0 ? a.takenAt : v,null);
-  const validLast = (t: Test) => { const v = last(t); return v === null ? t.lastTakenAt === null : isRootSyncVersion(t.lastTakenAt) && compareDate(v,t.lastTakenAt) === 0; };
+  const compareDate = (a: string, b: string) =>
+    Date.parse(a) - Date.parse(b) ||
+    Number((a.match(/\.(\d{1,6})/)?.[1] ?? "").padEnd(6, "0").slice(3)) -
+      Number((b.match(/\.(\d{1,6})/)?.[1] ?? "").padEnd(6, "0").slice(3));
+  const last = (t: Test) =>
+    t.attempts.reduce<string | null>((v, a) => (v === null || compareDate(a.takenAt, v) > 0 ? a.takenAt : v), null);
+  const validLast = (t: Test) => {
+    const v = last(t);
+    return v === null
+      ? t.lastTakenAt === null
+      : isRootSyncVersion(t.lastTakenAt) && compareDate(v, t.lastTakenAt) === 0;
+  };
   if (!validLast(local)) return null;
   if (!validLast(remote)) {
     // 親testのlast_taken_atだけが先に送達され、受験INSERTが競合した場合を扱う。
     // 時刻を推測・補正しない。端末に実在する未送信受験の最新日時で説明できる場合だけ許す。
     // 既知の欠落行・問題差分・採点差分などの既存ガードは維持する。
-    const advertised = remote.lastTakenAt, delivered = last(remote);
-    if (!base || !isRootSyncVersion(advertised) || !isRootSyncVersion(local.lastTakenAt) ||
-        compareDate(advertised, local.lastTakenAt) !== 0 ||
-        (delivered !== null && compareDate(advertised, delivered) <= 0)) return null;
+    const advertised = remote.lastTakenAt,
+      delivered = last(remote);
+    if (
+      !base ||
+      !isRootSyncVersion(advertised) ||
+      !isRootSyncVersion(local.lastTakenAt) ||
+      compareDate(advertised, local.lastTakenAt) !== 0 ||
+      (delivered !== null && compareDate(advertised, delivered) <= 0)
+    )
+      return null;
     const known = new Set(base.versions.map(testSyncIdentity));
-    if (local.questions.some(q => !known.has(testSyncIdentity({table:"question", id:q.questionId})))) return null;
+    if (local.questions.some(q => !known.has(testSyncIdentity({ table: "question", id: q.questionId })))) return null;
     const explains = local.attempts.some(a => {
-      const key = testSyncIdentity({table:"attempt", id:a.attemptId});
-      return compareDate(a.takenAt, advertised) === 0 && !remoteKeys.has(key) && !known.has(key) &&
-        a.answers.every(x => !known.has(testSyncIdentity({table:"answer", id:x.answerId})) &&
-          !remoteKeys.has(testSyncIdentity({table:"answer", id:x.answerId})));
+      const key = testSyncIdentity({ table: "attempt", id: a.attemptId });
+      return (
+        compareDate(a.takenAt, advertised) === 0 &&
+        !remoteKeys.has(key) &&
+        !known.has(key) &&
+        a.answers.every(
+          x =>
+            !known.has(testSyncIdentity({ table: "answer", id: x.answerId })) &&
+            !remoteKeys.has(testSyncIdentity({ table: "answer", id: x.answerId })),
+        )
+      );
     });
     if (!explains) return null;
   }
-  const byId = new Map(local.attempts.map(a => [a.attemptId,a]));
+  const byId = new Map(local.attempts.map(a => [a.attemptId, a]));
   const remoteIds = new Set(remote.attempts.map(a => a.attemptId));
   const remoteNumbers = new Set(remote.attempts.map(a => a.attemptNo));
   const additions: Test["attempts"] = [];
@@ -1567,71 +2016,113 @@ export function planTestHistoryMerge(sid: string, localInput: Test, remoteInput:
     const old = byId.get(a.attemptId);
     if (old) {
       // 共通IDは番号も含めて変更しない。採点・本文差分は別工程で解決する。
-      if (!sameStoredValue({...old,answers:sorted(old.answers)}, {...a,answers:sorted(a.answers)}, true)) return null;
+      if (!sameStoredValue({ ...old, answers: sorted(old.answers) }, { ...a, answers: sorted(a.answers) }, true))
+        return null;
     } else {
-      if (a.answers.some(x => localKeys.has(testSyncIdentity({table:"answer",id:x.answerId})))) return null;
+      if (a.answers.some(x => localKeys.has(testSyncIdentity({ table: "answer", id: x.answerId })))) return null;
       additions.push(a);
     }
   }
   if (!additions.length || (!base && lg.rows.some(v => !remoteKeys.has(testSyncIdentity(v))))) return null;
   const renumbered: TestAttemptRenumber[] = [];
   // DBのinteger上限を守り、既存番号の穴埋めや遠隔行の番号変更は行わない。
-  let high = [...local.attempts,...remote.attempts].reduce((n,a)=>Math.max(n,a.attemptNo),0);
+  let high = [...local.attempts, ...remote.attempts].reduce((n, a) => Math.max(n, a.attemptNo), 0);
   if (high > 2147483647) return null;
   const baseKeys = new Set((base?.versions ?? []).map(testSyncIdentity));
-  for (const a of [...local.attempts].sort((x,y)=>x.attemptNo-y.attemptNo)) {
+  for (const a of [...local.attempts].sort((x, y) => x.attemptNo - y.attemptNo)) {
     if (remoteIds.has(a.attemptId) || !remoteNumbers.has(a.attemptNo)) continue;
     // 既知の問題集合に基づく端末のみの行に限定する。送達済み基準のある受験・解答は再番号付けしない。
-    if (!base || local.questions.some(q=>!baseKeys.has(testSyncIdentity({table:"question",id:q.questionId}))) ||
-        baseKeys.has(testSyncIdentity({table:"attempt",id:a.attemptId})) ||
-        a.answers.some(x=>baseKeys.has(testSyncIdentity({table:"answer",id:x.answerId}))) || high >= 2147483647) return null;
-    const from = a.attemptNo, to = ++high;
+    if (
+      !base ||
+      local.questions.some(q => !baseKeys.has(testSyncIdentity({ table: "question", id: q.questionId }))) ||
+      baseKeys.has(testSyncIdentity({ table: "attempt", id: a.attemptId })) ||
+      a.answers.some(x => baseKeys.has(testSyncIdentity({ table: "answer", id: x.answerId }))) ||
+      high >= 2147483647
+    )
+      return null;
+    const from = a.attemptNo,
+      to = ++high;
     a.attemptNo = to;
-    renumbered.push({id:a.attemptId,from,to});
+    renumbered.push({ id: a.attemptId, from, to });
   }
-  const next = { ...local, attempts: [...local.attempts,...additions].sort((a,b)=>a.attemptNo-b.attemptNo) };
+  const next = { ...local, attempts: [...local.attempts, ...additions].sort((a, b) => a.attemptNo - b.attemptNo) };
   next.lastTakenAt = last(next);
-  if (!testSyncGraph(sid,next) || !validAttempts(next)) return null;
-  return { next, versions: rg.rows, added: additions.map(a=>a.attemptNo).sort((a,b)=>a-b), renumbered };
+  if (!testSyncGraph(sid, next) || !validAttempts(next)) return null;
+  return { next, versions: rg.rows, added: additions.map(a => a.attemptNo).sort((a, b) => a - b), renumbered };
 }
 
 /** 確認済み遠隔履歴を追加し、必要な端末のみの番号を再割り当てする。未送信版は消費せず、通常のCASで再送信する。 */
-export async function commitTestHistoryMerge(sent: PendingUpdate, snapshot: DeletionAwarePushSnapshot, remote: Test): Promise<boolean> {
-  sent = structuredClone(sent); snapshot = structuredClone(snapshot); remote = structuredClone(remote);
+export async function commitTestHistoryMerge(
+  sent: PendingUpdate,
+  snapshot: DeletionAwarePushSnapshot,
+  remote: Test,
+): Promise<boolean> {
+  sent = structuredClone(sent);
+  snapshot = structuredClone(snapshot);
+  remote = structuredClone(remote);
   const sid = sent.studentId;
   if (sent.store !== "tests" || !/^[a-f0-9]{32}$/.test(sent.revision)) return false;
-  const plan = prepareLocalPushPlan(sid,snapshot);
+  const plan = prepareLocalPushPlan(sid, snapshot);
   if (plan.status !== "local-only") return false;
-  const candidate = plan.candidates.tests.find(c => sameStoredValue(c.pending,sent));
+  const candidate = plan.candidates.tests.find(c => sameStoredValue(c.pending, sent));
   if (!candidate) return false;
-  const local = candidate.row, merge = planTestHistoryMerge(sid,local,remote,snapshot.testSyncBases);
+  const local = candidate.row,
+    merge = planTestHistoryMerge(sid, local, remote, snapshot.testSyncBases);
   if (!merge) return false;
-  const next = {...merge.next, updatedAt:new Date().toISOString()};
+  const next = { ...merge.next, updatedAt: new Date().toISOString() };
   // 別テスト・別所有者の子キーとの衝突も検査する。
-  const proposed = {...snapshot,tests:snapshot.tests.map(t=>t.testId===local.testId?next:t)};
-  if (prepareLocalPushPlan(sid,proposed).status !== "local-only") return false;
+  const proposed = { ...snapshot, tests: snapshot.tests.map(t => (t.testId === local.testId ? next : t)) };
+  if (prepareLocalPushPlan(sid, proposed).status !== "local-only") return false;
   const bases = (snapshot.testSyncBases ?? []) as TestSyncBase[];
-  const db = await openDb(), tx = db.transaction(["tests","pendingUpdates","meta","deletions","learningItems","subjects"],"readwrite");
-  let matched=false, failure: unknown;
-  const done = new Promise<void>((resolve,reject)=>{tx.oncomplete=()=>resolve();tx.onabort=()=>reject(failure??tx.error??new Error("受験履歴の統合に失敗しました"));});
+  const db = await openDb(),
+    tx = db.transaction(["tests", "pendingUpdates", "meta", "deletions", "learningItems", "subjects"], "readwrite");
+  let matched = false,
+    failure: unknown;
+  const done = new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(failure ?? tx.error ?? new Error("受験履歴の統合に失敗しました"));
+  });
   try {
-    const store=tx.objectStore("tests"), pending=tx.objectStore("pendingUpdates"), meta=tx.objectStore("meta");
-    const pk=[sid,sent.store,sent.key], bk=testSyncBasesKey(sid);
-    const checks: [IDBRequest,unknown][] = [[store.getAll(),snapshot.tests],[pending.index("studentId").getAll(sid),snapshot.pendingUpdates],[meta.get(bk),snapshot.testSyncBases],[tx.objectStore("deletions").getAll(),snapshot.allDeletions],[tx.objectStore("learningItems").getAll(),snapshot.learningItems],[tx.objectStore("subjects").getAll(),snapshot.subjects]];
-    const journals=atomicJournalReads(tx);
-    const reads=[...checks.map(([req])=>req),journals.keys,journals.values];
-    let remaining=reads.length;
-    for (const req of reads) req.onsuccess=()=>{
-      if (--remaining!==0) return;
-      try {
-        if (!atomicJournalAllows(journals,sid) || checks.some(([r,v])=>!sameStoredValue(r.result,v))) return;
-        store.put(next); meta.put([...bases.filter(b=>b.testId!==local.testId),{testId:local.testId,versions:merge.versions}],bk);
-        meta.delete(atomicTestBaselineKey(sid));
-        pending.put({...sent,revision:deletionRevision()}); matched=true;
-      } catch(e){failure=e;tx.abort();}
-    };
-  } catch(e){failure=e;tx.abort();}
-  await done; return matched;
+    const store = tx.objectStore("tests"),
+      pending = tx.objectStore("pendingUpdates"),
+      meta = tx.objectStore("meta");
+    const pk = [sid, sent.store, sent.key],
+      bk = testSyncBasesKey(sid);
+    const checks: [IDBRequest, unknown][] = [
+      [store.getAll(), snapshot.tests],
+      [pending.index("studentId").getAll(sid), snapshot.pendingUpdates],
+      [meta.get(bk), snapshot.testSyncBases],
+      [tx.objectStore("deletions").getAll(), snapshot.allDeletions],
+      [tx.objectStore("learningItems").getAll(), snapshot.learningItems],
+      [tx.objectStore("subjects").getAll(), snapshot.subjects],
+    ];
+    const journals = atomicJournalReads(tx);
+    const reads = [...checks.map(([req]) => req), journals.keys, journals.values];
+    let remaining = reads.length;
+    for (const req of reads)
+      req.onsuccess = () => {
+        if (--remaining !== 0) return;
+        try {
+          if (!atomicJournalAllows(journals, sid) || checks.some(([r, v]) => !sameStoredValue(r.result, v))) return;
+          store.put(next);
+          meta.put(
+            [...bases.filter(b => b.testId !== local.testId), { testId: local.testId, versions: merge.versions }],
+            bk,
+          );
+          meta.delete(atomicTestBaselineKey(sid));
+          pending.put({ ...sent, revision: deletionRevision() });
+          matched = true;
+        } catch (e) {
+          failure = e;
+          tx.abort();
+        }
+      };
+  } catch (e) {
+    failure = e;
+    tx.abort();
+  }
+  await done;
+  return matched;
 }
 
 export interface TestDeliveryProof {
@@ -1641,12 +2132,18 @@ export interface TestDeliveryProof {
   versions: TestSyncVersion[] | null;
 }
 async function acknowledgeTestDelivery(sent: PendingUpdate, proof: TestDeliveryProof): Promise<boolean> {
-  sent = structuredClone(sent); proof = structuredClone(proof);
+  sent = structuredClone(sent);
+  proof = structuredClone(proof);
   if (sent.store !== "tests" || !/^[a-f0-9]{32}$/.test(sent.revision)) return false;
   const graph = testSyncGraph(sent.studentId, proof.local);
   if (!graph || sent.key !== JSON.stringify(graph.testId)) return false;
   const bases = proof.bases === undefined ? [] : proof.bases;
-  if (!Array.isArray(bases) || !bases.every(validTestSyncBase) || new Set(bases.map(b => b.testId)).size !== bases.length) return false;
+  if (
+    !Array.isArray(bases) ||
+    !bases.every(validTestSyncBase) ||
+    new Set(bases.map(b => b.testId)).size !== bases.length
+  )
+    return false;
   const next = { testId: graph.testId, versions: proof.versions };
   if (proof.versions !== null) {
     if (!validTestSyncBase(next) || next.versions.length !== graph.rows.length) return false;
@@ -1655,40 +2152,63 @@ async function acknowledgeTestDelivery(sent: PendingUpdate, proof: TestDeliveryP
   }
   const db = await openDb();
   const tx = db.transaction(["tests", "pendingUpdates", "meta"], "readwrite");
-  let matched = false, failure: unknown;
+  let matched = false,
+    failure: unknown;
   const committed = new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve();
     tx.onabort = () => reject(failure ?? tx.error ?? new Error("テストの送達確認の保存に失敗しました"));
   });
   try {
-    const pending = tx.objectStore("pendingUpdates"), meta = tx.objectStore("meta");
-    const key = [sent.studentId, sent.store, sent.key], basisKey = testSyncBasesKey(sent.studentId);
-    const row = tx.objectStore("tests").get(graph.testId), base = meta.get(basisKey), req = pending.get(key);
+    const pending = tx.objectStore("pendingUpdates"),
+      meta = tx.objectStore("meta");
+    const key = [sent.studentId, sent.store, sent.key],
+      basisKey = testSyncBasesKey(sent.studentId);
+    const row = tx.objectStore("tests").get(graph.testId),
+      base = meta.get(basisKey),
+      req = pending.get(key);
     const journals = atomicJournalReads(tx);
     const requests = [row, base, req, journals.keys, journals.values];
     let remaining = requests.length;
     const check = () => {
       if (--remaining !== 0) return;
       try {
-        if (!atomicJournalAllows(journals, sent.studentId) || !sameStoredValue(req.result, sent) || !sameStoredValue(row.result, proof.local) || !sameStoredValue(base.result, proof.bases)) return;
+        if (
+          !atomicJournalAllows(journals, sent.studentId) ||
+          !sameStoredValue(req.result, sent) ||
+          !sameStoredValue(row.result, proof.local) ||
+          !sameStoredValue(base.result, proof.bases)
+        )
+          return;
         const merged = bases.filter(b => b.testId !== graph.testId);
         if (proof.versions !== null) merged.push({ testId: graph.testId, versions: proof.versions });
         meta.put(merged, basisKey);
         meta.delete(atomicTestBaselineKey(sent.studentId));
         pending.delete(key);
         matched = true;
-      } catch (error) { failure = error; tx.abort(); }
+      } catch (error) {
+        failure = error;
+        tx.abort();
+      }
     };
     for (const request of requests) request.onsuccess = check;
-  } catch (error) { failure = error; tx.abort(); }
+  } catch (error) {
+    failure = error;
+    tx.abort();
+  }
   await committed;
   return matched;
 }
 
 /** 送達確認は呼出側の責務。遠隔基準版・競合情報と未送信版の消費を同一txで行う。 */
-export async function acknowledgePendingUpdate(sent: PendingUpdate, remoteVersion?: string, noteProof?: NoteDeliveryProof, testProof?: TestDeliveryProof): Promise<boolean> {
+export async function acknowledgePendingUpdate(
+  sent: PendingUpdate,
+  remoteVersion?: string,
+  noteProof?: NoteDeliveryProof,
+  testProof?: TestDeliveryProof,
+): Promise<boolean> {
   if (testProof !== undefined) {
-    if (remoteVersion !== undefined || noteProof !== undefined || sent.store !== "tests") throw new Error("テストの送達確認の形式が不正です");
+    if (remoteVersion !== undefined || noteProof !== undefined || sent.store !== "tests")
+      throw new Error("テストの送達確認の形式が不正です");
     return acknowledgeTestDelivery(sent, testProof);
   }
   if (noteProof !== undefined) {
@@ -1698,12 +2218,19 @@ export async function acknowledgePendingUpdate(sent: PendingUpdate, remoteVersio
   const expected = structuredClone(sent);
   const key = [expected.studentId, expected.store, expected.key];
   const rootStore = expected.store === "subjects" || expected.store === "learningItems" ? expected.store : undefined;
-  if (remoteVersion !== undefined && (!rootStore || !isRootSyncVersion(remoteVersion) || !isRootSyncKey(expected.key))) {
+  if (
+    remoteVersion !== undefined &&
+    (!rootStore || !isRootSyncVersion(remoteVersion) || !isRootSyncKey(expected.key))
+  ) {
     throw new Error("遠隔基準版の形式を確認できません");
   }
-  const basisKey = rootStore && remoteVersion !== undefined ? rootSyncBasesKey(expected.studentId, rootStore) : undefined;
+  const basisKey =
+    rootStore && remoteVersion !== undefined ? rootSyncBasesKey(expected.studentId, rootStore) : undefined;
   const db = await openDb();
-  const tx = db.transaction(basisKey || expected.store === "tests" ? ["pendingUpdates", "meta"] : "pendingUpdates", "readwrite");
+  const tx = db.transaction(
+    basisKey || expected.store === "tests" ? ["pendingUpdates", "meta"] : "pendingUpdates",
+    "readwrite",
+  );
   let failure: unknown;
   let matched = false;
   const committed = new Promise<void>((resolve, reject) => {
@@ -1722,19 +2249,33 @@ export async function acknowledgePendingUpdate(sent: PendingUpdate, remoteVersio
       try {
         if (journals && !atomicJournalAllows(journals, expected.studentId)) return;
         const current = req.result as PendingUpdate | undefined;
-        if (current && current.studentId === expected.studentId && current.store === expected.store &&
-            current.key === expected.key && current.revision === expected.revision) {
+        if (
+          current &&
+          current.studentId === expected.studentId &&
+          current.store === expected.store &&
+          current.key === expected.key &&
+          current.revision === expected.revision
+        ) {
           if (basisKey && basis && remoteVersion !== undefined) {
-            tx.objectStore("meta").put(mergeRootSyncBase(basis.result, { key: expected.key, version: remoteVersion }), basisKey);
+            tx.objectStore("meta").put(
+              mergeRootSyncBase(basis.result, { key: expected.key, version: remoteVersion }),
+              basisKey,
+            );
           }
           if (expected.store === "tests") tx.objectStore("meta").delete(atomicTestBaselineKey(expected.studentId));
           pending.delete(key);
           matched = true;
         }
-      } catch (error) { failure = error; tx.abort(); }
+      } catch (error) {
+        failure = error;
+        tx.abort();
+      }
     };
     for (const r of reads) r.onsuccess = check;
-  } catch (error) { failure = error; tx.abort(); }
+  } catch (error) {
+    failure = error;
+    tx.abort();
+  }
   await committed;
   return matched;
 }
@@ -1743,17 +2284,25 @@ export async function acknowledgePendingUpdate(sent: PendingUpdate, remoteVersio
 export function deleteSyncedLeaf(storeName: "tests", key: string): Promise<void>;
 export function deleteSyncedLeaf(storeName: "prerequisites", key: [string, string]): Promise<void>;
 export async function deleteSyncedLeaf(
-  storeName: "tests" | "prerequisites", key: string | [string, string]
+  storeName: "tests" | "prerequisites",
+  key: string | [string, string],
 ): Promise<void> {
   const ids = typeof key === "string" ? [key] : key;
-  if ((storeName === "tests" ? typeof key !== "string" : !Array.isArray(key) || key.length !== 2) ||
-      !ids.every(id => typeof id === "string" && id.length > 0 && !/[^A-Za-z0-9_-]/.test(id))) {
+  if (
+    (storeName === "tests" ? typeof key !== "string" : !Array.isArray(key) || key.length !== 2) ||
+    !ids.every(id => typeof id === "string" && id.length > 0 && !/[^A-Za-z0-9_-]/.test(id))
+  ) {
     throw new Error("削除対象のキーが不正です");
   }
   const table = storeName === "tests" ? "test" : "prerequisite";
   const logKey = ids.join("|");
   const db = await openDb();
-  const tx = db.transaction(storeName === "tests" ? [storeName, "deletions", "pendingUpdates", "meta"] : [storeName, "deletions", "pendingUpdates"], "readwrite");
+  const tx = db.transaction(
+    storeName === "tests"
+      ? [storeName, "deletions", "pendingUpdates", "meta"]
+      : [storeName, "deletions", "pendingUpdates"],
+    "readwrite",
+  );
   const store = tx.objectStore(storeName);
   const logs = tx.objectStore("deletions");
   let failure: unknown;
@@ -1762,7 +2311,10 @@ export async function deleteSyncedLeaf(
     tx.oncomplete = () => resolve();
     tx.onabort = () => reject(failure ?? tx.error ?? new Error("削除の保存に失敗しました"));
   });
-  const abort = (error: unknown) => { failure = error; tx.abort(); };
+  const abort = (error: unknown) => {
+    failure = error;
+    tx.abort();
+  };
   const rowReq = store.get(key);
   rowReq.onsuccess = () => {
     const row = rowReq.result as { studentId?: string } | undefined;
@@ -1778,17 +2330,25 @@ export async function deleteSyncedLeaf(
     const checked = () => {
       if (--remaining !== 0) return;
       try {
-        if (journals && !atomicJournalAllows(journals, owner)) throw new Error("未確定の一括保存操作があるため端末データを保持しました");
+        if (journals && !atomicJournalAllows(journals, owner))
+          throw new Error("未確定の一括保存操作があるため端末データを保持しました");
         const previous = logReq.result as Deletion | undefined;
         if (previous && previous.studentId !== owner) {
           throw new Error("削除ログの所有者が一致しません");
         }
-        const log: Deletion = { table, key: logKey, studentId: owner,
-          at: new Date().toISOString(), revision: deletionRevision() };
+        const log: Deletion = {
+          table,
+          key: logKey,
+          studentId: owner,
+          at: new Date().toISOString(),
+          revision: deletionRevision(),
+        };
         store.delete(key);
         tx.objectStore("pendingUpdates").delete([owner, storeName, JSON.stringify(key)]);
         logs.put(log);
-      } catch (error) { abort(error); }
+      } catch (error) {
+        abort(error);
+      }
     };
     logReq.onsuccess = checked;
     if (journals) journals.keys.onsuccess = journals.values.onsuccess = checked;
@@ -1828,7 +2388,8 @@ export async function deleteTestBatch(testIds: readonly string[]): Promise<boole
         if (selected.some(row => !row)) return;
         const owner = selected[0]!.studentId;
         if (typeof owner !== "string" || !owner.trim()) throw new Error("削除対象の所有者を確認できません");
-        if (!atomicJournalAllows(journals, owner)) throw new Error("未確定の一括保存操作があるため端末データを保持しました");
+        if (!atomicJournalAllows(journals, owner))
+          throw new Error("未確定の一括保存操作があるため端末データを保持しました");
         const requireOwner = (row: { studentId: string }, relation: string) => {
           if (row.studentId !== owner) throw new Error("削除対象の所有者が一致しません（" + relation + "）");
         };
@@ -1840,13 +2401,17 @@ export async function deleteTestBatch(testIds: readonly string[]): Promise<boole
           requireOwner(t, "test");
           const questions = new Set(t.questions.map(q => q.questionId));
           for (const q of t.questions) {
-            requireOwner(q, "question"); requireParent(q.testId, t.testId, "question → test");
+            requireOwner(q, "question");
+            requireParent(q.testId, t.testId, "question → test");
           }
           for (const a of t.attempts) {
-            requireOwner(a, "attempt"); requireParent(a.testId, t.testId, "attempt → test");
+            requireOwner(a, "attempt");
+            requireParent(a.testId, t.testId, "attempt → test");
             for (const x of a.answers) {
-              requireOwner(x, "answer"); requireParent(x.attemptId, a.attemptId, "answer → attempt");
-              if (!x.questionId || !questions.has(x.questionId)) throw new Error("削除対象の参照先が一致しません（answer → question）");
+              requireOwner(x, "answer");
+              requireParent(x.attemptId, a.attemptId, "answer → attempt");
+              if (!x.questionId || !questions.has(x.questionId))
+                throw new Error("削除対象の参照先が一致しません（answer → question）");
             }
           }
         }
@@ -1856,17 +2421,29 @@ export async function deleteTestBatch(testIds: readonly string[]): Promise<boole
         }
         // 全対象の検証とログ生成が終わってから書込要求を発行する。
         const at = new Date().toISOString();
-        const entries: Deletion[] = ids.map(key => ({ table: "test", key, studentId: owner, at, revision: deletionRevision() }));
+        const entries: Deletion[] = ids.map(key => ({
+          table: "test",
+          key,
+          studentId: owner,
+          at,
+          revision: deletionRevision(),
+        }));
         for (const id of ids) {
           tests.delete(id);
           tx.objectStore("pendingUpdates").delete([owner, "tests", JSON.stringify(id)]);
         }
         for (const entry of entries) logs.put(entry);
         applied = true;
-      } catch (error) { failure = error; tx.abort(); }
+      } catch (error) {
+        failure = error;
+        tx.abort();
+      }
     };
     for (const req of reads) req.onsuccess = checked;
-  } catch (error) { failure = error; tx.abort(); }
+  } catch (error) {
+    failure = error;
+    tx.abort();
+  }
   await committed;
   return applied;
 }
@@ -1888,7 +2465,18 @@ async function deleteLocalTree(rootStore: "subjects" | "learningItems", id: stri
     throw new Error("削除対象のキーが不正です");
   }
   const db = await openDb();
-  const stores: StoreName[] = ["subjects", "learningItems", "prerequisites", "notes", "tests", "materials", "materialContents", "deletions", "pendingUpdates", "meta"];
+  const stores: StoreName[] = [
+    "subjects",
+    "learningItems",
+    "prerequisites",
+    "notes",
+    "tests",
+    "materials",
+    "materialContents",
+    "deletions",
+    "pendingUpdates",
+    "meta",
+  ];
   const tx = db.transaction(stores, "readwrite");
   const os = (name: StoreName) => tx.objectStore(name);
   let failure: unknown;
@@ -1896,7 +2484,10 @@ async function deleteLocalTree(rootStore: "subjects" | "learningItems", id: stri
     tx.oncomplete = () => resolve();
     tx.onabort = () => reject(failure ?? tx.error ?? new Error("科目または学習項目の削除に失敗しました"));
   });
-  const abort = (error: unknown) => { failure = error; tx.abort(); };
+  const abort = (error: unknown) => {
+    failure = error;
+    tx.abort();
+  };
   const rootReq = os(rootStore).get(id);
   rootReq.onsuccess = () => {
     try {
@@ -1919,7 +2510,17 @@ async function deleteLocalTree(rootStore: "subjects" | "learningItems", id: stri
       const materialsReq = children("materials");
       const logsReq = os("deletions").getAll();
       const journals = atomicJournalReads(tx);
-      const reads = [parentReq, itemsReq, linksReq, notesReq, testsReq, materialsReq, logsReq, journals.keys, journals.values];
+      const reads = [
+        parentReq,
+        itemsReq,
+        linksReq,
+        notesReq,
+        testsReq,
+        materialsReq,
+        logsReq,
+        journals.keys,
+        journals.values,
+      ];
       let remaining = reads.length;
       const checked = () => {
         if (--remaining !== 0) return;
@@ -1927,16 +2528,21 @@ async function deleteLocalTree(rootStore: "subjects" | "learningItems", id: stri
           const requireOwner = (row: { studentId: string } | undefined, relation: string) => {
             if (!row || row.studentId !== owner) throw new Error("削除対象の所有者が一致しません（" + relation + "）");
           };
-          if (!atomicJournalAllows(journals, owner)) throw new Error("未確定の一括保存操作があるため端末データを保持しました");
+          if (!atomicJournalAllows(journals, owner))
+            throw new Error("未確定の一括保存操作があるため端末データを保持しました");
           requireOwner(parentReq.result as Subject | undefined, "subject");
           const items = new Map((itemsReq.result as LearningItem[]).map(i => [i.itemId, i]));
-          const targets = Array.from(items.values()).filter(i => wholeSubject ? i.subjectId === subjectId : i.itemId === id);
+          const targets = Array.from(items.values()).filter(i =>
+            wholeSubject ? i.subjectId === subjectId : i.itemId === id,
+          );
           for (const item of targets) {
             requireOwner(item, "learning_item");
             if (!validId(item.itemId)) throw new Error("削除対象のキーが不正です（learning_item）");
           }
           const targetIds = new Set(targets.map(i => i.itemId));
-          const links = (linksReq.result as Prerequisite[]).filter(p => targetIds.has(p.itemId) || targetIds.has(p.prereqItemId));
+          const links = (linksReq.result as Prerequisite[]).filter(
+            p => targetIds.has(p.itemId) || targetIds.has(p.prereqItemId),
+          );
           const notes = (notesReq.result as Note[]).filter(n => targetIds.has(n.itemId));
           const tests = (testsReq.result as Test[]).filter(t => targetIds.has(t.itemId));
           const materials = (materialsReq.result as Material[]).filter(m => targetIds.has(m.itemId));
@@ -1961,9 +2567,11 @@ async function deleteLocalTree(rootStore: "subjects" | "learningItems", id: stri
           for (const n of notes) {
             requireOwner(n, "note");
             for (const p of n.parts) {
-              requireOwner(p, "note_part"); requireParent(p.noteId, n.noteId, "note_part → note");
+              requireOwner(p, "note_part");
+              requireParent(p.noteId, n.noteId, "note_part → note");
               for (const w of p.words) {
-                requireOwner(w, "word"); requireParent(w.partId, p.partId, "word → note_part");
+                requireOwner(w, "word");
+                requireParent(w.partId, p.partId, "word → note_part");
               }
             }
           }
@@ -1971,13 +2579,17 @@ async function deleteLocalTree(rootStore: "subjects" | "learningItems", id: stri
             requireOwner(t, "test");
             const questions = new Set(t.questions.map(q => q.questionId));
             for (const q of t.questions) {
-              requireOwner(q, "question"); requireParent(q.testId, t.testId, "question → test");
+              requireOwner(q, "question");
+              requireParent(q.testId, t.testId, "question → test");
             }
             for (const a of t.attempts) {
-              requireOwner(a, "attempt"); requireParent(a.testId, t.testId, "attempt → test");
+              requireOwner(a, "attempt");
+              requireParent(a.testId, t.testId, "attempt → test");
               for (const x of a.answers) {
-                requireOwner(x, "answer"); requireParent(x.attemptId, a.attemptId, "answer → attempt");
-                if (!x.questionId || !questions.has(x.questionId)) throw new Error("削除対象の参照先が一致しません（answer → question）");
+                requireOwner(x, "answer");
+                requireParent(x.attemptId, a.attemptId, "answer → attempt");
+                if (!x.questionId || !questions.has(x.questionId))
+                  throw new Error("削除対象の参照先が一致しません（answer → question）");
               }
             }
           }
@@ -1987,7 +2599,12 @@ async function deleteLocalTree(rootStore: "subjects" | "learningItems", id: stri
           }
           // 検証がすべて成功するまで削除・書込リクエストを発行しない。
           const at = new Date().toISOString();
-          const logs: Deletion[] = logKeys.map(entry => ({ ...entry, studentId: owner, at, revision: deletionRevision() }));
+          const logs: Deletion[] = logKeys.map(entry => ({
+            ...entry,
+            studentId: owner,
+            at,
+            revision: deletionRevision(),
+          }));
           // 検証済みの所有者・主キーに対応する更新記録だけを同じtxで消す。
           const remove = (store: SyncedStore, key: string | string[]) => {
             os(store).delete(key);
@@ -2005,10 +2622,14 @@ async function deleteLocalTree(rootStore: "subjects" | "learningItems", id: stri
           // 従来どおり学習項目と科目のログを残す。他の既存ログは消さない。
           // クラウドの子孫は既存のCASCADEに任せる。
           for (const log of logs) os("deletions").put(log);
-        } catch (error) { abort(error); }
+        } catch (error) {
+          abort(error);
+        }
       };
       for (const req of reads) req.onsuccess = checked;
-    } catch (error) { abort(error); }
+    } catch (error) {
+      abort(error);
+    }
   };
   await committed;
 }
@@ -2023,9 +2644,14 @@ export async function acknowledgeDeletion(sent: Deletion): Promise<boolean> {
   const req = store.get(key);
   req.onsuccess = () => {
     const current = req.result as Deletion | undefined;
-    if (current && current.table === sent.table && current.key === sent.key &&
-        current.studentId === sent.studentId && current.at === sent.at &&
-        current.revision === sent.revision) {
+    if (
+      current &&
+      current.table === sent.table &&
+      current.key === sent.key &&
+      current.studentId === sent.studentId &&
+      current.at === sent.at &&
+      current.revision === sent.revision
+    ) {
       store.delete(key);
       matched = true;
     }
@@ -2038,7 +2664,7 @@ export async function acknowledgeDeletion(sent: Deletion): Promise<boolean> {
 /** 前提関係の変更計画を作る関数 */
 export type PrerequisiteEdit = (
   items: LearningItem[],
-  links: Prerequisite[]
+  links: Prerequisite[],
 ) => {
   studentId: string;
   add: Link[];
@@ -2049,15 +2675,10 @@ export type PrerequisiteEdit = (
  * 前提関係の検証・追加・削除・削除記録を
  * 同一トランザクションで処理する。
  */
-export async function editPrerequisites(
-  plan: PrerequisiteEdit
-): Promise<void> {
+export async function editPrerequisites(plan: PrerequisiteEdit): Promise<void> {
   const db = await openDb();
 
-  const tx = db.transaction(
-    ["learningItems", "prerequisites", "deletions", "pendingUpdates"],
-    "readwrite"
-  );
+  const tx = db.transaction(["learningItems", "prerequisites", "deletions", "pendingUpdates"], "readwrite");
 
   const items = tx.objectStore("learningItems");
   const links = tx.objectStore("prerequisites");
@@ -2076,15 +2697,16 @@ export async function editPrerequisites(
     linkReq.onsuccess = () => {
       try {
         // planに渡す前の所有者を記録する。対象外の行には触れない。
-        const owners = new Map((linkReq.result as Prerequisite[]).map(l =>
-          [JSON.stringify([l.itemId, l.prereqItemId]), l.studentId] as const));
-        const changes = plan(
-          itemReq.result as LearningItem[],
-          linkReq.result as Prerequisite[]
+        const owners = new Map(
+          (linkReq.result as Prerequisite[]).map(
+            l => [JSON.stringify([l.itemId, l.prereqItemId]), l.studentId] as const,
+          ),
         );
+        const changes = plan(itemReq.result as LearningItem[], linkReq.result as Prerequisite[]);
 
-        const previousLogs = new Map((logReq.result as Deletion[]).map(d =>
-          [JSON.stringify([d.table, d.key]), d] as const));
+        const previousLogs = new Map(
+          (logReq.result as Deletion[]).map(d => [JSON.stringify([d.table, d.key]), d] as const),
+        );
         const requireLogOwner = (l: Link, studentId: string) => {
           const previous = previousLogs.get(JSON.stringify(["prerequisite", `${l.itemId}|${l.prereqItemId}`]));
           if (previous && previous.studentId !== studentId) {
@@ -2126,8 +2748,12 @@ export async function editPrerequisites(
           requireLogOwner(l, identity.studentId);
           // 同一所有者の旧削除ログは送達確認まで保持する。再追加は別の新版にする。
           links.put(row);
-          pending.put({ studentId: identity.studentId, store: "prerequisites", key: identity.key,
-            revision: deletionRevision() } satisfies PendingUpdate);
+          pending.put({
+            studentId: identity.studentId,
+            store: "prerequisites",
+            key: identity.key,
+            revision: deletionRevision(),
+          } satisfies PendingUpdate);
         }
       } catch (e) {
         failure = e;
@@ -2142,9 +2768,7 @@ export async function editPrerequisites(
       tx.onabort = () => reject(tx.error);
     });
   } catch (e) {
-    throw failure ?? e ?? new Error(
-      "前提関係の保存に失敗しました"
-    );
+    throw failure ?? e ?? new Error("前提関係の保存に失敗しました");
   }
 }
 /**
@@ -2156,14 +2780,11 @@ export async function editStoredTest<T>(
   edit: (row: Test) => {
     test: Test;
     result: T;
-  }
+  },
 ): Promise<T> {
   const db = await openDb();
 
-  const tx = db.transaction(
-    ["tests", "pendingUpdates", "deletions"],
-    "readwrite"
-  );
+  const tx = db.transaction(["tests", "pendingUpdates", "deletions"], "readwrite");
 
   const store = tx.objectStore("tests");
   const pending = tx.objectStore("pendingUpdates");
@@ -2192,8 +2813,12 @@ export async function editStoredTest<T>(
         throw new Error("テストの所有者またはキーを変更できません");
       }
       store.put(saved);
-      pending.put({ studentId: identity.studentId, store: "tests", key: identity.key,
-        revision: deletionRevision() } satisfies PendingUpdate);
+      pending.put({
+        studentId: identity.studentId,
+        store: "tests",
+        key: identity.key,
+        revision: deletionRevision(),
+      } satisfies PendingUpdate);
 
       result = updated.result;
     } catch (e) {
@@ -2208,9 +2833,7 @@ export async function editStoredTest<T>(
       tx.onabort = () => reject(tx.error);
     });
   } catch (e) {
-    throw failure ?? e ?? new Error(
-      "テストの保存に失敗しました"
-    );
+    throw failure ?? e ?? new Error("テストの保存に失敗しました");
   }
 
   return result;

@@ -5,14 +5,21 @@ export function createOperationGate() {
   let mounted = false;
   let current: symbol | null = null;
   return {
-    activate() { mounted = true; },
-    deactivate() { mounted = false; current = null; },
+    activate() {
+      mounted = true;
+    },
+    deactivate() {
+      mounted = false;
+      current = null;
+    },
     begin(): symbol | null {
       if (!mounted || current !== null) return null;
       current = Symbol("screen-operation");
       return current;
     },
-    active(token: symbol) { return mounted && current === token; },
+    active(token: symbol) {
+      return mounted && current === token;
+    },
     finish(token: symbol) {
       if (!mounted || current !== token) return false;
       current = null;
@@ -37,7 +44,11 @@ export function useScreenOperation(isCurrentView: () => boolean) {
       if (token !== null) setBusy(true);
       return token;
     },
-    active(token: symbol) { return gate.active(token) && isCurrentView(); },
-    finish(token: symbol) { if (gate.finish(token)) setBusy(false); },
+    active(token: symbol) {
+      return gate.active(token) && isCurrentView();
+    },
+    finish(token: symbol) {
+      if (gate.finish(token)) setBusy(false);
+    },
   };
 }

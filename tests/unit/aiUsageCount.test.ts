@@ -3,28 +3,14 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  calls,
-  lengthOf,
-  splitAiText,
-  SEND_LIMIT,
-} from "../../src/lib/logic";
+import { calls, lengthOf, splitAiText, SEND_LIMIT } from "../../src/lib/logic";
 
-import {
-  countCalls,
-  splitText,
-  lengthOf as serverLengthOf,
-} from "../../server/src/service/AiPrompts.js";
+import { countCalls, splitText, lengthOf as serverLengthOf } from "../../server/src/service/AiPrompts.js";
 
-import {
-  ApiController,
-} from "../../server/src/controller/ApiController.js";
+import { ApiController } from "../../server/src/controller/ApiController.js";
 
 // 2万文字だが、改行位置によって3分割になる文章。
-const longText =
-  "あ".repeat(9000) +
-  "\n" +
-  "い".repeat(10999);
+const longText = "あ".repeat(9000) + "\n" + "い".repeat(10999);
 
 function setup() {
   const tokenVerifier = {
@@ -41,23 +27,17 @@ function setup() {
   };
 
   const ai = {
-    send: vi.fn(
-      async (_prompt, check) => check(JSON.stringify({
-        proposals: [
-          { ft: "summary", text: "要約結果" },
-        ],
-        questions: [
-          { q: "問題文", a: "模範解答" },
-        ],
-      }))
+    send: vi.fn(async (_prompt, check) =>
+      check(
+        JSON.stringify({
+          proposals: [{ ft: "summary", text: "要約結果" }],
+          questions: [{ q: "問題文", a: "模範解答" }],
+        }),
+      ),
     ),
   };
 
-  const controller = new ApiController(
-    tokenVerifier,
-    usage,
-    ai
-  );
+  const controller = new ApiController(tokenVerifier, usage, ai);
 
   const res = {
     status: vi.fn(),
@@ -98,8 +78,7 @@ describe("AI-01・02：文章分割と文字数", () => {
 
     const chunks = splitAiText(longText);
 
-    expect(chunks.map(lengthOf))
-      .toEqual([9001, 10000, 999]);
+    expect(chunks.map(lengthOf)).toEqual([9001, 10000, 999]);
 
     expect(chunks.join("")).toBe(longText);
 
@@ -109,27 +88,17 @@ describe("AI-01・02：文章分割と文字数", () => {
     expect(countCalls(longText)).toBe(3);
 
     // その他の境界値でも両者の分割結果が一致する。
-    for (const text of [
-      "",
-      "あ".repeat(9999),
-      "あ".repeat(10000),
-      "あ".repeat(10001),
-      "😀".repeat(10001),
-    ]) {
-      expect(splitAiText(text))
-        .toEqual(splitText(text));
+    for (const text of ["", "あ".repeat(9999), "あ".repeat(10000), "あ".repeat(10001), "😀".repeat(10001)]) {
+      expect(splitAiText(text)).toEqual(splitText(text));
 
-      expect(calls(text))
-        .toBe(countCalls(text));
+      expect(calls(text)).toBe(countCalls(text));
     }
   });
 });
 
 describe("AI-01・03：APIの利用回数管理", () => {
   it("ノートまとめでは実際の分割数を予約する", async () => {
-    const {
-      controller, usage, ai, res, request,
-    } = setup();
+    const { controller, usage, ai, res, request } = setup();
 
     await controller.organize(
       request({
@@ -137,29 +106,25 @@ describe("AI-01・03：APIの利用回数管理", () => {
         frameTypes: ["summary"],
         frames: [],
       }),
-      res
+      res,
     );
 
-    expect(usage.reserve)
-      .toHaveBeenCalledWith("student-1", 3);
+    expect(usage.reserve).toHaveBeenCalledWith("student-1", 3);
 
     expect(ai.send).toHaveBeenCalledTimes(3);
 
-    expect(usage.release)
-      .not.toHaveBeenCalled();
+    expect(usage.release).not.toHaveBeenCalled();
 
     expect(res.json).toHaveBeenCalledWith(
       expect.objectContaining({
         remaining: 17,
         limit: 20,
-      })
+      }),
     );
   });
 
   it("利用回数が不足している場合はAIを呼ばない", async () => {
-    const {
-      controller, usage, ai, res, request,
-    } = setup();
+    const { controller, usage, ai, res, request } = setup();
 
     usage.reserve.mockResolvedValue(null);
 
@@ -169,57 +134,48 @@ describe("AI-01・03：APIの利用回数管理", () => {
         frameTypes: ["summary"],
         frames: [],
       }),
-      res
+      res,
     );
 
-    expect(usage.reserve)
-      .toHaveBeenCalledWith("student-1", 3);
+    expect(usage.reserve).toHaveBeenCalledWith("student-1", 3);
 
     expect(ai.send).not.toHaveBeenCalled();
 
     expect(res.status).toHaveBeenCalledWith(429);
 
-    expect(usage.release)
-      .not.toHaveBeenCalled();
+    expect(usage.release).not.toHaveBeenCalled();
   });
 
   it("文章分割数より問題数が少なければ予約前に拒否する", async () => {
-    const {
-      controller, usage, ai, res, request,
-    } = setup();
+    const { controller, usage, ai, res, request } = setup();
 
     await controller.makeEssayTest(
       request({
         text: longText,
         count: 2,
       }),
-      res
+      res,
     );
 
     expect(res.status).toHaveBeenCalledWith(400);
 
-    expect(usage.reserve)
-      .not.toHaveBeenCalled();
+    expect(usage.reserve).not.toHaveBeenCalled();
 
-    expect(ai.send)
-      .not.toHaveBeenCalled();
+    expect(ai.send).not.toHaveBeenCalled();
   });
 
   it("記述テストでは予約した分だけ文章をAIに送る", async () => {
-    const {
-      controller, usage, ai, res, request,
-    } = setup();
+    const { controller, usage, ai, res, request } = setup();
 
     await controller.makeEssayTest(
       request({
         text: longText,
         count: 3,
       }),
-      res
+      res,
     );
 
-    expect(usage.reserve)
-      .toHaveBeenCalledWith("student-1", 3);
+    expect(usage.reserve).toHaveBeenCalledWith("student-1", 3);
 
     expect(ai.send).toHaveBeenCalledTimes(3);
 
@@ -231,45 +187,35 @@ describe("AI-01・03：APIの利用回数管理", () => {
           { q: "問題文", a: "模範解答" },
         ],
         remaining: 17,
-      })
+      }),
     );
   });
 
   it("AI処理に失敗した場合は予約した回数を戻す", async () => {
     const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      const {
-        controller, usage, ai, res, request,
-      } = setup();
+      const { controller, usage, ai, res, request } = setup();
 
-      ai.send.mockRejectedValueOnce(
-        new Error("AI通信失敗")
-      );
+      ai.send.mockRejectedValueOnce(new Error("AI通信失敗"));
 
       await controller.makeEssayTest(
         request({
           text: longText,
           count: 3,
         }),
-        res
+        res,
       );
 
-      expect(usage.reserve)
-        .toHaveBeenCalledWith("student-1", 3);
+      expect(usage.reserve).toHaveBeenCalledWith("student-1", 3);
 
-      expect(usage.release)
-        .toHaveBeenCalledWith(
-          "student-1",
-          "2026-11-27",
-          3
-        );
+      expect(usage.release).toHaveBeenCalledWith("student-1", "2026-11-27", 3);
 
       expect(res.status).toHaveBeenCalledWith(500);
 
       expect(errorLog).toHaveBeenCalledTimes(1);
       expect(errorLog).toHaveBeenCalledWith(
         "[API] 思いがけないエラー:",
-        expect.objectContaining({ message: "AI通信失敗" })
+        expect.objectContaining({ message: "AI通信失敗" }),
       );
     } finally {
       errorLog.mockRestore();

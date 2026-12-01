@@ -23,7 +23,8 @@ export class SubjectDAO {
   }
   /** 科目名を変える */
   async updateName(subjectId: string, name: string): Promise<void> {
-    const s = await get<Subject>("subjects", subjectId); if (!s) return;
+    const s = await get<Subject>("subjects", subjectId);
+    if (!s) return;
     await putTracked("subjects", new Subject({ ...s, subjectName: name, updatedAt: now() })); // 11/23：ほかの保存と同じく beans で
   }
   /** 科目と全学習項目・関連行・資料本体・削除ログを同一txで処理する。 */

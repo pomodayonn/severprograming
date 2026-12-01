@@ -22,5 +22,7 @@ export class Subject {
   updatedAt: DateTime = "";
 
   /** 渡した分だけ値を入れて作る。例：new Subject({ subjectId: "..." }) */
-  constructor(init?: Partial<Subject>) { Object.assign(this, init); }
+  constructor(init?: Partial<Subject>) {
+    Object.assign(this, init);
+  }
 }

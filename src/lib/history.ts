@@ -11,7 +11,11 @@ export const GAP = 600;
 /** 覚えておく回数の上限 */
 export const LIMIT = 50;
 
-export interface History<T> { past: T[]; future: T[]; at: number }
+export interface History<T> {
+  past: T[];
+  future: T[];
+  at: number;
+}
 export const emptyHistory = <T>(): History<T> => ({ past: [], future: [], at: -Infinity });
 
 /** 変更の前に呼ぶ。cur は変える前の形、time は今の時刻（ミリ秒） */
@@ -22,7 +26,10 @@ export function record<T>(h: History<T>, cur: T, time: number): History<T> {
 /** 元に戻す。戻せなければ null */
 export function undo<T>(h: History<T>, cur: T): { h: History<T>; value: T } | null {
   if (!h.past.length) return null;
-  return { h: { past: h.past.slice(0, -1), future: [cur, ...h.future], at: -Infinity }, value: h.past[h.past.length - 1] };
+  return {
+    h: { past: h.past.slice(0, -1), future: [cur, ...h.future], at: -Infinity },
+    value: h.past[h.past.length - 1],
+  };
 }
 /** やり直す。やり直せなければ null */
 export function redo<T>(h: History<T>, cur: T): { h: History<T>; value: T } | null {

@@ -1,10 +1,23 @@
 // SYNC-07f-a5b1: 保存時の直接削除ログ保護。fake-indexeddbの合成データのみ。
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { openDb, get, getAll, put, putTracked, editStoredTest, acknowledgePendingUpdate, type Deletion, type PendingUpdate, type SyncedStore, type StoreName } from "../../src/dao/idb";
+import {
+  openDb,
+  get,
+  getAll,
+  put,
+  putTracked,
+  editStoredTest,
+  acknowledgePendingUpdate,
+  type Deletion,
+  type PendingUpdate,
+  type SyncedStore,
+  type StoreName,
+} from "../../src/dao/idb";
 import type { Test } from "../../src/beans/Test";
 
-const sid = "student-a", other = "student-b";
+const sid = "student-a",
+  other = "student-b";
 const at = "2026-11-25T00:00:00.000Z";
 const cases: [SyncedStore, string, string | string[], Record<string, unknown>][] = [
   ["subjects", "subject", "s1", { subjectId: "s1", studentId: sid }],
@@ -13,10 +26,22 @@ const cases: [SyncedStore, string, string | string[], Record<string, unknown>][]
   ["notes", "note", "n1", { noteId: "n1", itemId: "i1", studentId: sid, parts: [] }],
   ["tests", "test", "t1", { testId: "t1", itemId: "i1", studentId: sid, questions: [], attempts: [] }],
 ];
-const stores: StoreName[] = ["subjects", "learningItems", "prerequisites", "notes", "tests", "deletions", "pendingUpdates"];
+const stores: StoreName[] = [
+  "subjects",
+  "learningItems",
+  "prerequisites",
+  "notes",
+  "tests",
+  "deletions",
+  "pendingUpdates",
+];
 const snapshot = () => Promise.all(stores.map(s => getAll(s)));
 const log = (table: string, rawKey: string | string[], studentId = sid): Deletion => ({
-  table, key: Array.isArray(rawKey) ? rawKey.join("|") : rawKey, studentId, at, revision: "a".repeat(32),
+  table,
+  key: Array.isArray(rawKey) ? rawKey.join("|") : rawKey,
+  studentId,
+  at,
+  revision: "a".repeat(32),
 });
 const pendingKey = (store: SyncedStore, key: string | string[]) => [sid, store, JSON.stringify(key)];
 const testRow = cases[4][3];
@@ -37,13 +62,28 @@ async function abortPendingPut(action: () => Promise<unknown>) {
   const before = await snapshot();
   const original = IDBObjectStore.prototype.put;
   let observed = false;
-  const spy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function(this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
+  const spy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (
+    this: IDBObjectStore,
+    value: unknown,
+    key?: IDBValidKey,
+  ) {
     const req = original.call(this, value, key);
-    if (this.name === "pendingUpdates") req.addEventListener("success", () => { observed = true; this.transaction.abort(); }, { once: true });
+    if (this.name === "pendingUpdates")
+      req.addEventListener(
+        "success",
+        () => {
+          observed = true;
+          this.transaction.abort();
+        },
+        { once: true },
+      );
     return req;
   });
-  try { await expect(action()).rejects.toThrow(); }
-  finally { spy.mockRestore(); }
+  try {
+    await expect(action()).rejects.toThrow();
+  } finally {
+    spy.mockRestore();
+  }
   expect(observed).toBe(true);
   expect(await snapshot()).toEqual(before);
 }
@@ -56,7 +96,12 @@ describe.each(cases)("SYNC-07f-a5b1: %s", (store, table, rawKey, row) => {
     expect(await snapshot()).toEqual(before);
     // 不整合を再現するため、この合成行だけ追跡なしのputで投入する。
     await put(store, row);
-    await put("pendingUpdates", { studentId: sid, store, key: JSON.stringify(rawKey), revision: "b".repeat(32) } satisfies PendingUpdate);
+    await put("pendingUpdates", {
+      studentId: sid,
+      store,
+      key: JSON.stringify(rawKey),
+      revision: "b".repeat(32),
+    } satisfies PendingUpdate);
     before = await snapshot();
     await expect(putTracked(store, { ...row, updatedAt: at })).rejects.toThrow("削除ログの所有者が一致しません");
     expect(await snapshot()).toEqual(before);

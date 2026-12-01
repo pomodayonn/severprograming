@@ -14,11 +14,12 @@ const stores = ["subjects", "learningItems", "prerequisites", "notes", "tests", 
 const oldTest = new Test({ testId: "t1", itemId: "i1", studentId: sid, updatedAt: at });
 const log: Deletion = { table: "test", key: "t1", studentId: sid, at, revision: "a".repeat(32) };
 
-const completed = (tx: IDBTransaction) => new Promise<void>((resolve, reject) => {
-  tx.oncomplete = () => resolve();
-  tx.onabort = () => reject(tx.error ?? new Error("aborted"));
-  tx.onerror = () => reject(tx.error ?? new Error("failed"));
-});
+const completed = (tx: IDBTransaction) =>
+  new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error("aborted"));
+    tx.onerror = () => reject(tx.error ?? new Error("failed"));
+  });
 
 // テストデータを消すのはfake-indexeddb内だけ。
 beforeEach(async () => {
@@ -62,7 +63,9 @@ describe("SYNC-07b：送信スナップショットの一貫性", () => {
       expect(snapshot.notes).toEqual([expect.objectContaining({ noteId: "n1", itemId: "i1" })]);
       expect(snapshot.tests).toEqual([expect.objectContaining({ testId: "t1" })]);
       expect(snapshot.deletions).toEqual([{ ...log, key: "old" }]);
-    } finally { spy.mockRestore(); }
+    } finally {
+      spy.mockRestore();
+    }
     expect(await getAll("deletions")).toHaveLength(2);
     expect(await getAll("tests")).toHaveLength(1);
   });
@@ -104,7 +107,9 @@ describe("SYNC-07b：送信スナップショットの一貫性", () => {
     });
     try {
       await expect(readPushSnapshot(sid)).rejects.toBeDefined();
-    } finally { spy.mockRestore(); }
+    } finally {
+      spy.mockRestore();
+    }
     expect(await getAll("tests")).toHaveLength(1);
     expect(await getAll("deletions")).toEqual([]);
   });
