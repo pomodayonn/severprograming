@@ -411,7 +411,14 @@ export function NoteCanvas({
         >
           {/* 何もない所を押すと、選ぶのをやめる */}
           {parts.map(p => (
-            <PartView key={p.partId} part={p} h={h.current!} sel={selIds.includes(p.partId)} wordRatio={wordRatio} setWordRatio={setWordRatio} />
+            <PartView
+              key={p.partId}
+              part={p}
+              h={h.current!}
+              sel={selIds.includes(p.partId)}
+              wordRatio={wordRatio}
+              setWordRatio={setWordRatio}
+            />
           ))}
         </div>
       </div>

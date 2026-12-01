@@ -1,4 +1,3 @@
-
 // ノートの部品1つ（枠・文字・図形・矢印）を描く（12/1 に NoteCanvas.tsx から分けた）
 // 1つの部品を動かしても、ほかの部品は描き直さない（memo）。中の文字を変えたら h.upd で知らせる
 import { memo, useRef } from "react";
@@ -30,7 +29,11 @@ const CLS: Record<PartType, string> = {
 };
 
 export const PartView = memo(function PartView({
-  part: p, h, sel, wordRatio, setWordRatio
+  part: p,
+  h,
+  sel,
+  wordRatio,
+  setWordRatio,
 }: {
   part: NotePart;
   h: Handlers;
@@ -66,9 +69,7 @@ export const PartView = memo(function PartView({
     const left = e.currentTarget.previousElementSibling;
     const right = e.currentTarget.nextElementSibling;
 
-    const width =
-      (left?.getBoundingClientRect().width ?? 0) +
-      (right?.getBoundingClientRect().width ?? 0);
+    const width = (left?.getBoundingClientRect().width ?? 0) + (right?.getBoundingClientRect().width ?? 0);
 
     if (width <= 0) return;
 
@@ -207,11 +208,7 @@ export const PartView = memo(function PartView({
                 gridTemplateColumns: `minmax(0, ${wordRatio}fr) 10px minmax(0, ${100 - wordRatio}fr) 28px`,
               }}
             >
-              <input
-                placeholder="用語"
-                value={w.term}
-                onChange={e => setWord(i, { term: e.target.value })}
-              />
+              <input placeholder="用語" value={w.term} onChange={e => setWord(i, { term: e.target.value })} />
 
               <span
                 className="word-divider"
@@ -232,18 +229,12 @@ export const PartView = memo(function PartView({
                 onKeyDown={e => {
                   if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
                     e.preventDefault();
-                    setWordRatio(r =>
-                      Math.max(20, Math.min(70, r + (e.key === "ArrowRight" ? 5 : -5)))
-                    );
+                    setWordRatio(r => Math.max(20, Math.min(70, r + (e.key === "ArrowRight" ? 5 : -5))));
                   }
                 }}
               />
 
-              <input
-                placeholder="意味"
-                value={w.meaning}
-                onChange={e => setWord(i, { meaning: e.target.value })}
-              />
+              <input placeholder="意味" value={w.meaning} onChange={e => setWord(i, { meaning: e.target.value })} />
 
               <button
                 onClick={() => h.upd(p.partId, { words: words.filter((_, j) => j !== i) })}
@@ -263,15 +254,11 @@ export const PartView = memo(function PartView({
         </div>
       )}
 
-      {(text || (frame && !wordFrame)) && (
-        <RichText part={p} h={h} placeholder={text ? "文字を入力" : "ここに書く"} />
-      )}
+      {(text || (frame && !wordFrame)) && <RichText part={p} h={h} placeholder={text ? "文字を入力" : "ここに書く"} />}
 
       {p.partType === PartType.ARROW && <Arrow part={p} h={h} />}
 
-      {p.partType !== PartType.ARROW && (
-        <span className="rs" onPointerDown={e => h.start(e, p, "size")} />
-      )}
+      {p.partType !== PartType.ARROW && <span className="rs" onPointerDown={e => h.start(e, p, "size")} />}
     </div>
   );
 });
