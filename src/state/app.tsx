@@ -15,6 +15,7 @@
 //   3. Controller（G003:loadSubjects）で Manager から科目・テスト・資料を読む
 // 11/21（福山）：前の保存場所（localStorage・IndexedDB "runndesu"）からの引っ越しはやめた（チームでデータは消えてよいと決めた）。
 //   残っている前のデータは、ページを開いたときに removeOldData() で消す
+// 12/1：確認の窓・名前を入れる窓の見た目は components/Dialogs.tsx に分けた（出す・閉じるの管理はここのまま）
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Route } from "../types";
 import { rememberRoute, readRememberedRoute, forgetRememberedRoute, restoreRoute } from "../lib/routeResume";
@@ -29,6 +30,7 @@ import type { Material } from "../beans/Material";
 import { removeOldData } from "../services/db";
 import { controller, type NoteConflict, type StudentData } from "../controller/Controller";
 import { toast } from "../components/toast";
+import { AskDialog, NameDialog } from "../components/Dialogs";
 import { nameError } from "../lib/logic";
 
 /** 確認ダイアログのボタン。primary＝主な操作（紺）、danger＝消す操作（赤） */
@@ -38,7 +40,7 @@ export interface Btn {
   primary?: boolean;
   danger?: boolean;
 }
-export type NoteSaveOutcome = "failed" | "unconfirmed" | "sync-ok";
+type NoteSaveOutcome = "failed" | "unconfirmed" | "sync-ok";
 interface Ctx {
   account: Student | null;
   ready: boolean;
@@ -650,59 +652,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
     <C.Provider value={value}>
       {children}
       {dlg && (
-        <div className="ov">
-          <div className="dlg" role="dialog">
-            <p style={{ whiteSpace: "pre-wrap", maxHeight: "55vh", overflow: "auto", overflowWrap: "anywhere" }}>
-              {dlg.msg}
-            </p>
-            <div className="row">
-              {dlg.buttons.map(b => (
-                <button
-                  key={b.value}
-                  className={"btn" + (b.danger ? " danger" : b.primary ? " pri" : " line")}
-                  onClick={() => {
-                    dlg.res(b.value);
-                    setDlg(null);
-                  }}
-                >
-                  {b.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
+        <AskDialog
+          msg={dlg.msg}
+          buttons={dlg.buttons}
+          onPick={v => {
+            dlg.res(v);
+            setDlg(null);
+          }}
+        />
       )}
       {pop && (
-        <div className="ov">
-          <div className="dlg" role="dialog">
-            <h3>{pop.title}</h3>
-            <input
-              autoFocus
-              className="inp"
-              value={pop.val}
-              onChange={e => setPop({ ...pop, val: e.target.value, err: "" })}
-              onKeyDown={e => {
-                if (e.key === "Enter") submitPop();
-              }}
-              placeholder="50文字まで"
-            />
-            {pop.err && <div className="err">{pop.err}</div>}
-            <div className="row">
-              <button
-                className="btn line"
-                onClick={() => {
-                  pop.res(null);
-                  setPop(null);
-                }}
-              >
-                キャンセル
-              </button>
-              <button className="btn pri" onClick={submitPop}>
-                決定
-              </button>
-            </div>
-          </div>
-        </div>
+        <NameDialog
+          title={pop.title}
+          value={pop.val}
+          error={pop.err}
+          onChange={val => setPop({ ...pop, val, err: "" })}
+          onSubmit={submitPop}
+          onCancel={() => {
+            pop.res(null);
+            setPop(null);
+          }}
+        />
       )}
     </C.Provider>
   );

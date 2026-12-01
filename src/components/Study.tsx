@@ -12,6 +12,7 @@
 // ノートを書いている間は drafts（下書き）に入れておき、「保存」を押すと app.tsx の save() で本当に保存する
 // ボタンの流れ：画面 → controller.handleRequest("G004", イベントID) → LearningItemManager など → DAO → 端末に保存（→ Neon）
 // 11/21 道B：科目・学習項目・前提項目・ノートの部品・資料は beans のまま使う（lib/select.ts の関数で探す）
+// 12/1：下のボタンの行は study/StudyBar.tsx、右の欄（関連図・目次）は study/StudySide.tsx に分けた（動きは変えていない）
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Redirect, useApp } from "../state/app";
 import type { FrameType } from "../types";
@@ -26,20 +27,17 @@ import type { TranscribeResult } from "../managers/MaterialManager";
 import { PartType } from "../enums/PartType";
 import { NoteCanvas } from "./NoteCanvas";
 import { Tabs } from "./Tabs";
-import { RelationGraph } from "./RelationGraph";
 import { LinkDialog } from "./LinkDialog";
 import { Cols, Tree, Header } from "./Shell";
 import { Viewer, useMaterialContent } from "./Material";
 import { toast } from "./toast";
+import { StudyBar } from "./study/StudyBar";
+import { StudySide } from "./study/StudySide";
 
 /** 左・真ん中・右のタブ（値と、画面に出す名前） */
 const MODES = [
   ["note", "ノート"],
   ["side", "資料と並べる"],
-] as const;
-const RTABS = [
-  ["graph", "関連図"],
-  ["toc", "目次"],
 ] as const;
 
 function SideMaterial({ id }: { id: string | null }) {
@@ -73,11 +71,9 @@ export function Study() {
   } = useApp();
   const subject = subjects.find(s => s.subjectId === route.subjectId);
   const its = useMemo(() => itemsOf(items, route.subjectId), [items, route.subjectId]); // この科目の学習項目（同じ間は関連図を描き直さない）
-  const [rtab, setR] = useState<"graph" | "toc">("graph"),
-    [mode, setMode] = useState<"note" | "side">("note");
+  const [mode, setMode] = useState<"note" | "side">("note");
   const [full, setFull] = useState(false),
-    [ref, setRef] = useState<string | null>(null),
-    [menu, setMenu] = useState(false);
+    [ref, setRef] = useState<string | null>(null);
   const [msg, setMsg] = useState(""),
     [prog, setProg] = useState<number | null>(null),
     [linking, setLinking] = useState(false);
@@ -386,82 +382,17 @@ export function Study() {
               ) : (
                 canvas
               )}
-              <div className="bar2 stick">
-                <span className="row">
-                  <button className="btn pri lg" onClick={doSave} title="保存（Ctrl＋S）">
-                    保存
-                  </button>
-                  <button
-                    className="btn undo"
-                    disabled={!h?.past.length}
-                    onClick={() => step(true)}
-                    title="元に戻す（Ctrl＋Z）"
-                    aria-label="元に戻す"
-                  >
-                    ↶
-                  </button>
-                  <button
-                    className="btn undo"
-                    disabled={!h?.future.length}
-                    onClick={() => step(false)}
-                    title="やり直す（Ctrl＋Y）"
-                    aria-label="やり直す"
-                  >
-                    ↷
-                  </button>
-                </span>
-                <span style={{ position: "relative" }}>
-                  <button
-                    className="btn"
-                    onClick={() =>
-                      mats.length === 0
-                        ? toast("資料がまだありません")
-                        : mats.length === 1
-                          ? openMat(mats[0].materialId)
-                          : setMenu(!menu)
-                    }
-                  >
-                    資料
-                  </button>
-                  {menu && (
-                    <div
-                      className="pop"
-                      style={{ position: "absolute", bottom: "110%", left: 0, minWidth: 180, zIndex: 5 }}
-                    >
-                      {mats.map(m => (
-                        <div
-                          key={m.materialId}
-                          className="ind mat"
-                          style={{ margin: "3px 0" }}
-                          onClick={() => openMat(m.materialId)}
-                        >
-                          {m.fileName}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </span>
-                <button
-                  className="btn ai"
-                  onClick={() =>
-                    go({ s: "G007", subjectId: subject.subjectId, itemId: item.itemId, purpose: "summary" })
-                  }
-                >
-                  AIでノートを整理
-                </button>
-                <button
-                  className="btn"
-                  onClick={() => go({ s: "G011", subjectId: subject.subjectId, itemId: item.itemId })}
-                >
-                  テスト一覧
-                </button>
-                <button
-                  className="btn"
-                  onClick={() => go({ s: "G008", subjectId: subject.subjectId, itemId: item.itemId })}
-                >
-                  テスト作成
-                </button>
-              </div>
+              <StudyBar
+                canUndo={!!h?.past.length}
+                canRedo={!!h?.future.length}
+                mats={mats}
+                onSave={doSave}
+                onStep={step}
+                onOpenMat={openMat}
+                onAi={() => go({ s: "G007", subjectId: subject.subjectId, itemId: item.itemId, purpose: "summary" })}
+                onTests={() => go({ s: "G011", subjectId: subject.subjectId, itemId: item.itemId })}
+                onCreateTest={() => go({ s: "G008", subjectId: subject.subjectId, itemId: item.itemId })}
+              />
             </>
           ) : (
             <div className="empty-study">
@@ -474,48 +405,16 @@ export function Study() {
           )}
         </main>
         <aside className="rt">
-          <Tabs tabs={RTABS} value={rtab} onChange={setR} />
-          {/* 11/26：関連図の上に「つなぐ」ボタンと、線の色の見方を置いた */}
-          {rtab === "graph" ? (
-            <>
-              <div className="gtop">
-                <span className="mute">先に学ぶ → あとで学ぶ</span>
-                <span className="sp" />
-                <button
-                  className="btn sm"
-                  disabled={!canLink}
-                  onClick={() => setLinking(true)}
-                  title={
-                    canLink ? `「${item!.itemName}」の前・次に学ぶ項目を選ぶ` : "学習項目が2つ以上あるとつなげます"
-                  }
-                >
-                  ＋ つなぐ
-                </button>
-              </div>
-              <RelationGraph items={its} prerequisites={prerequisites} selId={item?.itemId} onOpen={open} />
-              {item && its.length > 1 && (
-                <div className="glg">
-                  <span>
-                    <i className="sw b" />
-                    前に学ぶ項目から
-                  </span>
-                  <span>
-                    <i className="sw a" />
-                    次に学ぶ項目へ
-                  </span>
-                </div>
-              )}
-            </>
-          ) : (
-            <div className="col">
-              {toc.map(e => (
-                <button key={e.partId} className="toc" onClick={() => jump(e.partId)}>
-                  {e.label}
-                </button>
-              ))}
-              {!toc.length && <p className="mute">見出しと枠がまだありません。</p>}
-            </div>
-          )}
+          <StudySide
+            items={its}
+            prerequisites={prerequisites}
+            item={item}
+            canLink={canLink}
+            onLink={() => setLinking(true)}
+            onOpen={open}
+            toc={toc}
+            onJump={jump}
+          />
         </aside>
       </Cols>
       {linking && item && (
