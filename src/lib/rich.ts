@@ -32,7 +32,7 @@ export function clampPt(v: unknown): number | undefined {
 export type Align = "left" | "center" | "right";
 
 /** 書式の1かたまり（text の s 文字目から e 文字目の手前まで） */
-export interface Run {
+interface Run {
   s: number;
   e: number;
   b?: boolean;
@@ -48,13 +48,13 @@ export interface Rich {
   runs: Run[];
 }
 /** 1文字分の書式（Run から s・e を除いたもの） */
-export type Fmt = Omit<Run, "s" | "e">;
+type Fmt = Omit<Run, "s" | "e">;
 
 const HEX = /^#[0-9a-f]{6}$/i;
 const isFont = (v: unknown): v is FontKey => typeof v === "string" && v in FONTS;
 
 /** 書式の中の、決まった値だけを残す（それ以外は捨てる） */
-export function cleanFmt(f: Partial<Record<keyof Fmt, unknown>>): Fmt {
+function cleanFmt(f: Partial<Record<keyof Fmt, unknown>>): Fmt {
   const o: Fmt = {};
   if (f.b === true) o.b = true;
   if (f.i === true) o.i = true;
@@ -132,7 +132,7 @@ export function stringifyRich(r: Rich, length: number): string {
 
 const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 /** 1つの書式を CSS（style 属性の中身）にする */
-export function fmtCss(f: Fmt): string {
+function fmtCss(f: Fmt): string {
   const css: string[] = [];
   if (f.b) css.push("font-weight:700");
   if (f.i) css.push("font-style:italic");
@@ -222,7 +222,7 @@ export function toSize(v: string | undefined | null): number | undefined {
   return clampPt(m[2] === "pt" ? Number(m[1]) : Number(m[1]) * 0.75);
 }
 /** CSS の font-family から文字の種類を見分ける */
-export function toFont(v: string | undefined | null): FontKey | undefined {
+function toFont(v: string | undefined | null): FontKey | undefined {
   if (!v) return undefined;
   const f = v.toLowerCase();
   if (/mincho|明朝|serif/.test(f) && !/sans-serif/.test(f)) return "serif";
@@ -326,7 +326,7 @@ export function fromNodes(root: NodeLike, opt: { keepLastBr?: boolean } = {}): {
 // ---- 箇条書き・番号付きリスト（11/25 夜）----
 // 箇条書きは、行の頭に「・ 」、番号付きは「1. 」「2. 」…を、ふつうの文字として入れる（AI・単語テスト・検索にもそのまま読める）。
 // ボタンで付け外しでき、箇条書きの行で Enter を押すと、次の行にも同じ印（番号は次の数）が付く。印だけの行で Enter を押すと、箇条書きが終わる
-export type ListKind = "ul" | "ol";
+type ListKind = "ul" | "ol";
 const LIST = /^(・ |\d{1,3}\. )/;
 /** 行の頭の印の種類（なければ null） */
 export function listOf(line: string): ListKind | null {

@@ -177,7 +177,7 @@ export function Tree({ heading, extra }: { heading: string; extra?: (itemId: str
     </>
   );
 }
-export function GraphPane() {
+function GraphPane() {
   const { subjects, items, prerequisites, route, go } = useApp();
   const s = subjects.find(x => x.subjectId === route.subjectId);
   const its = useMemo(() => itemsOf(items, route.subjectId), [items, route.subjectId]); // 同じ間は関連図を描き直さない
