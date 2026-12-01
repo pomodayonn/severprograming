@@ -285,7 +285,15 @@ function Arrow({ part: p, h }: { part: NotePart; h: Handlers }) {
   );
 }
 
-const PartView = memo(function PartView({ part: p, h, sel }: { part: NotePart; h: Handlers; sel: boolean }) {
+const PartView = memo(function PartView({
+  part: p, h, sel, wordRatio, setWordRatio
+}: {
+  part: NotePart;
+  h: Handlers;
+  sel: boolean;
+  wordRatio: number;
+  setWordRatio: React.Dispatch<React.SetStateAction<number>>;
+}) {
   const frame = p.partType === PartType.FRAME,
     text = p.partType === PartType.TEXT,
     shape = p.partType === PartType.SHAPE;
@@ -295,6 +303,59 @@ const PartView = memo(function PartView({ part: p, h, sel }: { part: NotePart; h
     wordFrame = frame && p.frameType === "word";
   const setWord = (i: number, patch: Partial<Word>) =>
     h.upd(p.partId, { words: words.map((w, j) => (j === i ? new Word({ ...w, ...patch, updatedAt: now() }) : w)) });
+  // ドラッグ開始時の情報を保持
+  const wordDrag = useRef<{
+    pointerId: number;
+    startX: number;
+    ratio: number;
+    width: number;
+  } | null>(null);
+
+  // ドラッグ開始
+  const startWordDrag = (e: React.PointerEvent<HTMLSpanElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    const left = e.currentTarget.previousElementSibling;
+    const right = e.currentTarget.nextElementSibling;
+
+    const width =
+      (left?.getBoundingClientRect().width ?? 0) +
+      (right?.getBoundingClientRect().width ?? 0);
+
+    if (width <= 0) return;
+
+    wordDrag.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      ratio: wordRatio,
+      width,
+    };
+
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  // ドラッグ中
+  const moveWordDrag = (e: React.PointerEvent<HTMLSpanElement>) => {
+    const drag = wordDrag.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+
+    const change = ((e.clientX - drag.startX) / drag.width) * 100;
+    const next = Math.round(drag.ratio + change);
+
+    setWordRatio(Math.max(20, Math.min(70, next)));
+  };
+
+  // ドラッグ終了
+  const endWordDrag = (e: React.PointerEvent<HTMLSpanElement>) => {
+    if (wordDrag.current?.pointerId !== e.pointerId) return;
+
+    wordDrag.current = null;
+
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+  };
   return (
     <div
       data-id={p.partId}
@@ -384,16 +445,62 @@ const PartView = memo(function PartView({ part: p, h, sel }: { part: NotePart; h
       {wordFrame && (
         <div className="wl">
           {words.map((w, i) => (
-            <div className="wr" key={w.wordId}>
-              <input placeholder="用語" value={w.term} onChange={e => setWord(i, { term: e.target.value })} />
-              <input placeholder="意味" value={w.meaning} onChange={e => setWord(i, { meaning: e.target.value })} />
+            <div
+              className="wr"
+              key={w.wordId}
+              style={{
+                gridTemplateColumns: `minmax(0, ${wordRatio}fr) 10px minmax(0, ${100 - wordRatio}fr) 28px`,
+              }}
+            >
+              <input
+                placeholder="用語"
+                value={w.term}
+                onChange={e => setWord(i, { term: e.target.value })}
+              />
+
+              <span
+                className="word-divider"
+                role="separator"
+                tabIndex={0}
+                aria-label="単語と意味の幅を調整"
+                aria-orientation="vertical"
+                aria-valuemin={20}
+                aria-valuemax={70}
+                aria-valuenow={wordRatio}
+                title="ドラッグで幅を調整（ダブルクリックで初期化）"
+                onPointerDown={startWordDrag}
+                onPointerMove={moveWordDrag}
+                onPointerUp={endWordDrag}
+                onPointerCancel={endWordDrag}
+                onLostPointerCapture={endWordDrag}
+                onDoubleClick={() => setWordRatio(35)}
+                onKeyDown={e => {
+                  if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+                    e.preventDefault();
+                    setWordRatio(r =>
+                      Math.max(20, Math.min(70, r + (e.key === "ArrowRight" ? 5 : -5)))
+                    );
+                  }
+                }}
+              />
+
+              <input
+                placeholder="意味"
+                value={w.meaning}
+                onChange={e => setWord(i, { meaning: e.target.value })}
+              />
+
               <button
-                onClick={() => h.upd(p.partId, { words: words.filter((_, j) => j !== i) })}
+                onClick={() =>
+                  h.upd(p.partId, { words: words.filter((_, j) => j !== i) })
+                }
                 aria-label="この単語を消す"
               >
                 ×
               </button>
             </div>
+
+
           ))}
           <button
             className="btn sm"
@@ -1027,6 +1134,7 @@ export function NoteCanvas({
 }) {
   const ref = useRef({ parts, onChange });
   ref.current = { parts, onChange };
+  const [wordRatio, setWordRatio] = useState(35);
   const drag = useRef<{
     id: string;
     mode: Mode;
@@ -1196,10 +1304,10 @@ export function NoteCanvas({
           group:
             mode === "move" && selRef.current.length > 1 && selRef.current.includes(part.partId)
               ? new Map(
-                  ref.current.parts
-                    .filter(x => selRef.current.includes(x.partId))
-                    .map(x => [x.partId, { x: x.x, y: x.y }]),
-                )
+                ref.current.parts
+                  .filter(x => selRef.current.includes(x.partId))
+                  .map(x => [x.partId, { x: x.x, y: x.y }]),
+              )
               : undefined,
         };
         window.addEventListener("pointermove", mv);
@@ -1359,7 +1467,7 @@ export function NoteCanvas({
         >
           {/* 何もない所を押すと、選ぶのをやめる */}
           {parts.map(p => (
-            <PartView key={p.partId} part={p} h={h.current!} sel={selIds.includes(p.partId)} />
+            <PartView key={p.partId} part={p} h={h.current!} sel={selIds.includes(p.partId)} wordRatio={wordRatio} setWordRatio={setWordRatio} />
           ))}
         </div>
       </div>
