@@ -65,7 +65,7 @@ export interface ControllerResult {
  * ・file    ：追加するファイル（G004:uploadMaterial）
  * ・listener：文字起こしの進み具合を受け取る係（G004:transcribe。Java の ActionListener と同じ考え方）
  */
-export interface ControllerExtra {
+interface ControllerExtra {
   file?: File;
   listener?: ProgressListener;
 }
@@ -91,7 +91,7 @@ export interface StudentData {
  * 「画面ID:イベントID」ごとに、params に入れるものを決めた表。
  * ここにないイベントIDや、名前・型の違う params を渡すと、型チェックでエラーになる
  */
-export type RequestParams = {
+type RequestParams = {
   "G001:login": { mail: string; pass: string };
   "G001:frastLoginButton": NoParams; // 新規登録画面へ
   "G001:googleLogin": NoParams;

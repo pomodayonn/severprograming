@@ -170,14 +170,14 @@ export function isPullStale(lastPulledAt: string | null | undefined, nowMs: numb
   return nowMs - t >= maxAge;
 }
 /** ノートの拡大・縮小の段階（11/25）。「−」「＋」で1段ずつ動く */
-export const ZOOMS = [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5] as const;
+const ZOOMS = [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5] as const;
 /** 今の倍率 z から、dir（+1 で大きく、-1 で小さく）に1段動かした倍率。「全体を表示」などで段階の間にいても、近い次の段へ進む */
 export function stepZoom(z: number, dir: 1 | -1): number {
   if (dir > 0) return ZOOMS.find(v => v > z + 0.001) ?? ZOOMS[ZOOMS.length - 1];
   return [...ZOOMS].reverse().find(v => v < z - 0.001) ?? ZOOMS[0];
 }
 /** 左右の欄の幅（11/25）。ドラッグで変えられるのは 180〜480px */
-export const PANE_MIN = 180,
+const PANE_MIN = 180,
   PANE_MAX = 480;
 export const clampPane = (w: number) => Math.round(Math.min(PANE_MAX, Math.max(PANE_MIN, w)));
 /** 部品の複製（11/25）：IDを新しくして、右下に24pxずらす。単語枠の単語も、新しいIDで複製する */
@@ -205,7 +205,7 @@ export function moveLayer(parts: readonly NotePart[], partId: string, to: "front
 /** 矢印の点のまわりの余白と、上の帯（色・× のボタン）の高さ */
 export const ARROW_PAD = 14,
   ARROW_TOP = 24;
-export interface ArrowPts {
+interface ArrowPts {
   x1: number;
   y1: number;
   x2: number;
@@ -291,8 +291,8 @@ export function findInParts(parts: readonly NotePart[], q: string): FindHit[] {
 }
 // ---- 矢印の太さと線の種類（11/25 夜）----
 // 矢印の text の後ろに「;w=bold;dash」のように付ける（例："arrow:14,38,150,38;w=bold;dash"）。付いていなければ「ふつう・実線」
-export type ArrowWeight = "thin" | "normal" | "bold";
-export interface ArrowStyle {
+type ArrowWeight = "thin" | "normal" | "bold";
+interface ArrowStyle {
   w: ArrowWeight;
   dash: boolean;
 }
