@@ -1,23 +1,56 @@
 // P0: fake-indexeddbの合成データのみ。実環境のDBには接続しない。
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
-import { openDb, get, getAll, put, putTracked, acknowledgePendingUpdate, readPushSnapshot, replaceStudentData, clearStudentData, type StoreName, type SyncedStore } from "../../src/dao/idb";
+import {
+  openDb,
+  get,
+  getAll,
+  put,
+  putTracked,
+  acknowledgePendingUpdate,
+  readPushSnapshot,
+  replaceStudentData,
+  clearStudentData,
+  type StoreName,
+  type SyncedStore,
+} from "../../src/dao/idb";
 
-const sid = "student-a", other = "student-b";
+const sid = "student-a",
+  other = "student-b";
 const at = "2026-11-25T00:00:00.000Z";
 const subject = { subjectId: "s1", studentId: sid, subjectName: "端末", createdAt: at, updatedAt: at };
 const metaKey = `lastSyncedAt:${sid}`;
-const stores: StoreName[] = ["subjects", "learningItems", "prerequisites", "notes", "tests", "materials", "materialContents", "deletions", "meta", "pendingUpdates"];
-const incoming = (): Record<SyncedStore, unknown[]> => ({ subjects: [{ ...subject, subjectName: "受信" }], learningItems: [], prerequisites: [], notes: [], tests: [] });
+const stores: StoreName[] = [
+  "subjects",
+  "learningItems",
+  "prerequisites",
+  "notes",
+  "tests",
+  "materials",
+  "materialContents",
+  "deletions",
+  "meta",
+  "pendingUpdates",
+];
+const incoming = (): Record<SyncedStore, unknown[]> => ({
+  subjects: [{ ...subject, subjectName: "受信" }],
+  learningItems: [],
+  prerequisites: [],
+  notes: [],
+  tests: [],
+});
 const snapshot = () => Promise.all(stores.map(store => getAll(store)));
 const log = (studentId: unknown) => ({ table: "test", key: "deleted-test", studentId, at });
 const pending = (studentId: unknown) => ({ studentId, store: "subjects", key: '"s1"', revision: "a".repeat(32) });
-const complete = (tx: IDBTransaction) => new Promise<void>((resolve, reject) => {
-  tx.oncomplete = () => resolve();
-  tx.onabort = () => reject(tx.error ?? new Error("aborted"));
-});
+const complete = (tx: IDBTransaction) =>
+  new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error("aborted"));
+  });
 beforeEach(async () => {
-  const db = await openDb(), tx = db.transaction(stores, "readwrite"), done = complete(tx);
+  const db = await openDb(),
+    tx = db.transaction(stores, "readwrite"),
+    done = complete(tx);
   for (const store of stores) tx.objectStore(store).clear();
   await done;
   await put("subjects", subject);
@@ -102,7 +135,9 @@ describe("P0：未送信記録を残したまま端末を置換・消去しな�
   });
   it("先行する未送信書込txを後続置換と端末消去が見落とさない", async () => {
     const before = await readPushSnapshot(sid);
-    const db = await openDb(), tx = db.transaction("pendingUpdates", "readwrite"), done = complete(tx);
+    const db = await openDb(),
+      tx = db.transaction("pendingUpdates", "readwrite"),
+      done = complete(tx);
     tx.objectStore("pendingUpdates").put(pending(sid));
     const replaced = replaceStudentData(sid, incoming(), { [metaKey]: "new" }, before);
     await done;
@@ -115,7 +150,11 @@ describe("P0：未送信記録を残したまま端末を置換・消去しな�
 describe("P0：送達不明の旧行と受信済み基準の保護", () => {
   const proofKey = `verifiedSnapshot:${sid}`;
   const same = (): Record<SyncedStore, unknown[]> => ({
-    subjects: [subject], learningItems: [{ itemId: "i1", studentId: sid, subjectId: "s1" }], prerequisites: [], notes: [], tests: [],
+    subjects: [subject],
+    learningItems: [{ itemId: "i1", studentId: sid, subjectId: "s1" }],
+    prerequisites: [],
+    notes: [],
+    tests: [],
   });
   it("未追跡の旧行は基準なしの置換・端末消去からも保護する", async () => {
     await assertReplaceBlocked();
@@ -134,7 +173,8 @@ describe("P0：送達不明の旧行と受信済み基準の保護", () => {
   });
   it("成功した受信で遠隔基準版を記録し、端末消去時に自分の基準だけを消去する", async () => {
     const version = "2026-11-26T00:00:00.123456+00:00";
-    const subjectKey = `rootSyncBases:${sid}:subjects`, itemKey = `rootSyncBases:${sid}:learningItems`;
+    const subjectKey = `rootSyncBases:${sid}:subjects`,
+      itemKey = `rootSyncBases:${sid}:learningItems`;
     const otherKey = `rootSyncBases:${other}:subjects`;
     await put("meta", [{ key: '"s1"', version: at }], otherKey);
     const item = { itemId: "i1", studentId: sid, subjectId: "s1", updatedAt: at };
@@ -151,25 +191,52 @@ describe("P0：送達不明の旧行と受信済み基準の保護", () => {
     expect(await get("meta", otherKey)).toEqual([{ key: '"s1"', version: at }]);
   });
   const testVersion = "2026-11-26T00:00:00.123456+00:00";
-  const testGraph = () => ({ testId: "t1", itemId: "i1", studentId: sid, updatedAt: testVersion,
+  const testGraph = () => ({
+    testId: "t1",
+    itemId: "i1",
+    studentId: sid,
+    updatedAt: testVersion,
     questions: [{ questionId: "q1", testId: "t1", studentId: sid, updatedAt: testVersion }],
-    attempts: [{ attemptId: "a1", testId: "t1", studentId: sid, updatedAt: testVersion,
-      answers: [{ answerId: "x1", attemptId: "a1", questionId: "q1", studentId: sid, updatedAt: testVersion }] }] });
+    attempts: [
+      {
+        attemptId: "a1",
+        testId: "t1",
+        studentId: sid,
+        updatedAt: testVersion,
+        answers: [{ answerId: "x1", attemptId: "a1", questionId: "q1", studentId: sid, updatedAt: testVersion }],
+      },
+    ],
+  });
   it("受信したテストと全子行の遠隔版を丸めず保存し、自分の基準だけ消去する", async () => {
-    const key = `testSyncBases:${sid}`, otherKey = `testSyncBases:${other}`;
-    const data = same(); data.tests = [testGraph()];
+    const key = `testSyncBases:${sid}`,
+      otherKey = `testSyncBases:${other}`;
+    const data = same();
+    data.tests = [testGraph()];
     await put("meta", ["other"], otherKey);
     expect(await replaceStudentData(sid, data)).toBe(true);
-    expect(await get("meta", key)).toEqual([{ testId: "t1", versions: [
-      { table: "test", id: "t1", version: testVersion }, { table: "question", id: "q1", version: testVersion },
-      { table: "attempt", id: "a1", version: testVersion }, { table: "answer", id: "x1", version: testVersion },
-    ] }]);
+    expect(await get("meta", key)).toEqual([
+      {
+        testId: "t1",
+        versions: [
+          { table: "test", id: "t1", version: testVersion },
+          { table: "question", id: "q1", version: testVersion },
+          { table: "attempt", id: "a1", version: testVersion },
+          { table: "answer", id: "x1", version: testVersion },
+        ],
+      },
+    ]);
     await clearStudentData(sid);
     expect(await get("meta", key)).toBeUndefined();
     expect(await get("meta", otherKey)).toEqual(["other"]);
   });
-  it.each(["version", "owner", "parent"] as const)("子行の%sが不明な受信から部分的なテスト基準を作らない", async mode => {
-    const data = same(), t = testGraph(), x = t.attempts[0].answers[0];
+  it.each([
+    "version",
+    "owner",
+    "parent",
+  ] as const)("子行の%sが不明な受信から部分的なテスト基準を作らない", async mode => {
+    const data = same(),
+      t = testGraph(),
+      x = t.attempts[0].answers[0];
     if (mode === "version") x.updatedAt = "";
     if (mode === "owner") x.studentId = other;
     if (mode === "parent") x.questionId = "missing";
@@ -178,7 +245,9 @@ describe("P0：送達不明の旧行と受信済み基準の保護", () => {
     expect(await get("meta", `testSyncBases:${sid}`)).toEqual([]);
   });
   it("未送信版があるときはテストの受信基準も書き換えない", async () => {
-    const data = same(), t = testGraph(), key = `testSyncBases:${sid}`;
+    const data = same(),
+      t = testGraph(),
+      key = `testSyncBases:${sid}`;
     data.tests = [t];
     expect(await replaceStudentData(sid, data)).toBe(true);
     const previous = await get("meta", key);
@@ -197,7 +266,8 @@ describe("P0：送達不明の旧行と受信済み基準の保護", () => {
     expect(await get("meta", key)).toEqual([{ key: '"s1"', version: at }]);
   });
   it("受信に存在しない旧行は同じ更新日時でも保護する", async () => {
-    const data = same(); data.learningItems = [];
+    const data = same();
+    data.learningItems = [];
     const before = await snapshot();
     expect(await replaceStudentData(sid, data, {}, await readPushSnapshot(sid))).toBe(false);
     expect(await snapshot()).toEqual(before);
@@ -209,9 +279,16 @@ describe("P0：送達不明の旧行と受信済み基準の保護", () => {
     await assertClearBlocked();
   });
   it("端末にだけある入れ子の本文を時刻一致で消さない", async () => {
-    const note = { noteId: "n1", itemId: "i1", studentId: sid, updatedAt: at, parts: [{ partId: "p1", text: "保持する本文" }] };
+    const note = {
+      noteId: "n1",
+      itemId: "i1",
+      studentId: sid,
+      updatedAt: at,
+      parts: [{ partId: "p1", text: "保持する本文" }],
+    };
     await put("notes", note);
-    const data = same(); data.notes = [{ ...note, parts: [] }];
+    const data = same();
+    data.notes = [{ ...note, parts: [] }];
     const before = await snapshot();
     expect(await replaceStudentData(sid, data, {}, await readPushSnapshot(sid))).toBe(false);
     expect(await snapshot()).toEqual(before);
@@ -228,7 +305,6 @@ describe("P0：送達不明の旧行と受信済み基準の保護", () => {
   });
 });
 
-
 describe("図形の互換表現と旧データ保護", () => {
   it.each([
     { shape: null, text: "ellipse", allowed: true },
@@ -239,7 +315,13 @@ describe("図形の互換表現と旧データ保護", () => {
     const part = { partId: "p1", partType: "SHAPE", shape: "ellipse", text: "" };
     const note = { noteId: "n1", itemId: "i1", studentId: sid, parts: [part] };
     await put("notes", note);
-    const data = { subjects: [subject], learningItems: [{ itemId: "i1", studentId: sid, subjectId: "s1" }], prerequisites: [], notes: [{ ...note, parts: [{ ...part, shape, text }] }], tests: [] };
+    const data = {
+      subjects: [subject],
+      learningItems: [{ itemId: "i1", studentId: sid, subjectId: "s1" }],
+      prerequisites: [],
+      notes: [{ ...note, parts: [{ ...part, shape, text }] }],
+      tests: [],
+    };
     expect(await replaceStudentData(sid, data, {}, await readPushSnapshot(sid))).toBe(allowed);
     if (!allowed) expect(await get("notes", "n1")).toEqual(note);
   });

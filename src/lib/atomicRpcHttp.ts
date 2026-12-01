@@ -14,9 +14,12 @@ function baseUrl(value: string): string {
   try {
     if (typeof value !== "string" || value !== value.trim() || /[\\?#]/.test(value)) throw fail();
     const url = new URL(value);
-    if (url.protocol !== "https:" || !url.hostname || url.username || url.password || url.search || url.hash) throw fail();
+    if (url.protocol !== "https:" || !url.hostname || url.username || url.password || url.search || url.hash)
+      throw fail();
     return url.href.replace(/\/+$/, "");
-  } catch { throw fail(); }
+  } catch {
+    throw fail();
+  }
 }
 
 async function readJson(response: Response, maxBytes: number, signal: AbortSignal): Promise<unknown> {
@@ -24,18 +27,24 @@ async function readJson(response: Response, maxBytes: number, signal: AbortSigna
   const length = response.headers.get("content-length");
   if (length !== null && (!/^\d+$/.test(length) || Number(length) > maxBytes)) throw fail();
   const reader = response.body.getReader();
-  const cancel = () => { void reader.cancel().catch(() => {}); };
+  const cancel = () => {
+    void reader.cancel().catch(() => {});
+  };
   signal.addEventListener("abort", cancel, { once: true });
   if (signal.aborted) cancel();
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const chunks: string[] = [];
-  let bytes = 0, complete = false;
+  let bytes = 0,
+    complete = false;
   try {
     while (true) {
       if (signal.aborted) throw fail();
       const next = await reader.read();
       if (signal.aborted) throw fail();
-      if (next.done) { complete = true; break; }
+      if (next.done) {
+        complete = true;
+        break;
+      }
       bytes += next.value.byteLength;
       if (bytes > maxBytes) throw fail();
       chunks.push(decoder.decode(next.value, { stream: true }));
@@ -52,12 +61,29 @@ async function readJson(response: Response, maxBytes: number, signal: AbortSigna
 /** 明示的に与えたHTTPS Data APIだけに送る。認証再取得・自動再送・旧経路への迂回はしない。
  * PostgREST形式のJSONスカラー応答を仮定する未接続試作。実Neonでの契約確認は別工程。
  */
-export function createAtomicHttpRpc(dataApiUrl: string, fetcher: typeof fetch = globalThis.fetch.bind(globalThis)): AtomicSessionRpc & Required<Pick<AtomicSessionRpc,"lookupReceipt">> {
+export function createAtomicHttpRpc(
+  dataApiUrl: string,
+  fetcher: typeof fetch = globalThis.fetch.bind(globalThis),
+): AtomicSessionRpc & Required<Pick<AtomicSessionRpc, "lookupReceipt">> {
   const base = baseUrl(dataApiUrl);
-  async function post(name: RpcName, body: unknown, session: Readonly<AtomicSyncSession>, signal: AbortSignal, limit: number): Promise<unknown> {
-    if (signal.aborted || typeof session.studentId !== "string" || !session.studentId.trim() ||
-        typeof session.sessionId !== "string" || !session.sessionId.trim() || typeof session.token !== "string" ||
-        !/^[A-Za-z0-9._~+\/-]+=*$/.test(session.token) || session.token === session.sessionId) throw fail();
+  async function post(
+    name: RpcName,
+    body: unknown,
+    session: Readonly<AtomicSyncSession>,
+    signal: AbortSignal,
+    limit: number,
+  ): Promise<unknown> {
+    if (
+      signal.aborted ||
+      typeof session.studentId !== "string" ||
+      !session.studentId.trim() ||
+      typeof session.sessionId !== "string" ||
+      !session.sessionId.trim() ||
+      typeof session.token !== "string" ||
+      !/^[A-Za-z0-9._~+\/-]+=*$/.test(session.token) ||
+      session.token === session.sessionId
+    )
+      throw fail();
     const ctl = new AbortController();
     const invalidate = () => ctl.abort();
     signal.addEventListener("abort", invalidate, { once: true });
@@ -73,12 +99,29 @@ export function createAtomicHttpRpc(dataApiUrl: string, fetcher: typeof fetch = 
     const work = async () => {
       if (ctl.signal.aborted) throw fail();
       const response = await fetcher(endpoint, {
-        method: "POST", headers: { Authorization: `Bearer ${session.token}`, "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify(body), signal: ctl.signal, redirect: "error", credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer",
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${session.token}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify(body),
+        signal: ctl.signal,
+        redirect: "error",
+        credentials: "omit",
+        cache: "no-store",
+        referrerPolicy: "no-referrer",
       });
       try {
-        if (ctl.signal.aborted || response.status !== 200 || response.headers.has("content-range") || response.redirected || (response.url && response.url !== endpoint) ||
-            response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") throw fail();
+        if (
+          ctl.signal.aborted ||
+          response.status !== 200 ||
+          response.headers.has("content-range") ||
+          response.redirected ||
+          (response.url && response.url !== endpoint) ||
+          response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json"
+        )
+          throw fail();
         return await readJson(response, limit, ctl.signal);
       } catch (e) {
         if (response.body && !response.body.locked) void response.body.cancel().catch(() => {});
@@ -89,14 +132,21 @@ export function createAtomicHttpRpc(dataApiUrl: string, fetcher: typeof fetch = 
       const result = await Promise.race([interrupted, work()]);
       if (ctl.signal.aborted) throw fail();
       return result;
-    } catch { ctl.abort(); throw fail(); }
-    finally {
+    } catch {
+      ctl.abort();
+      throw fail();
+    } finally {
       clearTimeout(timer);
       signal.removeEventListener("abort", invalidate);
       ctl.signal.removeEventListener("abort", onAbort);
     }
   }
-  const operation = async (name: "sync_test_operation_v1" | "sync_test_operation_receipt_v1", request: AtomicTestRequest, session: Readonly<AtomicSyncSession>, signal: AbortSignal) => {
+  const operation = async (
+    name: "sync_test_operation_v1" | "sync_test_operation_receipt_v1",
+    request: AtomicTestRequest,
+    session: Readonly<AtomicSyncSession>,
+    signal: AbortSignal,
+  ) => {
     try {
       const sid = session.studentId;
       const saved = prepareAtomicTestOperation(sid, request);
@@ -104,18 +154,26 @@ export function createAtomicHttpRpc(dataApiUrl: string, fetcher: typeof fetch = 
       if (signal.aborted) throw fail();
       if (name === "sync_test_operation_receipt_v1" && raw === null) return null;
       return decodeAtomicTestReceipt(raw, saved, sid);
-    } catch { throw fail(); }
+    } catch {
+      throw fail();
+    }
   };
   return {
-    send(request, session, signal) { return operation("sync_test_operation_v1", request, session, signal); },
-    lookupReceipt(request, session, signal) { return operation("sync_test_operation_receipt_v1", request, session, signal); },
+    send(request, session, signal) {
+      return operation("sync_test_operation_v1", request, session, signal);
+    },
+    lookupReceipt(request, session, signal) {
+      return operation("sync_test_operation_receipt_v1", request, session, signal);
+    },
     async readVerifiedSnapshot(session, signal) {
       try {
         const sid = session.studentId;
         const raw = await post("sync_read_snapshot_v1", {}, session, signal, SNAPSHOT_LIMIT);
         if (signal.aborted) throw fail();
         return verifyAtomicSnapshot(raw, sid);
-      } catch { throw fail(); }
+      } catch {
+        throw fail();
+      }
     },
   };
 }

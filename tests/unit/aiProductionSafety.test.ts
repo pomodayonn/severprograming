@@ -1,12 +1,6 @@
 // AI-05・07：本番環境での仮AI動作防止とエラー通知
 
-import {
-  afterEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 // 実際のNeon Authには接続しない。
 vi.mock("../../src/boundary/NeonAuthClient", () => ({
@@ -21,10 +15,7 @@ afterEach(() => {
   vi.resetModules();
 });
 
-async function setup(
-  production: boolean,
-  apiUrl = ""
-) {
+async function setup(production: boolean, apiUrl = "") {
   vi.resetModules();
 
   vi.stubEnv("DEV", !production);
@@ -38,13 +29,7 @@ describe("AI-07：本番環境での仮AI動作防止", () => {
   it("本番環境でAPI未設定ならノートまとめを拒否する", async () => {
     const ai = await setup(true);
 
-    await expect(
-      ai.organize(
-        "テスト用文章",
-        ["summary"],
-        []
-      )
-    ).rejects.toMatchObject({
+    await expect(ai.organize("テスト用文章", ["summary"], [])).rejects.toMatchObject({
       code: "CONFIGURATION",
     });
   });
@@ -52,9 +37,7 @@ describe("AI-07：本番環境での仮AI動作防止", () => {
   it("本番環境でAPI未設定なら記述テスト生成を拒否する", async () => {
     const ai = await setup(true);
 
-    await expect(
-      ai.makeEssay("テスト用文章", 5)
-    ).rejects.toMatchObject({
+    await expect(ai.makeEssay("テスト用文章", 5)).rejects.toMatchObject({
       code: "CONFIGURATION",
     });
   });
@@ -66,7 +49,7 @@ describe("AI-07：本番環境での仮AI動作防止", () => {
       ai.explain({
         q: "問題",
         a: "模範解答",
-      })
+      }),
     ).rejects.toMatchObject({
       code: "CONFIGURATION",
     });
@@ -79,7 +62,7 @@ describe("AI-07：本番環境での仮AI動作防止", () => {
       ai.regenerateQuestion({
         q: "問題",
         a: "模範解答",
-      })
+      }),
     ).rejects.toMatchObject({
       code: "CONFIGURATION",
     });
@@ -104,16 +87,13 @@ describe("AI-07：本番環境での仮AI動作防止", () => {
           remaining: 19,
           limit: 20,
         }),
-        { status: 200 }
-      )
+        { status: 200 },
+      ),
     );
 
     vi.stubGlobal("fetch", fetchMock);
 
-    const ai = await setup(
-      true,
-      "https://example.invalid"
-    );
+    const ai = await setup(true, "https://example.invalid");
 
     const result = await ai.explain({
       q: "問題",
@@ -126,7 +106,7 @@ describe("AI-07：本番環境での仮AI動作防止", () => {
       "https://example.invalid/api/explain",
       expect.objectContaining({
         method: "POST",
-      })
+      }),
     );
   });
 
@@ -142,26 +122,20 @@ describe("AI-07：本番環境での仮AI動作防止", () => {
 
     ai.addLocalUsage(1);
 
-    expect(storage.setItem)
-      .not.toHaveBeenCalled();
+    expect(storage.setItem).not.toHaveBeenCalled();
   });
 });
 
 describe("AI-05：タイムアウト時のエラー通知", () => {
   it("利用回数が減っていないと断言しない", async () => {
-    const { ApiError } = await import(
-      "../../src/services/api"
-    );
+    const { ApiError } = await import("../../src/services/api");
 
     const error = new ApiError("TIMEOUT");
 
-    expect(error.message)
-      .not.toContain("利用回数は減っていません");
+    expect(error.message).not.toContain("利用回数は減っていません");
 
-    expect(error.message)
-      .toContain("残りの利用回数を確認");
+    expect(error.message).toContain("残りの利用回数を確認");
 
-    expect(error.message)
-      .toContain("処理が続いている可能性");
+    expect(error.message).toContain("処理が続いている可能性");
   });
 });

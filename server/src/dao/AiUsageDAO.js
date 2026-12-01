@@ -25,7 +25,7 @@ export class AiUsageDAO {
     return new AiUsage(studentId, useDate, rows.length ? Number(rows[0].count) : 0);
   }
 
-   /**
+  /**
    * 上限 max を超えないときだけ、回数を calls 回足して（予約して）、足したあとの回数を返す。超えるなら何も変えずに null。
    * 「今の回数 + calls が max 以下か確かめる」と「足す」を DB の1文でやるので、
    * 同じ学生のリクエストがほぼ同時に来ても、2つとも通って上限を超えることはない（DB が1行ずつ順番に処理してくれる）
@@ -50,7 +50,6 @@ export class AiUsageDAO {
       RETURNING count`;
     return rows.length ? Number(rows[0].count) : null;
   }
-
 
   /**
    * 予約した回数を戻す（AIが失敗したとき）。0 より下にはしない

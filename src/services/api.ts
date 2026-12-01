@@ -35,16 +35,33 @@ const TEXT: Record<ApiErrorCode, string> = {
   NETWORK: "サーバーとつながりません。インターネットの接続を確認してください",
   SERVER: "サーバーでエラーが起きました。時間をおいて試してください",
   OFFLINE: "インターネットにつながっていません。つながってから、もう一度試してください（ノートの保存は端末にできます）",
-  TIMEOUT: "AIの応答が時間内に届きませんでした。サーバー側で処理が続いている可能性があります。残りの利用回数を確認してから、再試行してください",
+  TIMEOUT:
+    "AIの応答が時間内に届きませんでした。サーバー側で処理が続いている可能性があります。残りの利用回数を確認してから、再試行してください",
   CONFIGURATION: "AIサービスが設定されていません。管理者にお問い合わせください",
 };
 export class ApiError extends Error {
-  constructor(public code: ApiErrorCode, public status = 0) { super(TEXT[code]); }
+  constructor(
+    public code: ApiErrorCode,
+    public status = 0,
+  ) {
+    super(TEXT[code]);
+  }
 }
 /** 画面に出すエラー文。ApiError 以外（仮のAIの失敗など）は AI_UNAVAILABLE の文にする */
-export const errorText = (e: unknown) => e instanceof ApiError ? e.message : TEXT.AI_UNAVAILABLE;
+export const errorText = (e: unknown) => (e instanceof ApiError ? e.message : TEXT.AI_UNAVAILABLE);
 
-const byStatus = (s: number): ApiErrorCode => s === 401 ? "UNAUTHORIZED" : s === 429 ? "LIMIT_EXCEEDED" : s === 413 ? "TOO_LONG" : s === 400 ? "BAD_REQUEST" : s === 502 || s === 503 ? "AI_UNAVAILABLE" : "SERVER";
+const byStatus = (s: number): ApiErrorCode =>
+  s === 401
+    ? "UNAUTHORIZED"
+    : s === 429
+      ? "LIMIT_EXCEEDED"
+      : s === 413
+        ? "TOO_LONG"
+        : s === 400
+          ? "BAD_REQUEST"
+          : s === 502 || s === 503
+            ? "AI_UNAVAILABLE"
+            : "SERVER";
 
 export async function request<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
   if (!API_URL) throw new ApiError("CONFIGURATION");
@@ -52,7 +69,8 @@ export async function request<T>(method: "GET" | "POST", path: string, body?: un
   if (typeof navigator !== "undefined" && navigator.onLine === false) throw new ApiError("OFFLINE");
   const token = await neonAuthClient.getAccessToken();
   // 11/17：返事がなければあきらめる（11/22 から250秒）（Render が寝ていると最初の1回は30秒ほどかかるので、それより長くしてある）
-  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
+  const ctl = new AbortController(),
+    timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
   try {
     const res = await fetch(API_URL + path, {
       method,
@@ -62,19 +80,33 @@ export async function request<T>(method: "GET" | "POST", path: string, body?: un
     });
     // fetch がヘッダー受信で解決しても、本文受信が終わるまではタイマーを解除しない。
     let value: unknown;
-    try { value = await res.json(); }
-    catch {
+    try {
+      value = await res.json();
+    } catch {
       if (ctl.signal.aborted) throw new ApiError("TIMEOUT");
       if (res.ok) throw new ApiError("AI_UNAVAILABLE", res.status);
     }
     if (ctl.signal.aborted) throw new ApiError("TIMEOUT");
     if (!res.ok) {
       const code = (value as { error?: { code?: unknown } } | null | undefined)?.error?.code;
-      throw new ApiError(typeof code === "string" && Object.prototype.hasOwnProperty.call(TEXT, code) ? code as ApiErrorCode : byStatus(res.status), res.status);
+      throw new ApiError(
+        typeof code === "string" && Object.prototype.hasOwnProperty.call(TEXT, code)
+          ? (code as ApiErrorCode)
+          : byStatus(res.status),
+        res.status,
+      );
     }
     return value as T;
   } catch (e) {
     if (e instanceof ApiError) throw e;
-    throw new ApiError(ctl.signal.aborted ? "TIMEOUT" : typeof navigator !== "undefined" && navigator.onLine === false ? "OFFLINE" : "NETWORK");
-  } finally { clearTimeout(timer); }
+    throw new ApiError(
+      ctl.signal.aborted
+        ? "TIMEOUT"
+        : typeof navigator !== "undefined" && navigator.onLine === false
+          ? "OFFLINE"
+          : "NETWORK",
+    );
+  } finally {
+    clearTimeout(timer);
+  }
 }

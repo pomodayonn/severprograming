@@ -3,10 +3,27 @@ import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { openDb, get, getAll, put, readPushSnapshot, replaceStudentData, type SyncedStore } from "../../src/dao/idb";
 
-const sid = "student-a", other = "student-b";
+const sid = "student-a",
+  other = "student-b";
 const metaKey = "lastPulledAt:" + sid;
-const stores = ["subjects", "learningItems", "prerequisites", "notes", "tests", "materials", "materialContents", "deletions", "meta"] as const;
-const empty = (): Record<SyncedStore, unknown[]> => ({ subjects: [], learningItems: [], prerequisites: [], notes: [], tests: [] });
+const stores = [
+  "subjects",
+  "learningItems",
+  "prerequisites",
+  "notes",
+  "tests",
+  "materials",
+  "materialContents",
+  "deletions",
+  "meta",
+] as const;
+const empty = (): Record<SyncedStore, unknown[]> => ({
+  subjects: [],
+  learningItems: [],
+  prerequisites: [],
+  notes: [],
+  tests: [],
+});
 const incoming = () => ({ ...empty(), subjects: [{ subjectId: "s1", studentId: sid, subjectName: "受信" }] });
 const snapshot = () => Promise.all(stores.map(s => getAll(s)));
 
@@ -32,7 +49,9 @@ beforeEach(async () => {
 async function assertConflict(data: Record<SyncedStore, unknown[]>, guarded = true) {
   const before = await snapshot();
   const expected = guarded ? await readPushSnapshot(sid) : undefined;
-  await expect(replaceStudentData(sid, data, { [metaKey]: "new" }, expected)).rejects.toMatchObject({ name: "ConstraintError" });
+  await expect(replaceStudentData(sid, data, { [metaKey]: "new" }, expected)).rejects.toMatchObject({
+    name: "ConstraintError",
+  });
   // 自分の既存行、相手の行、旧資料の所有者補完、資料本体、削除ログ、metaも元のまま。
   expect(await snapshot()).toEqual(before);
   expect(await get("meta", metaKey)).toBe("old");
@@ -83,7 +102,9 @@ describe("SYNC-07e：受信時のキー衝突保護", () => {
     const before = await snapshot();
     const data = incoming();
     data.subjects.push({ subjectId: "late", studentId: sid, subjectName: "受信" });
-    await expect(replaceStudentData(sid, data, { [metaKey]: "new" }, expected)).rejects.toMatchObject({ name: "ConstraintError" });
+    await expect(replaceStudentData(sid, data, { [metaKey]: "new" }, expected)).rejects.toMatchObject({
+      name: "ConstraintError",
+    });
     expect(await snapshot()).toEqual(before);
     expect(await get("meta", metaKey)).toBe("old");
   });
@@ -92,7 +113,11 @@ describe("SYNC-07e：受信時のキー衝突保護", () => {
     await put("subjects", unrelated);
     await put("notes", { noteId: "old-note", itemId: "i1", studentId: sid, parts: [] });
     const expected = await readPushSnapshot(sid);
-    await put("meta", { ...expected, subjects: expected.subjects.filter(row => row.studentId === sid) }, `verifiedSnapshot:${sid}`);
+    await put(
+      "meta",
+      { ...expected, subjects: expected.subjects.filter(row => row.studentId === sid) },
+      `verifiedSnapshot:${sid}`,
+    );
     const data: Record<SyncedStore, unknown[]> = incoming();
     data.learningItems.push({ itemId: "i1", studentId: sid, subjectId: "s1" });
     data.notes.push({ noteId: "new-note", itemId: "i1", studentId: sid, parts: [] });

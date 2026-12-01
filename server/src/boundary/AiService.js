@@ -17,7 +17,7 @@ export class AiUnavailableError extends Error {
 }
 
 /** 経過時間を「12.3秒」の形にする */
-const sec = (start) => `${((Date.now() - start) / 1000).toFixed(1)}秒`;
+const sec = start => `${((Date.now() - start) / 1000).toFixed(1)}秒`;
 
 export class AiService {
   /**
@@ -31,11 +31,9 @@ export class AiService {
 
   /** 文章の長さに合うグループのAIを、試す順に返す。どのグループにも入らなければ空 */
   pick(length) {
-    const group = this.groups.find((g) => length <= g.maxChars);
+    const group = this.groups.find(g => length <= g.maxChars);
     if (!group) return [];
-    return group.providers
-      .map((name) => this.providers.find((p) => p.name === name))
-      .filter((p) => p && p.canAccept(length));
+    return group.providers.map(name => this.providers.find(p => p.name === name)).filter(p => p && p.canAccept(length));
   }
 
   /**
@@ -45,7 +43,7 @@ export class AiService {
    * @param {(reply: string) => T} [check] 返事を確かめて使える形に直す関数。だめなら例外を投げる（次のAIを試す）
    * @returns {Promise<T>}
    */
-  async send(prompt, check = (r) => r) {
+  async send(prompt, check = r => r) {
     const length = [...prompt].length; // 日本語も1文字ずつ数える
     for (const p of this.pick(length)) {
       const start = Date.now();
@@ -54,7 +52,10 @@ export class AiService {
         console.log(`[AI] ${p.name}：${length}文字 → ${sec(start)}で成功`);
         return result;
       } catch (e) {
-        console.warn(`[AI] ${p.name}：${length}文字 → ${sec(start)}で失敗。次を試します:`, e instanceof Error ? e.message : e);
+        console.warn(
+          `[AI] ${p.name}：${length}文字 → ${sec(start)}で失敗。次を試します:`,
+          e instanceof Error ? e.message : e,
+        );
       }
     }
     throw new AiUnavailableError();

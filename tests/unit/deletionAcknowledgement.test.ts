@@ -1,13 +1,22 @@
 // SYNC-07a: fake-indexeddbだけを使った削除ログ消費の回帰試験。
 import "fake-indexeddb/auto";
 import { describe, expect, it, vi } from "vitest";
-import { acknowledgeDeletion, editPrerequisites, get, put, putTracked, deleteSyncedLeaf, type Deletion } from "../../src/dao/idb";
+import {
+  acknowledgeDeletion,
+  editPrerequisites,
+  get,
+  put,
+  putTracked,
+  deleteSyncedLeaf,
+  type Deletion,
+} from "../../src/dao/idb";
 
 const studentId = "student-a";
 const at = "2026-11-25T00:00:00.000Z";
 const legacy = (key: string): Deletion => ({ table: "test", key, studentId, at });
 const read = (table: string, key: string) => get<Deletion>("deletions", [table, key]);
-const seed = (testId: string) => putTracked("tests", { testId, studentId, itemId: "i1", questions: [], attempts: [], updatedAt: at });
+const seed = (testId: string) =>
+  putTracked("tests", { testId, studentId, itemId: "i1", questions: [], attempts: [], updatedAt: at });
 
 describe("SYNC-07a：IndexedDBで削除ログを条件付き消費する", () => {
   it("現在の版と一致する削除ログだけを消費する", async () => {

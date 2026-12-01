@@ -30,17 +30,21 @@ export class SubjectManager {
   /** 科目を作る。同じ名前の科目があれば作らない */
   async createSubject(studentId: string, name: string): Promise<Subject> {
     const n = checkName(name, "科目名", SubjectError);
-    if ((await this.getSubjects(studentId)).some(s => s.subjectName === n)) throw new SubjectError("同じ名前の科目がすでにあります");
+    if ((await this.getSubjects(studentId)).some(s => s.subjectName === n))
+      throw new SubjectError("同じ名前の科目がすでにあります");
     const subject = new Subject({ subjectId: newId(), studentId, subjectName: n });
-    await this.subjectDAO.insert(subject); await this.sync();
+    await this.subjectDAO.insert(subject);
+    await this.sync();
     return (await this.getSubjects(studentId)).find(s => s.subjectId === subject.subjectId)!;
   }
 
   /** 科目名を変える */
   async renameSubject(studentId: string, subjectId: string, name: string): Promise<void> {
     const n = checkName(name, "科目名", SubjectError);
-    if ((await this.getSubjects(studentId)).some(s => s.subjectName === n && s.subjectId !== subjectId)) throw new SubjectError("同じ名前の科目がすでにあります");
-    await this.subjectDAO.updateName(subjectId, n); await this.sync();
+    if ((await this.getSubjects(studentId)).some(s => s.subjectName === n && s.subjectId !== subjectId))
+      throw new SubjectError("同じ名前の科目がすでにあります");
+    await this.subjectDAO.updateName(subjectId, n);
+    await this.sync();
   }
 
   /**
@@ -52,5 +56,7 @@ export class SubjectManager {
     await this.sync();
   }
 
-  private sync() { return pushQuietly(this.syncManager); }
+  private sync() {
+    return pushQuietly(this.syncManager);
+  }
 }

@@ -12,8 +12,22 @@
 import { DAILY_LIMIT } from "../managers/AiUsageManager.js";
 import { AiUnavailableError } from "../boundary/AiService.js";
 import {
-  FRAME_TYPES, MAX_COUNT, SEND_LIMIT, lengthOf, countCalls, splitText, shareCount, mergeProposals,
-  buildOrganize, readOrganize, buildEssay, readEssay, buildExplain, readExplain, buildRegenerate, readRegenerate,
+  FRAME_TYPES,
+  MAX_COUNT,
+  SEND_LIMIT,
+  lengthOf,
+  countCalls,
+  splitText,
+  shareCount,
+  mergeProposals,
+  buildOrganize,
+  readOrganize,
+  buildEssay,
+  readEssay,
+  buildExplain,
+  readExplain,
+  buildRegenerate,
+  readRegenerate,
 } from "../service/AiPrompts.js";
 
 /** エラーを決まった形で返す（message は開発者向け。画面には出さない） */
@@ -26,7 +40,7 @@ class BadRequest extends Error {}
 /** 長すぎるときに投げる（413） */
 class TooLong extends Error {}
 
-const isText = (v) => typeof v === "string" && v.trim().length > 0;
+const isText = v => typeof v === "string" && v.trim().length > 0;
 
 /** { q, a } の形か確かめる */
 function questionOf(v) {
@@ -81,8 +95,9 @@ export class ApiController {
         result = await run();
       } catch (e) {
         // AIが失敗したので予約を戻す（戻すのに失敗しても、AIのエラーのほうを返す）
-        await this.aiUsageManager.release(studentId, reservation.useDate, calls)
-          .catch((err) => console.error("[API] 予約を戻せませんでした:", err));
+        await this.aiUsageManager
+          .release(studentId, reservation.useDate, calls)
+          .catch(err => console.error("[API] 予約を戻せませんでした:", err));
         throw e;
       }
       res.json({ ...result, remaining: reservation.remaining, limit: DAILY_LIMIT });
@@ -109,13 +124,17 @@ export class ApiController {
 
   /** POST /api/organize：ノートまとめ（G007） */
   organize(req, res) {
-    return this.useAi(req, res, (body) => {
+    return this.useAi(req, res, body => {
       const { text, frameTypes, frames = [] } = body;
       if (!isText(text)) throw new BadRequest("text が空です");
-      if (!Array.isArray(frameTypes) || !frameTypes.length || !frameTypes.every((ft) => typeof ft === "string" && Object.prototype.hasOwnProperty.call(FRAME_TYPES, ft))) {
+      if (
+        !Array.isArray(frameTypes) ||
+        !frameTypes.length ||
+        !frameTypes.every(ft => typeof ft === "string" && Object.prototype.hasOwnProperty.call(FRAME_TYPES, ft))
+      ) {
         throw new BadRequest(`frameTypes は ${Object.keys(FRAME_TYPES).join("・")} から1つ以上`);
       }
-      if (!Array.isArray(frames) || !frames.every((f) => f && typeof f.id === "string")) {
+      if (!Array.isArray(frames) || !frames.every(f => f && typeof f.id === "string")) {
         throw new BadRequest("frames は { id, ft } の配列にしてください");
       }
       return {
@@ -124,7 +143,9 @@ export class ApiController {
           // ふつうはフロントが1万文字ごとに分けて送ってくるので、chunks は1つだけ
           const lists = [];
           for (const chunk of splitText(text)) {
-            lists.push(await this.aiService.send(buildOrganize(chunk, frameTypes), (r) => readOrganize(r, frameTypes, frames)));
+            lists.push(
+              await this.aiService.send(buildOrganize(chunk, frameTypes), r => readOrganize(r, frameTypes, frames)),
+            );
           }
           return { proposals: mergeProposals(lists) };
         },
@@ -132,23 +153,17 @@ export class ApiController {
     });
   }
 
-    /** POST /api/essay-test：記述テストを作る（G008） */
+  /** POST /api/essay-test：記述テストを作る（G008） */
   makeEssayTest(req, res) {
-    return this.useAi(req, res, (body) => {
+    return this.useAi(req, res, body => {
       const { text, count } = body;
 
       if (!isText(text)) {
         throw new BadRequest("text が空です");
       }
 
-      if (
-        !Number.isInteger(count) ||
-        count < 1 ||
-        count > MAX_COUNT
-      ) {
-        throw new BadRequest(
-          `count は 1〜${MAX_COUNT} の整数`
-        );
+      if (!Number.isInteger(count) || count < 1 || count > MAX_COUNT) {
+        throw new BadRequest(`count は 1〜${MAX_COUNT} の整数`);
       }
 
       const chunks = splitText(text);
@@ -156,15 +171,10 @@ export class ApiController {
       // 送信されない文章が発生する設定は、
       // 利用回数を予約する前に拒否する。
       if (chunks.length > count) {
-        throw new BadRequest(
-          "問題数を増やすか、送る内容を減らしてください"
-        );
+        throw new BadRequest("問題数を増やすか、送る内容を減らしてください");
       }
 
-      const counts = shareCount(
-        count,
-        chunks.length
-      );
+      const counts = shareCount(count, chunks.length);
 
       return {
         calls: chunks.length,
@@ -174,10 +184,7 @@ export class ApiController {
 
           for (let i = 0; i < chunks.length; i++) {
             questions.push(
-              ...(await this.aiService.send(
-                buildEssay(chunks[i], counts[i]),
-                r => readEssay(r, counts[i])
-              ))
+              ...(await this.aiService.send(buildEssay(chunks[i], counts[i]), r => readEssay(r, counts[i]))),
             );
           }
 
@@ -206,10 +213,11 @@ export class ApiController {
    * @param {(reply: string) => any} read AIの返事を読む関数
    */
   useAiForQuestion(req, res, key, build, read) {
-    return this.useAi(req, res, (body) => {
+    return this.useAi(req, res, body => {
       const question = questionOf(body.question);
       const extra = extraOf(body.extra);
-      if (lengthOf(question.q + question.a + extra) > SEND_LIMIT) throw new TooLong("問題と追加の指示で1万文字を超えています");
+      if (lengthOf(question.q + question.a + extra) > SEND_LIMIT)
+        throw new TooLong("問題と追加の指示で1万文字を超えています");
       return {
         calls: 1,
         run: async () => ({ [key]: await this.aiService.send(build(question, extra), read) }),

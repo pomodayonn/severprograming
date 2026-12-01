@@ -5,8 +5,12 @@ export function isAtomicOperationTimestamp(value: unknown): value is number {
 }
 /** 不正・未来・期限到達では送らない。失敗時に記録を変更しない。 */
 export function assertAtomicOperationReplayWindow(createdAtMs: unknown, nowMs: unknown = Date.now()): void {
-  if (!isAtomicOperationTimestamp(createdAtMs) || !isAtomicOperationTimestamp(nowMs) ||
-      nowMs < createdAtMs || nowMs - createdAtMs >= ATOMIC_OPERATION_MAX_AGE_MS) {
+  if (
+    !isAtomicOperationTimestamp(createdAtMs) ||
+    !isAtomicOperationTimestamp(nowMs) ||
+    nowMs < createdAtMs ||
+    nowMs - createdAtMs >= ATOMIC_OPERATION_MAX_AGE_MS
+  ) {
     throw new Error("一括保存の操作記録の時刻または再送期限を確認できません。未送信データを保持してください");
   }
 }

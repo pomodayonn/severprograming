@@ -1,7 +1,16 @@
 // 単体テスト：lib/logic.ts（画面にもデータベースにも関係しない、小さな計算）
 // 校正の「元→先」の置き換え、テキストのファイル名、問題数、ノートに置く部品の大きさと位置を確かめる
 import { describe, expect, it } from "vitest";
-import { bottomY, chunkText, clampQuestionCount, isCorrect, newPart, parseReplace, replaceText, txtName } from "../../src/lib/logic";
+import {
+  bottomY,
+  chunkText,
+  clampQuestionCount,
+  isCorrect,
+  newPart,
+  parseReplace,
+  replaceText,
+  txtName,
+} from "../../src/lib/logic";
 import { NotePart } from "../../src/beans/NotePart";
 import { PartType } from "../../src/enums/PartType";
 
@@ -15,9 +24,11 @@ describe("parseReplace：「元→先」の指示を読む", () => {
 });
 
 describe("replaceText：指示どおりに置き換える", () => {
-  it("すべての場所を置き換える", () => expect(replaceText("光合性と光合性", { from: "光合性", to: "光合成" })).toBe("光合成と光合成"));
+  it("すべての場所を置き換える", () =>
+    expect(replaceText("光合性と光合性", { from: "光合性", to: "光合成" })).toBe("光合成と光合成"));
   it("見つからなければそのまま", () => expect(replaceText("気孔", { from: "葉", to: "根" })).toBe("気孔"));
-  it("記号もそのまま探す（正規表現として読まない）", () => expect(replaceText("a.b.c", { from: ".", to: "-" })).toBe("a-b-c"));
+  it("記号もそのまま探す（正規表現として読まない）", () =>
+    expect(replaceText("a.b.c", { from: ".", to: "-" })).toBe("a-b-c"));
 });
 
 describe("txtName：テキストのファイル名がかぶらないようにする", () => {
@@ -58,10 +69,15 @@ describe("newPart・bottomY：ノートに置く新しい部品", () => {
   it("枠でなければ枠の種類は null", () => expect(newPart(PartType.TEXT, 0).frameType).toBeNull());
   it("図形は四角で作られる", () => expect(NotePart.shapeOf(newPart(PartType.SHAPE, 0))).toBe("rect"));
   it("渡した高さに置かれる", () => expect(newPart(PartType.ARROW, 250).y).toBe(250));
-  it("作るたびに別のIDになる", () => expect(newPart(PartType.TEXT, 0).partId === newPart(PartType.TEXT, 0).partId).toBe(false));
+  it("作るたびに別のIDになる", () =>
+    expect(newPart(PartType.TEXT, 0).partId === newPart(PartType.TEXT, 0).partId).toBe(false));
   it("部品がなければ上から36pxの所", () => expect(bottomY([])).toBe(36));
   it("いちばん下の部品より36px下", () => {
-    const parts = [new NotePart({ y: 0, height: 100 }), new NotePart({ y: 300, height: 50 }), new NotePart({ y: 120, height: 40 })];
+    const parts = [
+      new NotePart({ y: 0, height: 100 }),
+      new NotePart({ y: 300, height: 50 }),
+      new NotePart({ y: 120, height: 40 }),
+    ];
     expect(bottomY(parts)).toBe(386);
   });
 });

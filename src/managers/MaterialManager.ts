@@ -23,20 +23,19 @@ import { AppError, newId } from "./common";
 export class MaterialError extends AppError {}
 
 /** 端末への資料保存に失敗した場合の案内 */
-async function saveOrFail(
-  save: () => Promise<void>
-): Promise<void> {
+async function saveOrFail(save: () => Promise<void>): Promise<void> {
   try {
     await save();
   } catch {
-    throw new MaterialError(
-      "資料を端末に保存できませんでした。学習項目や端末の保存容量を確認してください"
-    );
+    throw new MaterialError("資料を端末に保存できませんでした。学習項目や端末の保存容量を確認してください");
   }
 }
 
 /** 文字起こしの結果。transcript は文字起こし（.txt）の資料、failedPages は読み取れなかったページの番号 */
-export interface TranscribeResult { transcript: Material; failedPages: number[] }
+export interface TranscribeResult {
+  transcript: Material;
+  failedPages: number[];
+}
 
 export class MaterialManager {
   /**
@@ -44,7 +43,11 @@ export class MaterialManager {
    */
   constructor(
     private readonly materialDAO: MaterialDAO,
-    private readonly readTextFn: (file: File, kind: "image" | "pdf", onProgress: (pct: number) => void) => Promise<OcrResult> = readText,
+    private readonly readTextFn: (
+      file: File,
+      kind: "image" | "pdf",
+      onProgress: (pct: number) => void,
+    ) => Promise<OcrResult> = readText,
   ) {}
 
   /** その学習項目のストレージにある資料の一覧を返す（追加した順） */
@@ -61,17 +64,19 @@ export class MaterialManager {
     const fileType = MaterialManager.typeOf(file);
     if (!fileType) throw new MaterialError("取り込めない形式です（画像・PDF・テキストだけ）");
     if (file.size > MAX_FILE) throw new MaterialError("ファイルが大きすぎます（1件20MBまで）");
-    const material = new Material({ materialId: newId(), itemId, fileName: file.name, fileType, fileSize: file.size, sourceMaterialId: null, addedAt: now() });
+    const material = new Material({
+      materialId: newId(),
+      itemId,
+      fileName: file.name,
+      fileType,
+      fileSize: file.size,
+      sourceMaterialId: null,
+      addedAt: now(),
+    });
     const content = fileType === "text" ? await file.text() : file;
-        await saveOrFail(
-      () => this.materialDAO.insert(material, content)
-    );
+    await saveOrFail(() => this.materialDAO.insert(material, content));
 
-    return (
-      await this.materialDAO.findById(
-        material.materialId
-      )
-    ) ?? material;
+    return (await this.materialDAO.findById(material.materialId)) ?? material;
   }
 
   /**
@@ -83,22 +88,35 @@ export class MaterialManager {
     if (!src) throw new MaterialError("資料が見つかりません");
     if (src.fileType === "text" || src.fileType === "transcript") return { transcript: src, failedPages: [] };
     const content = await this.materialDAO.findContent(materialId);
-    if (!(content instanceof Blob)) throw new MaterialError("資料の中身が見つかりません。もう一度アップロードしてください");
+    if (!(content instanceof Blob))
+      throw new MaterialError("資料の中身が見つかりません。もう一度アップロードしてください");
 
     let result: OcrResult;
     try {
-      result = await this.readTextFn(new File([content], src.fileName, { type: content.type }), src.fileType as "image" | "pdf", p => listener.onProgress(p));
+      result = await this.readTextFn(
+        new File([content], src.fileName, { type: content.type }),
+        src.fileType as "image" | "pdf",
+        p => listener.onProgress(p),
+      );
     } catch {
       throw new MaterialError("文字起こしに失敗しました。自分で文字を入力するか、もう一度アップロードしてください");
     }
 
     const names = (await this.materialDAO.findByItem(src.itemId)).map(m => m.fileName);
     const transcript = new Material({
-      materialId: newId(), itemId: src.itemId, fileName: txtName(src.fileName.replace(/\.[^.]+$/, ""), names),
-      fileType: "transcript", fileSize: 0, sourceMaterialId: src.materialId, addedAt: now(),
+      materialId: newId(),
+      itemId: src.itemId,
+      fileName: txtName(src.fileName.replace(/\.[^.]+$/, ""), names),
+      fileType: "transcript",
+      fileSize: 0,
+      sourceMaterialId: src.materialId,
+      addedAt: now(),
     });
     await saveOrFail(() => this.materialDAO.insert(transcript, result.text)); // fileSize は DAO が中身から数える
-    return { transcript: (await this.materialDAO.findById(transcript.materialId)) ?? transcript, failedPages: result.failedPages };
+    return {
+      transcript: (await this.materialDAO.findById(transcript.materialId)) ?? transcript,
+      failedPages: result.failedPages,
+    };
   }
 
   /** 資料の中身を返す（画像・PDF は Blob、テキスト・文字起こしは文字列。この端末になければ null） */
@@ -122,7 +140,8 @@ export class MaterialManager {
     const m = await this.materialDAO.findById(materialId);
     if (!m) return; // もう消えている
     if (withTranscript) {
-      for (const t of await this.materialDAO.findByItem(m.itemId)) if (t.sourceMaterialId === materialId) await this.materialDAO.delete(t.materialId);
+      for (const t of await this.materialDAO.findByItem(m.itemId))
+        if (t.sourceMaterialId === materialId) await this.materialDAO.delete(t.materialId);
     }
     await this.materialDAO.delete(materialId);
   }

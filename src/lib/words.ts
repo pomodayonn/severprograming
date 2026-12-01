@@ -6,10 +6,14 @@
 // 前はこの変換が6か所に別々に書いてあって区切り方がそろっておらず、
 // 「集合時刻：12:30」の意味が「1230」になるなど、意味の中の文字が消えることがあった。ここ1か所にまとめた
 /** 用語と意味の組（beans の Word も、AIの提案の単語も、この形を持っている） */
-export interface TermMeaning { term: string; meaning: string }
+export interface TermMeaning {
+  term: string;
+  meaning: string;
+}
 
 /** 単語のリストを「用語：意味」の行にする（1行に1単語） */
-export const wordsToText = (words: readonly TermMeaning[]): string => words.map(w => `${w.term}：${w.meaning}`).join("\n");
+export const wordsToText = (words: readonly TermMeaning[]): string =>
+  words.map(w => `${w.term}：${w.meaning}`).join("\n");
 
 /**
  * 1行を用語と意味に分ける。区切りは最初の「：」か「:」。どちらもなければ最初の「とは」。
@@ -24,4 +28,8 @@ export function lineToWord(line: string): TermMeaning {
 }
 
 /** 「用語：意味」の行を単語のリストにする（空の行は飛ばす） */
-export const textToWords = (text: string): TermMeaning[] => text.split("\n").filter(l => l.trim()).map(lineToWord);
+export const textToWords = (text: string): TermMeaning[] =>
+  text
+    .split("\n")
+    .filter(l => l.trim())
+    .map(lineToWord);

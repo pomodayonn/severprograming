@@ -1,11 +1,31 @@
 // SYNC-07f-b1: fake-indexeddbのみ。実ブラウザ・外部サービスに接続しない。
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { openDb, put, putTracked, getAll, acknowledgePendingUpdate, deleteSyncedLeaf, readPushSnapshot, readTrackedPushSnapshot, type StoreName } from "../../src/dao/idb";
+import {
+  openDb,
+  put,
+  putTracked,
+  getAll,
+  acknowledgePendingUpdate,
+  deleteSyncedLeaf,
+  readPushSnapshot,
+  readTrackedPushSnapshot,
+  type StoreName,
+} from "../../src/dao/idb";
 
-const sid = "student-a", other = "student-b";
+const sid = "student-a",
+  other = "student-b";
 const at = "2026-11-25T00:00:00.000Z";
-const stores: StoreName[] = ["subjects", "learningItems", "prerequisites", "notes", "tests", "deletions", "pendingUpdates", "meta"];
+const stores: StoreName[] = [
+  "subjects",
+  "learningItems",
+  "prerequisites",
+  "notes",
+  "tests",
+  "deletions",
+  "pendingUpdates",
+  "meta",
+];
 const subject = { subjectId: "s1", studentId: sid, subjectName: "合成科目", updatedAt: at };
 const test = { testId: "t1", studentId: sid, itemId: "i1", questions: [], attempts: [], updatedAt: at };
 const snapshotAll = () => Promise.all(stores.map(store => getAll(store)));
@@ -41,7 +61,9 @@ describe("SYNC-07f-b1: 版付き送信スナップショット", () => {
     let committed = false;
     const spy = vi.spyOn(db, "transaction").mockImplementation((...args) => {
       const tx = original(...args);
-      tx.addEventListener("complete", () => { committed = true; });
+      tx.addEventListener("complete", () => {
+        committed = true;
+      });
       return tx;
     });
     try {
@@ -57,7 +79,9 @@ describe("SYNC-07f-b1: 版付き送信スナップショット", () => {
       expect(s.deletions).toEqual([log]);
       expect(s.pendingUpdates).toHaveLength(5);
       expect(s.pendingUpdates).toEqual(expect.arrayContaining(entries));
-    } finally { spy.mockRestore(); }
+    } finally {
+      spy.mockRestore();
+    }
     expect(await snapshotAll()).toEqual(before);
   });
 
@@ -133,7 +157,14 @@ describe("SYNC-07f-b1: 版付き送信スナップショット", () => {
     const [, s] = await Promise.all([deleting, readTrackedPushSnapshot(sid)]);
     expect(s.tests).toEqual([]);
     expect(s.pendingUpdates).toEqual([]);
-    expect(s.deletions).toEqual([expect.objectContaining({ table: "test", key: "t1", studentId: sid, revision: expect.stringMatching(/^[a-f0-9]{32}$/) })]);
+    expect(s.deletions).toEqual([
+      expect.objectContaining({
+        table: "test",
+        key: "t1",
+        studentId: sid,
+        revision: expect.stringMatching(/^[a-f0-9]{32}$/),
+      }),
+    ]);
   });
 
   it("旧行と孤立・不正な未送信記録を勝手に除去しない", async () => {
@@ -156,7 +187,9 @@ describe("SYNC-07f-b1: 版付き送信スナップショット", () => {
     try {
       for (const owner of ["", " "]) await expect(readTrackedPushSnapshot(owner)).rejects.toThrow("所有者");
       expect(spy).not.toHaveBeenCalled();
-    } finally { spy.mockRestore(); }
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("最後の読取成功後でもtxがabortすれば結果を返さない", async () => {
@@ -165,15 +198,28 @@ describe("SYNC-07f-b1: 版付き送信スナップショット", () => {
     // 遠隔基準版も読み取るため、最後に登録されたmetaのget成功後にabortする。
     const original = IDBObjectStore.prototype.get;
     let observed = false;
-    const spy = vi.spyOn(IDBObjectStore.prototype, "get").mockImplementation(function(this: IDBObjectStore, ...args: Parameters<IDBObjectStore["get"]>) {
+    const spy = vi.spyOn(IDBObjectStore.prototype, "get").mockImplementation(function (
+      this: IDBObjectStore,
+      ...args: Parameters<IDBObjectStore["get"]>
+    ) {
       const req = original.apply(this, args);
       if (this.name === "meta" && args[0] === `testSyncBases:${sid}`) {
-        req.addEventListener("success", () => { observed = true; this.transaction.abort(); }, { once: true });
+        req.addEventListener(
+          "success",
+          () => {
+            observed = true;
+            this.transaction.abort();
+          },
+          { once: true },
+        );
       }
       return req;
     });
-    try { await expect(readTrackedPushSnapshot(sid)).rejects.toThrow("送信スナップショット"); }
-    finally { spy.mockRestore(); }
+    try {
+      await expect(readTrackedPushSnapshot(sid)).rejects.toThrow("送信スナップショット");
+    } finally {
+      spy.mockRestore();
+    }
     expect(observed).toBe(true);
     expect(await snapshotAll()).toEqual(before);
   });
@@ -188,6 +234,8 @@ describe("SYNC-07f-b1: 版付き送信スナップショット", () => {
       expect(spy).toHaveBeenCalledWith(stores.slice(0, 6), "readonly");
       expect(s.subjects).toEqual([subject]);
       expect(s).not.toHaveProperty("pendingUpdates");
-    } finally { spy.mockRestore(); }
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

@@ -28,5 +28,7 @@ export class Answer {
   updatedAt: DateTime = "";
 
   /** 渡した分だけ値を入れて作る。例：new Answer({ answerId: "..." }) */
-  constructor(init?: Partial<Answer>) { Object.assign(this, init); }
+  constructor(init?: Partial<Answer>) {
+    Object.assign(this, init);
+  }
 }

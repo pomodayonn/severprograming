@@ -9,14 +9,34 @@ import { Question } from "../../src/beans/Question";
 import { Attempt } from "../../src/beans/Attempt";
 import { Answer } from "../../src/beans/Answer";
 
-const sid = "student-a", other = "student-b";
+const sid = "student-a",
+  other = "student-b";
 const at = "2026-11-25T00:00:00.000Z";
 const stores = ["tests", "deletions", "meta"] as const;
-const row = (id: string, owner = sid) => new Test({ testId: id, studentId: owner, itemId: "i1", questionCount: 1,
-  questions: [new Question({ questionId: "q-" + id, studentId: owner, testId: id, number: 1 })],
-  attempts: [new Attempt({ attemptId: "a-" + id, studentId: owner, testId: id, attemptNo: 1,
-    answers: [new Answer({ answerId: "x-" + id, studentId: owner, attemptId: "a-" + id, questionId: "q-" + id })] })] });
-const oldLog = (key: string, studentId = sid): Deletion => ({ table: "test", key, studentId, at, revision: "a".repeat(32) });
+const row = (id: string, owner = sid) =>
+  new Test({
+    testId: id,
+    studentId: owner,
+    itemId: "i1",
+    questionCount: 1,
+    questions: [new Question({ questionId: "q-" + id, studentId: owner, testId: id, number: 1 })],
+    attempts: [
+      new Attempt({
+        attemptId: "a-" + id,
+        studentId: owner,
+        testId: id,
+        attemptNo: 1,
+        answers: [new Answer({ answerId: "x-" + id, studentId: owner, attemptId: "a-" + id, questionId: "q-" + id })],
+      }),
+    ],
+  });
+const oldLog = (key: string, studentId = sid): Deletion => ({
+  table: "test",
+  key,
+  studentId,
+  at,
+  revision: "a".repeat(32),
+});
 const sync = { pushChanges: vi.fn<() => Promise<void>>() };
 const dao = new TestDAO();
 const manager = new TestManager(dao, { getWords: async () => [] }, sync);
@@ -50,24 +70,38 @@ describe("SYNC-07d-3：テスト一括削除", () => {
     const db = await openDb();
     const original = db.transaction.bind(db);
     const spy = vi.spyOn(db, "transaction");
-    let committed = false, observedAtSync = false;
+    let committed = false,
+      observedAtSync = false;
     spy.mockImplementation((...args) => {
       const tx = original(...args);
-      tx.addEventListener("complete", () => { committed = true; });
+      tx.addEventListener("complete", () => {
+        committed = true;
+      });
       return tx;
     });
-    sync.pushChanges.mockImplementation(async () => { observedAtSync = committed; });
+    sync.pushChanges.mockImplementation(async () => {
+      observedAtSync = committed;
+    });
     try {
       await manager.deleteTests(["t1", "t2"]);
       expect(spy).toHaveBeenCalledOnce();
       expect(spy).toHaveBeenCalledWith(["tests", "deletions", "pendingUpdates", "meta"], "readwrite");
-    } finally { spy.mockRestore(); }
+    } finally {
+      spy.mockRestore();
+    }
     expect(observedAtSync).toBe(true);
     expect(sync.pushChanges).toHaveBeenCalledOnce();
     expect(await getAll<Test>("tests")).toEqual([row("other", other), row("t3")]);
     const logs = await getAll<Deletion>("deletions");
     expect(logs).toEqual([
-      ...["t1", "t2"].map(key => expect.objectContaining({ table: "test", key, studentId: sid, revision: expect.stringMatching(/^[a-f0-9]{32}$/) })),
+      ...["t1", "t2"].map(key =>
+        expect.objectContaining({
+          table: "test",
+          key,
+          studentId: sid,
+          revision: expect.stringMatching(/^[a-f0-9]{32}$/),
+        }),
+      ),
       oldLog("unrelated", other),
     ]);
     expect(new Set(logs.slice(0, 2).map(l => l.revision)).size).toBe(2);
@@ -109,26 +143,36 @@ describe("SYNC-07d-3：テスト一括削除", () => {
     await rejectUnchanged(["t1", "t2"], "deletions");
   });
   it("入れ子の解答が別所有者なら全件保持する", async () => {
-    const t = row("t2"); t.attempts[0].answers[0].studentId = other;
+    const t = row("t2");
+    t.attempts[0].answers[0].studentId = other;
     await put("tests", t);
     await rejectUnchanged(["t1", "t2"], "answer");
   });
   it("入れ子の解答が別問題を参照していれば全件保持する", async () => {
-    const t = row("t2"); t.attempts[0].answers[0].questionId = "q-t1";
+    const t = row("t2");
+    t.attempts[0].answers[0].questionId = "q-t1";
     await put("tests", t);
     await rejectUnchanged(["t1", "t2"], "answer → question");
   });
   it("最後のログ書込後のabortで全選択と旧ログを巻き戻す", async () => {
     await put("deletions", oldLog("t1"));
     const original = IDBObjectStore.prototype.put;
-    const spy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function(this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
+    const spy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (
+      this: IDBObjectStore,
+      value: unknown,
+      key?: IDBValidKey,
+    ) {
       const req = original.call(this, value, key);
       if (this.name === "deletions" && (value as Deletion).key === "t2") {
         req.addEventListener("success", () => this.transaction.abort(), { once: true });
       }
       return req;
     });
-    try { await rejectUnchanged(["t1", "t2"]); } finally { spy.mockRestore(); }
+    try {
+      await rejectUnchanged(["t1", "t2"]);
+    } finally {
+      spy.mockRestore();
+    }
     expect(await get("deletions", ["test", "t1"])).toEqual(oldLog("t1"));
   });
   it("同じ所有者の既存ログを新版に更新する", async () => {

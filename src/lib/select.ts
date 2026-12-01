@@ -49,7 +49,8 @@ export const answerOf = (attempt: Attempt | undefined, questionId: string): Answ
 /** いちばん新しい受験の点数（11/23）。採点のある「意味→用語」で、1回以上解いたときだけ。それ以外は null */
 export function lastScore(test: Test): { ok: number; total: number; attemptNo: number } | null {
   if (test.testType !== TestType.MEANING_TO_TERM || !test.attempts.length) return null;
-  const all = attemptsOf(test), last = all[all.length - 1];
+  const all = attemptsOf(test),
+    last = all[all.length - 1];
   return historyScore(test, last);
 }
 
@@ -61,7 +62,11 @@ export const nameHas = (name: string, q: string) => norm(name).includes(norm(q))
  * 科目名に入っていれば、その科目の学習項目を全部出す。入っていなければ、名前に入っている学習項目だけを出す。
  * どちらもなければ、その科目は出さない
  */
-export function searchTree(subjects: readonly Subject[], items: readonly LearningItem[], q: string): Map<string, LearningItem[]> | null {
+export function searchTree(
+  subjects: readonly Subject[],
+  items: readonly LearningItem[],
+  q: string,
+): Map<string, LearningItem[]> | null {
   if (!q.trim()) return null;
   const out = new Map<string, LearningItem[]>();
   for (const s of subjects) {
@@ -75,7 +80,11 @@ export function searchTree(subjects: readonly Subject[], items: readonly Learnin
 /** テスト一覧の並べ方（11/23） */
 export type TestSort = "new" | "old" | "taken" | "low" | "name";
 export const TEST_SORTS: readonly (readonly [TestSort, string])[] = [
-  ["new", "作った日が新しい順"], ["old", "作った日が古い順"], ["taken", "最近解いた順"], ["low", "前回の点数が低い順"], ["name", "学習項目の名前順"],
+  ["new", "作った日が新しい順"],
+  ["old", "作った日が古い順"],
+  ["taken", "最近解いた順"],
+  ["low", "前回の点数が低い順"],
+  ["name", "学習項目の名前順"],
 ];
 /**
  * テスト一覧を並べかえる（元の配列は変えない）。
@@ -84,12 +93,17 @@ export const TEST_SORTS: readonly (readonly [TestSort, string])[] = [
  */
 export function sortTests<R extends { t: Test; i: LearningItem }>(rows: readonly R[], by: TestSort): R[] {
   const newer = (a: R, b: R) => b.t.createdAt.localeCompare(a.t.createdAt);
-  const rate = (r: R) => { const s = lastScore(r.t); return s && s.total ? s.ok / s.total : null; };
-  const last = <V>(a: V | null, b: V | null, cmp: (x: V, y: V) => number) => a === null ? (b === null ? 0 : 1) : b === null ? -1 : cmp(a, b);
+  const rate = (r: R) => {
+    const s = lastScore(r.t);
+    return s && s.total ? s.ok / s.total : null;
+  };
+  const last = <V>(a: V | null, b: V | null, cmp: (x: V, y: V) => number) =>
+    a === null ? (b === null ? 0 : 1) : b === null ? -1 : cmp(a, b);
   const cmp: Record<TestSort, (a: R, b: R) => number> = {
     new: newer,
     old: (a, b) => -newer(a, b),
-    taken: (a, b) => last(a.t.lastTakenAt || null, b.t.lastTakenAt || null, (x, y) => y.localeCompare(x)) || newer(a, b),
+    taken: (a, b) =>
+      last(a.t.lastTakenAt || null, b.t.lastTakenAt || null, (x, y) => y.localeCompare(x)) || newer(a, b),
     low: (a, b) => last(rate(a), rate(b), (x, y) => x - y) || newer(a, b),
     name: (a, b) => a.i.itemName.localeCompare(b.i.itemName, "ja") || newer(a, b),
   };
@@ -97,8 +111,16 @@ export function sortTests<R extends { t: Test; i: LearningItem }>(rows: readonly
 }
 
 /** 科目の中身の数（11/25：科目一覧の「学習項目 3件・テスト 5件・資料 1件」と、削除の確認に使う） */
-export function countsOf(subjectId: string, items: readonly LearningItem[], tests: readonly Test[], materials: readonly Material[]) {
+export function countsOf(
+  subjectId: string,
+  items: readonly LearningItem[],
+  tests: readonly Test[],
+  materials: readonly Material[],
+) {
   const ids = new Set(itemsOf(items, subjectId).map(i => i.itemId));
-  return { items: ids.size, tests: tests.filter(t => ids.has(t.itemId)).length, materials: materials.filter(m => ids.has(m.itemId)).length };
+  return {
+    items: ids.size,
+    tests: tests.filter(t => ids.has(t.itemId)).length,
+    materials: materials.filter(m => ids.has(m.itemId)).length,
+  };
 }
-

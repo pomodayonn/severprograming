@@ -9,22 +9,39 @@ import { Question } from "../../src/beans/Question";
 import { TestType } from "../../src/enums/TestType";
 import { resultEditBasis } from "../../src/lib/testHistory";
 vi.mock("../../src/services/ai", () => ({ explain: vi.fn(), regenerateQuestion: vi.fn(), makeEssay: vi.fn() }));
-const sid = "student-1", tid = "test-1", qid = "q1";
+const sid = "student-1",
+  tid = "test-1",
+  qid = "q1";
 const dao = new TestDAO();
 const sync = { pushChanges: vi.fn().mockResolvedValue(undefined) };
 const manager = new TestManager(dao, { getWords: vi.fn().mockResolvedValue([]) }, sync);
-const state = async () => ({ test: await dao.findById(tid), pending: await get("pendingUpdates", [sid, "tests", JSON.stringify(tid)]) });
-const edit = (f: (row: Test) => void) => editStoredTest(tid, row => { f(row); return { test: row, result: undefined }; });
+const state = async () => ({
+  test: await dao.findById(tid),
+  pending: await get("pendingUpdates", [sid, "tests", JSON.stringify(tid)]),
+});
+const edit = (f: (row: Test) => void) =>
+  editStoredTest(tid, row => {
+    f(row);
+    return { test: row, result: undefined };
+  });
 let aid: string;
 beforeEach(async () => {
   const db = await openDb();
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(["tests", "pendingUpdates", "deletions"], "readwrite");
-    tx.oncomplete = () => resolve(); tx.onabort = () => reject(tx.error);
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error);
     for (const name of ["tests", "pendingUpdates", "deletions"]) tx.objectStore(name).clear();
   });
-  await dao.insert(new Test({ testId: tid, studentId: sid, itemId: "item-1", testType: TestType.ESSAY,
-    questions: [new Question({ questionId: qid, number: 1, questionText: "問題", modelAnswer: "解答" })] }));
+  await dao.insert(
+    new Test({
+      testId: tid,
+      studentId: sid,
+      itemId: "item-1",
+      testType: TestType.ESSAY,
+      questions: [new Question({ questionId: qid, number: 1, questionText: "問題", modelAnswer: "解答" })],
+    }),
+  );
   aid = (await manager.submitAnswers(tid, ["元の解答"])).attemptId;
   sync.pushChanges.mockClear();
 });
@@ -45,23 +62,33 @@ describe("手動編集の対象と所有者の検証", () => {
     await rejectWithoutChange(() => manager.editAnswer(tid, "missing", qid, "新答"));
   });
   it("解答が欠落している受験を編集した場合は保存しない", async () => {
-    await edit(t => { t.attempts[0].answers = []; });
+    await edit(t => {
+      t.attempts[0].answers = [];
+    });
     await rejectWithoutChange(() => manager.editAnswer(tid, aid, qid, "新答"));
   });
   it("問題IDが重複する旧行は編集しない", async () => {
-    await edit(t => { t.questions.push(new Question(t.questions[0])); });
+    await edit(t => {
+      t.questions.push(new Question(t.questions[0]));
+    });
     await rejectWithoutChange(() => manager.editExplanation(tid, qid, "解説"));
   });
   it("別所有者の問題は編集しない", async () => {
-    await edit(t => { t.questions[0].studentId = "other"; });
+    await edit(t => {
+      t.questions[0].studentId = "other";
+    });
     await rejectWithoutChange(() => manager.editExplanation(tid, qid, "解説"));
   });
   it("採点ありの解答はDAO直接呼出しでも変更しない", async () => {
-    await edit(t => { t.testType = TestType.MEANING_TO_TERM; });
+    await edit(t => {
+      t.testType = TestType.MEANING_TO_TERM;
+    });
     await rejectWithoutChange(() => dao.updateAnswer(tid, aid, qid, "新答"));
   });
   it("単語テストの問題はDAO直接呼出しでも変更しない", async () => {
-    await edit(t => { t.testType = TestType.TERM_TO_MEANING; });
+    await edit(t => {
+      t.testType = TestType.TERM_TO_MEANING;
+    });
     await rejectWithoutChange(() => dao.updateQuestion(tid, qid, "新問", "新答"));
   });
   it("正常な解答の空文字編集を許可し、他の受験を保持する", async () => {

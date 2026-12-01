@@ -9,7 +9,9 @@ import { Question } from "../../src/beans/Question";
 import { TestType } from "../../src/enums/TestType";
 import { explain, regenerateQuestion } from "../../src/services/ai";
 vi.mock("../../src/services/ai", () => ({ explain: vi.fn(), regenerateQuestion: vi.fn(), makeEssay: vi.fn() }));
-const sid = "student-1", tid = "test-1", qid = "question-1";
+const sid = "student-1",
+  tid = "test-1",
+  qid = "question-1";
 const dao = new TestDAO();
 const sync = { pushChanges: vi.fn() };
 const manager = new TestManager(dao, { getWords: vi.fn().mockResolvedValue([]) }, sync);
@@ -23,12 +25,28 @@ beforeEach(async () => {
   const db = await openDb();
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(["tests", "pendingUpdates", "deletions"], "readwrite");
-    tx.oncomplete = () => resolve(); tx.onabort = () => reject(tx.error);
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error);
     for (const name of ["tests", "pendingUpdates", "deletions"]) tx.objectStore(name).clear();
   });
-  await dao.insert(new Test({ testId: tid, studentId: sid, itemId: "item-1", testType: TestType.ESSAY,
-    questions: [new Question({ questionId: qid, number: 1, questionText: "元の問題", modelAnswer: "元の模範解答", explanation: "元の解説" }),
-      new Question({ questionId: "question-2", number: 2, questionText: "別の問題", modelAnswer: "別の解答" })] }));
+  await dao.insert(
+    new Test({
+      testId: tid,
+      studentId: sid,
+      itemId: "item-1",
+      testType: TestType.ESSAY,
+      questions: [
+        new Question({
+          questionId: qid,
+          number: 1,
+          questionText: "元の問題",
+          modelAnswer: "元の模範解答",
+          explanation: "元の解説",
+        }),
+        new Question({ questionId: "question-2", number: 2, questionText: "別の問題", modelAnswer: "別の解答" }),
+      ],
+    }),
+  );
 });
 
 describe("AI問題・解説の保存競合", () => {
@@ -36,7 +54,12 @@ describe("AI問題・解説の保存競合", () => {
     const before = await state();
     vi.mocked(regenerateQuestion).mockResolvedValue({ q: " 新しい問題 ", a: " 新しい解答 " });
     const saved = await regenerate();
-    expect(saved).toMatchObject({ questionId: qid, questionText: "新しい問題", modelAnswer: "新しい解答", explanation: null });
+    expect(saved).toMatchObject({
+      questionId: qid,
+      questionText: "新しい問題",
+      modelAnswer: "新しい解答",
+      explanation: null,
+    });
     const after = await state();
     expect(after.test?.questions[0]).toEqual(saved);
     expect(after.test?.questions[1]).toEqual(before.test?.questions[1]);
@@ -61,9 +84,17 @@ describe("AI問題・解説の保存競合", () => {
       else await dao.updateExplanation(tid, qid, "手動の解説");
       changed = await state();
     };
-    vi.mocked(regenerateQuestion).mockImplementation(async () => { await edit(); return { q: "遅い問題", a: "遅い解答" }; });
-    vi.mocked(explain).mockImplementation(async () => { await edit(); return "遅い解説"; });
-    await expect(mode === "question" ? regenerate() : explanation()).rejects.toThrow("AI処理中に問題または解説が変更されました");
+    vi.mocked(regenerateQuestion).mockImplementation(async () => {
+      await edit();
+      return { q: "遅い問題", a: "遅い解答" };
+    });
+    vi.mocked(explain).mockImplementation(async () => {
+      await edit();
+      return "遅い解説";
+    });
+    await expect(mode === "question" ? regenerate() : explanation()).rejects.toThrow(
+      "AI処理中に問題または解説が変更されました",
+    );
     expect(changed).toBeDefined();
     expect(await state()).toEqual(changed);
     expect(sync.pushChanges).not.toHaveBeenCalled();
@@ -81,7 +112,10 @@ describe("AI問題・解説の保存競合", () => {
   it("対象問題が消えた場合は復活させず、未送信記録も変更しない", async () => {
     let changed: Awaited<ReturnType<typeof state>> | undefined;
     vi.mocked(explain).mockImplementation(async () => {
-      await editStoredTest(tid, row => ({ test: new Test({ ...row, questions: row.questions.filter(q => q.questionId !== qid), questionCount: 1 }), result: undefined }));
+      await editStoredTest(tid, row => ({
+        test: new Test({ ...row, questions: row.questions.filter(q => q.questionId !== qid), questionCount: 1 }),
+        result: undefined,
+      }));
       changed = await state();
       return "遅い解説";
     });
@@ -99,8 +133,18 @@ describe("AI問題・解説の保存競合", () => {
   });
   it("同じ問題への2つのAI要求は先に保存された結果を保持する", async () => {
     let signal!: () => void, release!: (text: string) => void;
-    const started = new Promise<void>(resolve => { signal = resolve; });
-    vi.mocked(explain).mockImplementationOnce(() => new Promise<string>(resolve => { release = resolve; signal(); })).mockResolvedValueOnce("先に保存された解説");
+    const started = new Promise<void>(resolve => {
+      signal = resolve;
+    });
+    vi.mocked(explain)
+      .mockImplementationOnce(
+        () =>
+          new Promise<string>(resolve => {
+            release = resolve;
+            signal();
+          }),
+      )
+      .mockResolvedValueOnce("先に保存された解説");
     const slow = explanation();
     await started;
     await expect(explanation()).resolves.toBe("先に保存された解説");

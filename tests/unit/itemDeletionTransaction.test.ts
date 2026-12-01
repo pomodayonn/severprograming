@@ -20,24 +20,70 @@ import { Attempt } from "../../src/beans/Attempt";
 import { Answer } from "../../src/beans/Answer";
 import { Material } from "../../src/beans/Material";
 
-const sid = "student-a", other = "student-b";
+const sid = "student-a",
+  other = "student-b";
 const at = "2026-11-25T00:00:00.000Z";
 const root = new LearningItem({ itemId: "i1", studentId: sid, subjectId: "s1" });
 const peer = new LearningItem({ itemId: "i2", studentId: sid, subjectId: "s1" });
-const note = new Note({ noteId: "n1", itemId: "i1", studentId: sid, parts: [new NotePart({ partId: "p1", noteId: "n1", studentId: sid, words: [new Word({ wordId: "w1", partId: "p1", studentId: sid })] })] });
-const test = new Test({ testId: "t1", itemId: "i1", studentId: sid, questionCount: 1, questions: [new Question({ questionId: "q1", testId: "t1", studentId: sid, number: 1 })], attempts: [new Attempt({ attemptId: "a1", testId: "t1", studentId: sid, attemptNo: 1, answers: [new Answer({ answerId: "x1", attemptId: "a1", questionId: "q1", studentId: sid })] })] });
+const note = new Note({
+  noteId: "n1",
+  itemId: "i1",
+  studentId: sid,
+  parts: [
+    new NotePart({
+      partId: "p1",
+      noteId: "n1",
+      studentId: sid,
+      words: [new Word({ wordId: "w1", partId: "p1", studentId: sid })],
+    }),
+  ],
+});
+const test = new Test({
+  testId: "t1",
+  itemId: "i1",
+  studentId: sid,
+  questionCount: 1,
+  questions: [new Question({ questionId: "q1", testId: "t1", studentId: sid, number: 1 })],
+  attempts: [
+    new Attempt({
+      attemptId: "a1",
+      testId: "t1",
+      studentId: sid,
+      attemptNo: 1,
+      answers: [new Answer({ answerId: "x1", attemptId: "a1", questionId: "q1", studentId: sid })],
+    }),
+  ],
+});
 const link = new Prerequisite({ itemId: "i2", prereqItemId: "i1", studentId: sid });
 const material = new Material({ materialId: "m1", itemId: "i1", studentId: sid, fileType: "text" });
 const oldLog: Deletion = { table: "learning_item", key: "i1", studentId: sid, at, revision: "a".repeat(32) };
 const unrelatedLog: Deletion = { table: "test", key: "other-test", studentId: other, at };
-const stores: StoreName[] = ["subjects", "learningItems", "prerequisites", "notes", "tests", "materials", "materialContents", "deletions", "meta"];
+const stores: StoreName[] = [
+  "subjects",
+  "learningItems",
+  "prerequisites",
+  "notes",
+  "tests",
+  "materials",
+  "materialContents",
+  "deletions",
+  "meta",
+];
 const sync = { pushChanges: vi.fn<() => Promise<void>>() };
-const manager = new LearningItemManager(new LearningItemDAO(), new PrerequisiteDAO(), new NoteDAO(), new TestDAO(), new MaterialDAO(), sync);
+const manager = new LearningItemManager(
+  new LearningItemDAO(),
+  new PrerequisiteDAO(),
+  new NoteDAO(),
+  new TestDAO(),
+  new MaterialDAO(),
+  sync,
+);
 const snapshot = () => Promise.all(stores.map(s => getAll(s)));
-const completed = (tx: IDBTransaction) => new Promise<void>((resolve, reject) => {
-  tx.oncomplete = () => resolve();
-  tx.onabort = () => reject(tx.error ?? new Error("aborted"));
-});
+const completed = (tx: IDBTransaction) =>
+  new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error("aborted"));
+  });
 
 beforeEach(async () => {
   sync.pushChanges.mockReset().mockResolvedValue(undefined);
@@ -85,15 +131,21 @@ describe("SYNC-07d-2a：学習項目の一括削除", () => {
     let observedAtSync = false;
     spy.mockImplementationOnce((...args) => {
       const tx = original(...args);
-      tx.addEventListener("complete", () => { committedAtSync = true; });
+      tx.addEventListener("complete", () => {
+        committedAtSync = true;
+      });
       return tx;
     });
-    sync.pushChanges.mockImplementation(async () => { observedAtSync = committedAtSync; });
+    sync.pushChanges.mockImplementation(async () => {
+      observedAtSync = committedAtSync;
+    });
     try {
       await manager.deleteItem("i1");
       expect(spy).toHaveBeenCalledOnce();
       expect(spy).toHaveBeenCalledWith([...stores.filter(s => s !== "meta"), "pendingUpdates", "meta"], "readwrite");
-    } finally { spy.mockRestore(); }
+    } finally {
+      spy.mockRestore();
+    }
     expect(committedAtSync).toBe(true);
     expect(observedAtSync).toBe(true);
     expect(await get("learningItems", "i1")).toBeUndefined();
@@ -111,7 +163,13 @@ describe("SYNC-07d-2a：学習項目の一括削除", () => {
     expect(await get("materials", "m2")).toBeDefined();
     expect(await get("materialContents", "m2")).toBe("保持する資料");
     expect(await getAll("deletions")).toEqual([
-      expect.objectContaining({ table: "learning_item", key: "i1", studentId: sid, revision: expect.stringMatching(/^[a-f0-9]{32}$/) }), unrelatedLog,
+      expect.objectContaining({
+        table: "learning_item",
+        key: "i1",
+        studentId: sid,
+        revision: expect.stringMatching(/^[a-f0-9]{32}$/),
+      }),
+      unrelatedLog,
     ]);
     expect(await get("meta", "lastPulledAt:" + sid)).toBe("old");
     expect(sync.pushChanges).toHaveBeenCalledOnce();
@@ -143,9 +201,25 @@ describe("SYNC-07d-2a：学習項目の一括削除", () => {
     ["前提関係の所有者不一致", "prerequisite", () => put("prerequisites", { ...link, studentId: other })],
     ["前提関係の相手が別科目", "所属科目", () => put("learningItems", { ...peer, subjectId: "s2" })],
     ["ノートの所有者不一致", "note", () => put("notes", { ...note, studentId: other })],
-    ["入れ子の単語の所有者不一致", "word", () => { const n = structuredClone(note); n.parts[0].words[0].studentId = other; return put("notes", n); }],
+    [
+      "入れ子の単語の所有者不一致",
+      "word",
+      () => {
+        const n = structuredClone(note);
+        n.parts[0].words[0].studentId = other;
+        return put("notes", n);
+      },
+    ],
     ["テストの所有者不一致", "test", () => put("tests", { ...test, studentId: other })],
-    ["入れ子の解答の参照不一致", "answer → question", () => { const t = structuredClone(test); t.attempts[0].answers[0].questionId = "missing"; return put("tests", t); }],
+    [
+      "入れ子の解答の参照不一致",
+      "answer → question",
+      () => {
+        const t = structuredClone(test);
+        t.attempts[0].answers[0].questionId = "missing";
+        return put("tests", t);
+      },
+    ],
     ["資料の所有者不一致", "material", () => put("materials", { ...material, studentId: other })],
     ["既存ログの所有者不一致", "deletions", () => put("deletions", { ...oldLog, studentId: other })],
   ];
@@ -156,12 +230,20 @@ describe("SYNC-07d-2a：学習項目の一括削除", () => {
   it("ログ書込後のabortで全行と資料本体を巻き戻す", async () => {
     await put("deletions", oldLog);
     const original = IDBObjectStore.prototype.put;
-    const spy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function(this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
+    const spy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (
+      this: IDBObjectStore,
+      value: unknown,
+      key?: IDBValidKey,
+    ) {
       const req = original.call(this, value, key);
       if (this.name === "deletions") req.addEventListener("success", () => this.transaction.abort(), { once: true });
       return req;
     });
-    try { await rejectUnchanged(); } finally { spy.mockRestore(); }
+    try {
+      await rejectUnchanged();
+    } finally {
+      spy.mockRestore();
+    }
     expect(await get("deletions", ["learning_item", "i1"])).toEqual(oldLog);
     expect(await get("materialContents", "m1")).toBe("消す資料の合成データ");
   });
@@ -169,7 +251,12 @@ describe("SYNC-07d-2a：学習項目の一括削除", () => {
     await put("deletions", oldLog);
     await manager.deleteItem("i1", false);
     const saved = await get<Deletion>("deletions", ["learning_item", "i1"]);
-    expect(saved).toMatchObject({ table: "learning_item", key: "i1", studentId: sid, revision: expect.stringMatching(/^[a-f0-9]{32}$/) });
+    expect(saved).toMatchObject({
+      table: "learning_item",
+      key: "i1",
+      studentId: sid,
+      revision: expect.stringMatching(/^[a-f0-9]{32}$/),
+    });
     expect(saved?.revision).not.toBe(oldLog.revision);
     expect(await get("learningItems", "i1")).toBeUndefined();
     expect(sync.pushChanges).not.toHaveBeenCalled();

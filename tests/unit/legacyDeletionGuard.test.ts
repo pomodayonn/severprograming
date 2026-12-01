@@ -17,8 +17,16 @@ const cases: [Exclude<StoreName, "meta">, IDBValidKey, unknown, IDBValidKey?][] 
   ["tests", "t1", { testId: "t1", studentId: sid }],
   ["materials", "m1", { materialId: "m1", itemId: "i1", studentId: sid }],
   ["materialContents", "m1", "合成資料", "m1"],
-  ["deletions", ["test", "t2"], { table: "test", key: "t2", studentId: sid, at: "2026-11-25T00:00:00.000Z", revision: "a".repeat(32) }],
-  ["pendingUpdates", [sid, "tests", JSON.stringify("t1")], { studentId: sid, store: "tests", key: JSON.stringify("t1"), revision: "b".repeat(32) }],
+  [
+    "deletions",
+    ["test", "t2"],
+    { table: "test", key: "t2", studentId: sid, at: "2026-11-25T00:00:00.000Z", revision: "a".repeat(32) },
+  ],
+  [
+    "pendingUpdates",
+    [sid, "tests", JSON.stringify("t1")],
+    { studentId: sid, store: "tests", key: JSON.stringify("t1"), revision: "b".repeat(32) },
+  ],
 ];
 const stores: StoreName[] = [...cases.map(([store]) => store), "meta"];
 const snapshot = () => Promise.all(stores.map(store => getAll(store)));

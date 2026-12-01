@@ -8,7 +8,8 @@ import { Test } from "../../src/beans/Test";
 import { TestManager } from "../../src/managers/TestManager";
 import type { TestDAO } from "../../src/dao/TestDAO";
 vi.mock("../../src/services/ai", () => ({ explain: vi.fn(), regenerateQuestion: vi.fn(), makeEssay: vi.fn() }));
-const M = TestType.MEANING_TO_TERM, T = TestType.TERM_TO_MEANING;
+const M = TestType.MEANING_TO_TERM,
+  T = TestType.TERM_TO_MEANING;
 const word = (term: string, meaning: string, studentId = "student-1") => new Word({ term, meaning, studentId });
 
 describe("単語テストの出題候補", () => {
@@ -37,7 +38,9 @@ describe("単語テストの出題候補", () => {
     expect(wordQuestions([word("Polish", "ポーランドの"), word("polish", "磨く")], T)).toHaveLength(2);
   });
   it("空の用語・意味や不正な形式は出題しない", () => {
-    expect(wordQuestions([word("", "意味"), word("用語", "  "), word(null as unknown as string, "意味")], M)).toEqual([]);
+    expect(wordQuestions([word("", "意味"), word("用語", "  "), word(null as unknown as string, "意味")], M)).toEqual(
+      [],
+    );
   });
 });
 
@@ -63,7 +66,12 @@ describe("単語テストの選択肢", () => {
 
 function setup(words: Word[]) {
   let saved: Test | null = null;
-  const dao = { insert: vi.fn(async (test: Test) => { saved = test; }), findById: vi.fn(async () => saved) };
+  const dao = {
+    insert: vi.fn(async (test: Test) => {
+      saved = test;
+    }),
+    findById: vi.fn(async () => saved),
+  };
   const source = { getWords: vi.fn().mockResolvedValue(words) };
   const sync = { pushChanges: vi.fn().mockResolvedValue(undefined) };
   const manager = new TestManager(dao as unknown as TestDAO, source, sync);
@@ -71,7 +79,12 @@ function setup(words: Word[]) {
 }
 describe("単語テスト生成と保存", () => {
   it("候補の実数から不足数を計算して有効な問題だけ保存する", async () => {
-    const { dao, source, sync, manager } = setup([word("A", "共通"), word("B", "共通"), word("C", "固有"), word("C", "固有")]);
+    const { dao, source, sync, manager } = setup([
+      word("A", "共通"),
+      word("B", "共通"),
+      word("C", "固有"),
+      word("C", "固有"),
+    ]);
     const result = await manager.createWordTest("item-1", "student-1", M, 5, ["part-1"]);
     expect(source.getWords).toHaveBeenCalledWith("item-1", ["part-1"]);
     expect(result.shortage).toBe(4);

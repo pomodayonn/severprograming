@@ -9,18 +9,11 @@
 // 1件は [学習項目ID, 前提学習項目ID] の組で見分ける
 import { Prerequisite } from "../beans/Prerequisite";
 import { now } from "../beans/DateTime";
-import {
-  getAllBy,
-  putTracked,
-  deleteSyncedLeaf,
-  editPrerequisites,
-  type PrerequisiteEdit,
-} from "./idb";
+import { getAllBy, putTracked, deleteSyncedLeaf, editPrerequisites, type PrerequisiteEdit } from "./idb";
 import type { LearningItem } from "../beans/LearningItem";
 
 export class PrerequisiteDAO {
-
-    /** 前提関係をトランザクション内で一括変更する */
+  /** 前提関係をトランザクション内で一括変更する */
   async editLinks(plan: PrerequisiteEdit): Promise<void> {
     await editPrerequisites(plan);
   }

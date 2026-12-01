@@ -24,7 +24,11 @@ for (const dir of ["tesseract", "tesseract-core", "lang", "pdfjs"]) mkdirSync(to
 // 作業員（Web Worker）のプログラム
 cpSync(from("tesseract.js/dist/worker.min.js"), to("tesseract/worker.min.js"));
 // 本体（wasm）。ブラウザの性能に合わせて、この3つのうち1つだけが読まれる（LSTM＝今の読み取り方式専用の軽い版）
-for (const f of ["tesseract-core-lstm.wasm.js", "tesseract-core-simd-lstm.wasm.js", "tesseract-core-relaxedsimd-lstm.wasm.js"])
+for (const f of [
+  "tesseract-core-lstm.wasm.js",
+  "tesseract-core-simd-lstm.wasm.js",
+  "tesseract-core-relaxedsimd-lstm.wasm.js",
+])
   cpSync(from(`tesseract.js-core/${f}`), to(`tesseract-core/${f}`));
 // 学習データ（日本語・英語）。LSTM 専用の軽い版（4.0.0_best_int）
 for (const lang of ["jpn", "eng"])

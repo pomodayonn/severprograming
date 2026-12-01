@@ -16,5 +16,7 @@ export class Student {
   registeredAt: DateTime = "";
 
   /** 渡した分だけ値を入れて作る。例：new Student({ studentId: "..." }) */
-  constructor(init?: Partial<Student>) { Object.assign(this, init); }
+  constructor(init?: Partial<Student>) {
+    Object.assign(this, init);
+  }
 }

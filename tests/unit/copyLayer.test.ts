@@ -5,14 +5,25 @@ import { copyPart, moveLayer } from "../../src/lib/logic";
 import { NotePart } from "../../src/beans/NotePart";
 import { Word } from "../../src/beans/Word";
 
-const src = new NotePart({ partId: "p1", x: 10, y: 20, text: "光合成", style: '{"runs":[{"s":0,"e":2,"b":true}]}', words: [new Word({ wordId: "w1", partId: "p1", term: "気孔" })] });
+const src = new NotePart({
+  partId: "p1",
+  x: 10,
+  y: 20,
+  text: "光合成",
+  style: '{"runs":[{"s":0,"e":2,"b":true}]}',
+  words: [new Word({ wordId: "w1", partId: "p1", term: "気孔" })],
+});
 
 describe("copyPart：部品の複製", () => {
   const c = copyPart(src);
   it("新しいIDになる", () => expect(c.partId === "p1").toBe(false));
   it("右下に24pxずれる", () => expect([c.x, c.y]).toEqual([34, 44]));
   it("文字と書式はそのまま", () => expect([c.text, c.style]).toEqual([src.text, src.style]));
-  it("単語も新しいIDで、新しい部品のものになる", () => { expect(c.words[0].wordId === "w1").toBe(false); expect(c.words[0].partId).toBe(c.partId); expect(c.words[0].term).toBe("気孔"); });
+  it("単語も新しいIDで、新しい部品のものになる", () => {
+    expect(c.words[0].wordId === "w1").toBe(false);
+    expect(c.words[0].partId).toBe(c.partId);
+    expect(c.words[0].term).toBe("気孔");
+  });
   it("元の部品は変えない", () => expect([src.partId, src.words[0].wordId]).toEqual(["p1", "w1"]));
 });
 

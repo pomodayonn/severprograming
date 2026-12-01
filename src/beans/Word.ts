@@ -24,5 +24,7 @@ export class Word {
   updatedAt: DateTime = "";
 
   /** 渡した分だけ値を入れて作る。例：new Word({ wordId: "..." }) */
-  constructor(init?: Partial<Word>) { Object.assign(this, init); }
+  constructor(init?: Partial<Word>) {
+    Object.assign(this, init);
+  }
 }

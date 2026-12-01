@@ -50,7 +50,10 @@ export class AiProvider {
       body: JSON.stringify({
         model: this.model,
         messages: [
-          { role: "system", content: "あなたは日本の学生の勉強を手伝うアシスタントです。指示された JSON だけを返してください。" },
+          {
+            role: "system",
+            content: "あなたは日本の学生の勉強を手伝うアシスタントです。指示された JSON だけを返してください。",
+          },
           { role: "user", content: prompt },
         ],
         temperature: 0.3,
@@ -73,5 +76,5 @@ export class AiProvider {
 
 /** config.js に書いた順番（Groq → NVIDIA NIM → Gemini）で AI を作る */
 export function defaultProviders(config = AI_CONFIG) {
-  return config.providers.map((p) => new AiProvider({ ...p, timeoutMs: config.timeoutMs }));
+  return config.providers.map(p => new AiProvider({ ...p, timeoutMs: config.timeoutMs }));
 }

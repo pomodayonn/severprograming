@@ -7,8 +7,8 @@ import { PartType } from "../../src/enums/PartType";
 const shape = (text: string) => new NotePart({ partType: PartType.SHAPE, text });
 
 describe("shapeOf：図形の形を読む", () => {
-  it("\"ellipse\" なら丸", () => expect(NotePart.shapeOf(shape("ellipse"))).toBe("ellipse"));
-  it("\"rect\" なら四角", () => expect(NotePart.shapeOf(shape("rect"))).toBe("rect"));
+  it('"ellipse" なら丸', () => expect(NotePart.shapeOf(shape("ellipse"))).toBe("ellipse"));
+  it('"rect" なら四角', () => expect(NotePart.shapeOf(shape("rect"))).toBe("rect"));
   it("空や知らない値なら四角", () => expect(NotePart.shapeOf(shape(""))).toBe("rect"));
 });
 
@@ -19,7 +19,6 @@ describe("shapePatch：図形の形を変える", () => {
     expect(NotePart.shapeOf(p)).toBe("ellipse");
   });
 });
-
 
 it("shape列なしでも丸を保持し、shape列があれば優先する", () => {
   expect(NotePart.shapeOf(new NotePart({ ...NotePart.shapePatch("ellipse"), shape: null }))).toBe("ellipse");

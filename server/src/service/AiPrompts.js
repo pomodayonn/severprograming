@@ -21,10 +21,10 @@ export const FRAME_TYPES = {
 };
 
 /** 文字数（日本語も絵文字も1文字ずつ） */
-export const lengthOf = (s) => [...s].length;
+export const lengthOf = s => [...s].length;
 
 /** 実際の文章分割数から必要利用回数を求める */
-export const countCalls = (text) => splitText(text).length;
+export const countCalls = text => splitText(text).length;
 
 /** 1万文字ごとに分ける。なるべく改行の所で切る（フロントの SendContentManager.split と同じ） */
 export function splitText(text) {
@@ -56,7 +56,7 @@ export function parseJson(reply) {
   return JSON.parse(reply.slice(s, e + 1));
 }
 
-const str = (v) => (typeof v === "string" ? v.trim() : "");
+const str = v => (typeof v === "string" ? v.trim() : "");
 
 /** { q, a } の形になっているか確かめて、きれいにして返す。だめなら null */
 function toQuestion(v) {
@@ -68,7 +68,7 @@ function toQuestion(v) {
 // ---------- organize（ノートまとめ） ----------
 
 export function buildOrganize(text, frameTypes) {
-  const kinds = frameTypes.map((ft) => `- ${ft}（${FRAME_TYPES[ft]}）`).join("\n");
+  const kinds = frameTypes.map(ft => `- ${ft}（${FRAME_TYPES[ft]}）`).join("\n");
   return `次の「送る内容」を読んで、ノートの枠ごとに整理してください。
 
 使う枠の種類（ft）は次のものだけです：
@@ -97,11 +97,14 @@ export function readOrganize(reply, frameTypes, frames) {
   if (!Array.isArray(list)) throw new Error("proposals がありません");
   /** @type {Map<string, {ft: string, text: string, words?: {term: string, meaning: string}[]}>} */
   const byType = new Map();
-  const invalid = () => { throw new Error("ノートまとめの提案形式が不正です"); };
+  const invalid = () => {
+    throw new Error("ノートまとめの提案形式が不正です");
+  };
   for (const p of list) {
     if (!p || typeof p !== "object" || Array.isArray(p)) invalid();
     const ft = p.ft;
-    if (typeof ft !== "string" || !Object.prototype.hasOwnProperty.call(FRAME_TYPES, ft) || !frameTypes.includes(ft)) invalid();
+    if (typeof ft !== "string" || !Object.prototype.hasOwnProperty.call(FRAME_TYPES, ft) || !frameTypes.includes(ft))
+      invalid();
     const cur = byType.get(ft) ?? (ft === "word" ? { ft, text: "", words: [] } : { ft, text: "" });
     if (ft === "word") {
       if (typeof p.text !== "string" || p.text.trim() || !Array.isArray(p.words) || !p.words.length) invalid();
@@ -163,15 +166,10 @@ export function readEssay(reply, count) {
     throw new Error("questions がありません");
   }
 
-  const questions = list
-    .map(toQuestion)
-    .filter(Boolean)
-    .slice(0, count);
+  const questions = list.map(toQuestion).filter(Boolean).slice(0, count);
 
   if (questions.length !== count) {
-    throw new Error(
-      `生成された問題数が不足しています（必要：${count}問、有効：${questions.length}問）`
-    );
+    throw new Error(`生成された問題数が不足しています（必要：${count}問、有効：${questions.length}問）`);
   }
 
   return questions;

@@ -17,5 +17,7 @@ export class Suggestion {
   approved: boolean = false;
 
   /** 渡した分だけ値を入れて作る。例：new Suggestion({ targetPartId: "..." }) */
-  constructor(init?: Partial<Suggestion>) { Object.assign(this, init); }
+  constructor(init?: Partial<Suggestion>) {
+    Object.assign(this, init);
+  }
 }

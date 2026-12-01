@@ -1,13 +1,8 @@
 // SYNC-13 / SYNC-15a：旧経路と原子的受信の共通グラフ検査。
 type Row = Record<string, unknown>;
 export function validateReceivedGraphRows(data: Record<string, Row[]>, fail: (detail: string) => never): void {
-
-
   // 主キーの形式と重複を検証する。
-  const index = (
-    table: string,
-    key: string
-  ): Map<string, Row> => {
+  const index = (table: string, key: string): Map<string, Row> => {
     const result = new Map<string, Row>();
 
     for (const row of data[table]) {
@@ -29,126 +24,56 @@ export function validateReceivedGraphRows(data: Record<string, Row[]>, fail: (de
     return result;
   };
 
-  const subjects =
-    index("subject", "subject_id");
+  const subjects = index("subject", "subject_id");
 
-  const items =
-    index("learning_item", "item_id");
+  const items = index("learning_item", "item_id");
 
-  const notes =
-    index("note", "note_id");
+  const notes = index("note", "note_id");
 
-  const parts =
-    index("note_part", "part_id");
+  const parts = index("note_part", "part_id");
 
   index("word", "word_id");
 
-  const tests =
-    index("test", "test_id");
+  const tests = index("test", "test_id");
 
-  const questions =
-    index("question", "question_id");
+  const questions = index("question", "question_id");
 
-  const attempts =
-    index("attempt", "attempt_id");
+  const attempts = index("attempt", "attempt_id");
 
   index("answer", "answer_id");
 
   // 子データが参照する親が存在するか確認する。
-  const check = (
-    table: string,
-    key: string,
-    parents: Map<string, Row>,
-    relation: string
-  ): void => {
+  const check = (table: string, key: string, parents: Map<string, Row>, relation: string): void => {
     for (const row of data[table]) {
       const id = row[key];
 
-      if (
-        typeof id !== "string" ||
-        !parents.has(id)
-      ) {
+      if (typeof id !== "string" || !parents.has(id)) {
         fail(relation);
       }
     }
   };
 
-  check(
-    "learning_item",
-    "subject_id",
-    subjects,
-    "learning_item → subject"
-  );
+  check("learning_item", "subject_id", subjects, "learning_item → subject");
 
-  check(
-    "prerequisite",
-    "item_id",
-    items,
-    "prerequisite → learning_item"
-  );
+  check("prerequisite", "item_id", items, "prerequisite → learning_item");
 
-  check(
-    "prerequisite",
-    "prereq_item_id",
-    items,
-    "prerequisite → prerequisite_item"
-  );
+  check("prerequisite", "prereq_item_id", items, "prerequisite → prerequisite_item");
 
-  check(
-    "note",
-    "item_id",
-    items,
-    "note → learning_item"
-  );
+  check("note", "item_id", items, "note → learning_item");
 
-  check(
-    "note_part",
-    "note_id",
-    notes,
-    "note_part → note"
-  );
+  check("note_part", "note_id", notes, "note_part → note");
 
-  check(
-    "word",
-    "part_id",
-    parts,
-    "word → note_part"
-  );
+  check("word", "part_id", parts, "word → note_part");
 
-  check(
-    "test",
-    "item_id",
-    items,
-    "test → learning_item"
-  );
+  check("test", "item_id", items, "test → learning_item");
 
-  check(
-    "question",
-    "test_id",
-    tests,
-    "question → test"
-  );
+  check("question", "test_id", tests, "question → test");
 
-  check(
-    "attempt",
-    "test_id",
-    tests,
-    "attempt → test"
-  );
+  check("attempt", "test_id", tests, "attempt → test");
 
-  check(
-    "answer",
-    "attempt_id",
-    attempts,
-    "answer → attempt"
-  );
+  check("answer", "attempt_id", attempts, "answer → attempt");
 
-  check(
-    "answer",
-    "question_id",
-    questions,
-    "answer → question"
-  );
+  check("answer", "question_id", questions, "answer → question");
 
   // SYNC-15a: 親の存在だけでは検出できない参照関係を検証する。
   const prerequisiteKeys = new Set<string>();
@@ -184,22 +109,14 @@ export function validateReceivedGraphRows(data: Record<string, Row[]>, fail: (de
   for (const question of data.question) {
     const id = String(question.test_id);
 
-    counts.set(
-      id,
-      (counts.get(id) ?? 0) + 1
-    );
+    counts.set(id, (counts.get(id) ?? 0) + 1);
   }
 
   for (const [id, test] of tests) {
     const expected = test.question_count;
     const actual = counts.get(id) ?? 0;
 
-    if (
-      typeof expected !== "number" ||
-      !Number.isInteger(expected) ||
-      expected < 1 ||
-      expected !== actual
-    ) {
+    if (typeof expected !== "number" || !Number.isInteger(expected) || expected < 1 || expected !== actual) {
       fail("test.question_count の不一致");
     }
   }
@@ -211,7 +128,13 @@ export function validateReceivedGraphRows(data: Record<string, Row[]>, fail: (de
     const number = q.number;
     const total = tests.get(String(q.test_id))!.question_count as number;
     const key = JSON.stringify([q.test_id, number]);
-    if (typeof number !== "number" || !Number.isSafeInteger(number) || number < 1 || number > total || questionNumbers.has(key)) {
+    if (
+      typeof number !== "number" ||
+      !Number.isSafeInteger(number) ||
+      number < 1 ||
+      number > total ||
+      questionNumbers.has(key)
+    ) {
       fail("question.number の不整合");
     }
     questionNumbers.add(key);
@@ -227,7 +150,8 @@ export function validateReceivedGraphRows(data: Record<string, Row[]>, fail: (de
   }
   const answered = new Map<string, Set<string>>();
   for (const a of data.answer) {
-    const id = String(a.attempt_id), qid = String(a.question_id);
+    const id = String(a.attempt_id),
+      qid = String(a.question_id);
     const keys = answered.get(id) ?? new Set<string>();
     if (keys.has(qid)) fail("answer の問題重複");
     keys.add(qid);

@@ -13,5 +13,7 @@ export class SendContent {
   charCount: number = 0;
 
   /** 渡した分だけ値を入れて作る。例：new SendContent({ text: "..." }) */
-  constructor(init?: Partial<SendContent>) { Object.assign(this, init); }
+  constructor(init?: Partial<SendContent>) {
+    Object.assign(this, init);
+  }
 }

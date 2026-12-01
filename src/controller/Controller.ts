@@ -54,13 +54,21 @@ import type { Material } from "../beans/Material";
 
 /** handleRequest の結果。next があれば画面を移る。error は画面に出す文 */
 /** data は Manager が返したもの（作った科目など）。画面はこれを使って表示を変える */
-export interface ControllerResult { next?: Screen; student?: Student | null; error?: string; data?: unknown }
+export interface ControllerResult {
+  next?: Screen;
+  student?: Student | null;
+  error?: string;
+  data?: unknown;
+}
 /**
  * 文字列では渡せないもの（handleRequest の4つ目の引数）。資料の追加と文字起こしで使う
  * ・file    ：追加するファイル（G004:uploadMaterial）
  * ・listener：文字起こしの進み具合を受け取る係（G004:transcribe。Java の ActionListener と同じ考え方）
  */
-export interface ControllerExtra { file?: File; listener?: ProgressListener }
+export interface ControllerExtra {
+  file?: File;
+  listener?: ProgressListener;
+}
 
 /** 何も渡さないイベント */
 type NoParams = Record<string, never>;
@@ -71,7 +79,12 @@ type QuestionOf = { testId: string; questionId: string };
 
 /** G003:loadSubjects で返すもの：その学生のデータを、beans のまま種類ごとに並べたもの */
 export interface StudentData {
-  subjects: Subject[]; items: LearningItem[]; prerequisites: Prerequisite[]; notes: Note[]; tests: Test[]; materials: Material[];
+  subjects: Subject[];
+  items: LearningItem[];
+  prerequisites: Prerequisite[];
+  notes: Note[];
+  tests: Test[];
+  materials: Material[];
 }
 
 /**
@@ -103,9 +116,21 @@ export type RequestParams = {
   "G006:correctTranscript": { materialId: string; text: string };
   "G004:saveNote": { studentId: string; itemId: string; parts: readonly NotePart[] };
   "G004:resolveNoteConflict": { studentId: string; itemId: string; choice: ConflictChoice }; // 11/24：外部設計書に追加が必要（ノートの食い違い）
-  "G007:summarize": { studentId: string; itemId: string; text: string; frameTypes: FrameType[]; parts: readonly NotePart[] };
+  "G007:summarize": {
+    studentId: string;
+    itemId: string;
+    text: string;
+    frameTypes: FrameType[];
+    parts: readonly NotePart[];
+  };
   "G007:approve": { studentId: string; itemId: string; parts: readonly NotePart[]; suggestions: Suggestion[] };
-  "G008:createWordTest": { studentId: string; itemId: string; testType: TestType.MEANING_TO_TERM | TestType.TERM_TO_MEANING; count: number; partIds?: string[] };
+  "G008:createWordTest": {
+    studentId: string;
+    itemId: string;
+    testType: TestType.MEANING_TO_TERM | TestType.TERM_TO_MEANING;
+    count: number;
+    partIds?: string[];
+  };
   "G008:createEssayTest": { studentId: string; itemId: string; text: string; count: number };
   "G009:submit": { testId: string; answers: string[]; basis: Test };
   "G010:explain": QuestionOf;
@@ -146,28 +171,47 @@ export class Controller {
   readonly sendContentManager = new SendContentManager();
   readonly aiSummaryManager = new AiSummaryManager(this.sendContentManager, this.noteManager); // 承認したAIの提案を NoteManager でノートに反映する
   readonly testManager = new TestManager(this.testDAO, this.noteManager, this.syncManager);
-  readonly itemManager = new LearningItemManager(this.itemDAO, this.prerequisiteDAO, this.noteDAO, this.testDAO, this.materialDAO, this.syncManager);
+  readonly itemManager = new LearningItemManager(
+    this.itemDAO,
+    this.prerequisiteDAO,
+    this.noteDAO,
+    this.testDAO,
+    this.materialDAO,
+    this.syncManager,
+  );
   readonly subjectManager = new SubjectManager(this.subjectDAO, this.itemManager, this.syncManager);
   readonly materialManager = new MaterialManager(this.materialDAO); // 11/21（福山）：資料と文字起こし
 
   constructor() {
     // 11/17：オフラインから戻ったら、その間に保存した分をアカウント（Neon）に送る
-    if (typeof window !== "undefined") window.addEventListener("online", () => { void this.syncManager.pushChanges().catch(() => {}); });
+    if (typeof window !== "undefined")
+      window.addEventListener("online", () => {
+        void this.syncManager.pushChanges().catch(() => {});
+      });
   }
 
   /**
    * ノートの食い違いを知らせてもらう係を登録する（11/24、UC-018 代替フロー(2)）。Java の addActionListener と同じ考え方。
    * 保存したとき・ネットにつながり直したとき・「最新にする」のときなど、アカウントに送って食い違いが見つかるたびに呼ばれる
    */
-  setNoteConflictListener(listener: NoteConflictListener | null): void { this.syncManager.setNoteConflictListener(listener); }
+  setNoteConflictListener(listener: NoteConflictListener | null): void {
+    this.syncManager.setNoteConflictListener(listener);
+  }
   /** まだどちらにするか選んでいないノートがあれば、知らせ直してもらう（ログインしたとき・ページを開き直したとき） */
-  async checkPendingNoteConflicts(): Promise<void> { await this.syncManager.notifyPendingConflicts().catch(() => {}); }
+  async checkPendingNoteConflicts(): Promise<void> {
+    await this.syncManager.notifyPendingConflicts().catch(() => {});
+  }
 
   /**
    * どの画面のどのボタンかを見て、担当の Manager を呼ぶ。
    * 例：G001 の login → AccountManager.login()
    */
-  async handleRequest<S extends Screen, E extends EventOf<S>>(screenId: S, eventId: E, params?: ParamsOf<S, E>, extra: ControllerExtra = {}): Promise<ControllerResult> {
+  async handleRequest<S extends Screen, E extends EventOf<S>>(
+    screenId: S,
+    eventId: E,
+    params?: ParamsOf<S, E>,
+    extra: ControllerExtra = {},
+  ): Promise<ControllerResult> {
     const key = `${screenId}:${eventId}` as RequestKey;
     // switch の中では、その case の params の形として読む（Java のキャストと同じ）
     const p = <K extends RequestKey>(_: K) => (params ?? {}) as RequestParams[K];
@@ -192,11 +236,13 @@ export class Controller {
         case "G002:back": // 外部設計書に追加が必要（ログインへ戻る）
           return { next: "G001" };
         // ---- G003 科目一覧画面 ----
-        case "G003:addSubject": { // 科目の追加
+        case "G003:addSubject": {
+          // 科目の追加
           const { studentId, name } = p("G003:addSubject");
           return { data: await this.subjectManager.createSubject(studentId, name) };
         }
-        case "G003:renameSubject": { // 名前の編集
+        case "G003:renameSubject": {
+          // 名前の編集
           const { studentId, subjectId, name } = p("G003:renameSubject");
           await this.subjectManager.renameSubject(studentId, subjectId, name);
           return {};
@@ -205,11 +251,13 @@ export class Controller {
           await this.subjectManager.deleteSubject(p("G003:deleteSubject").subjectId);
           return { next: "G003" };
         // ---- G004 学習画面（学習項目・前提項目） ----
-        case "G004:addItem": { // 学習項目の追加（空のノートも一緒にできる）
+        case "G004:addItem": {
+          // 学習項目の追加（空のノートも一緒にできる）
           const { studentId, subjectId, name } = p("G004:addItem");
           return { data: await this.itemManager.createItem(studentId, subjectId, name) };
         }
-        case "G004:renameItem": { // 名前の編集
+        case "G004:renameItem": {
+          // 名前の編集
           const { itemId, name } = p("G004:renameItem");
           await this.itemManager.renameItem(itemId, name);
           return {};
@@ -217,101 +265,135 @@ export class Controller {
         case "G004:deleteItem": // 削除（ノート・テスト・資料も消え、ほかの項目の前提からも外れる）
           await this.itemManager.deleteItem(p("G004:deleteItem").itemId);
           return {};
-        case "G004:setPrerequisites": { // 前提項目の設定の「確定」
+        case "G004:setPrerequisites": {
+          // 前提項目の設定の「確定」
           const { itemId, prereqIds, nextIds } = p("G004:setPrerequisites");
           await this.itemManager.setPrerequisites(itemId, prereqIds, nextIds);
           return {};
         }
         // ---- G004 学習画面（資料）・G005 資料表示・G006 文字起こし修正（11/21 福山：MaterialManager） ----
-        case "G004:uploadMaterial": { // 「＋ 資料の追加」：ファイルは extra.file。保存した資料を返す（文字起こしは続けて G004:transcribe）
+        case "G004:uploadMaterial": {
+          // 「＋ 資料の追加」：ファイルは extra.file。保存した資料を返す（文字起こしは続けて G004:transcribe）
           if (!extra.file) return { error: "ファイルを選んでください" };
           return { data: await this.materialManager.upload(p("G004:uploadMaterial").itemId, extra.file) };
         }
-        case "G004:transcribe": { // 文字起こし：進み具合は extra.listener に知らせる。できた .txt と、読み取れなかったページを返す
-          return { data: await this.materialManager.transcribe(p("G004:transcribe").materialId, extra.listener ?? { onProgress: () => {} }) };
+        case "G004:transcribe": {
+          // 文字起こし：進み具合は extra.listener に知らせる。できた .txt と、読み取れなかったページを返す
+          return {
+            data: await this.materialManager.transcribe(
+              p("G004:transcribe").materialId,
+              extra.listener ?? { onProgress: () => {} },
+            ),
+          };
         }
         case "G004:getContent": // 資料の中身（学習画面の「資料と並べる」・資料表示・文字起こし修正・AIに送る内容で使う）
         case "G005:getContent":
         case "G006:getContent":
         case "G007:getContent":
           return { data: await this.materialManager.getContent(p("G004:getContent").materialId) };
-        case "G005:deleteMaterial": { // 資料の削除。withTranscript が true なら、この資料から作った文字起こしも消す
+        case "G005:deleteMaterial": {
+          // 資料の削除。withTranscript が true なら、この資料から作った文字起こしも消す
           const { materialId, withTranscript } = p("G005:deleteMaterial");
           await this.materialManager.delete(materialId, withTranscript);
           return {};
         }
-        case "G006:correctTranscript": { // 文字起こし修正の「確定」
+        case "G006:correctTranscript": {
+          // 文字起こし修正の「確定」
           const { materialId, text } = p("G006:correctTranscript");
           await this.materialManager.correctTranscript(materialId, text);
           return {};
         }
-        case "G004:saveNote": { // ノートの「保存」（未保存のまま画面を移るときの「保存して移る」も）。parts は下書きの部品
+        case "G004:saveNote": {
+          // ノートの「保存」（未保存のまま画面を移るときの「保存して移る」も）。parts は下書きの部品
           const { studentId, itemId, parts } = p("G004:saveNote");
           const result = await this.noteManager.saveParts(studentId, itemId, parts);
-          return {data: result}; // 11/24：別の端末と食い違っていたら、送ったときに NoteConflictListener で画面に知らせが来る
+          return { data: result }; // 11/24：別の端末と食い違っていたら、送ったときに NoteConflictListener で画面に知らせが来る
         }
-        case "G004:resolveNoteConflict": { // 11/24：食い違ったときに選んだ方にする（mine：上書きして保存、theirs：別の端末の内容にする）
+        case "G004:resolveNoteConflict": {
+          // 11/24：食い違ったときに選んだ方にする（mine：上書きして保存、theirs：別の端末の内容にする）
           const { studentId, itemId, choice } = p("G004:resolveNoteConflict");
           await this.noteManager.resolveConflict(itemId, studentId, choice);
           return {};
         }
         // ---- G008 テスト作成 ----
-        case "G008:createWordTest": { // 単語テスト（AIを使わない）。partIds は「枠を選ぶ」のときだけ
+        case "G008:createWordTest": {
+          // 単語テスト（AIを使わない）。partIds は「枠を選ぶ」のときだけ
           const { studentId, itemId, testType, count, partIds } = p("G008:createWordTest");
           return { data: await this.testManager.createWordTest(itemId, studentId, testType, count, partIds) }; // { test, shortage }
         }
         // ---- G007 送信内容・提案確認（AIまとめ） ----
-        case "G007:summarize": { // 送信：AIに送って提案（Suggestion）をもらう。parts は今のノート（下書き）
+        case "G007:summarize": {
+          // 送信：AIに送って提案（Suggestion）をもらう。parts は今のノート（下書き）
           const { studentId, itemId, text, frameTypes, parts } = p("G007:summarize");
-          return { data: await this.aiSummaryManager.summarize(sendContentOf(text), await this.draftNote(studentId, itemId, parts), frameTypes) };
+          return {
+            data: await this.aiSummaryManager.summarize(
+              sendContentOf(text),
+              await this.draftNote(studentId, itemId, parts),
+              frameTypes,
+            ),
+          };
         }
-        case "G007:approve": { // 承認：選んだ提案を入れたノートの部品を返す（保存はしない。学習画面の「保存」で保存する）
+        case "G007:approve": {
+          // 承認：選んだ提案を入れたノートの部品を返す（保存はしない。学習画面の「保存」で保存する）
           const { studentId, itemId, parts, suggestions } = p("G007:approve");
-          return { data: this.aiSummaryManager.mergeApproved(await this.draftNote(studentId, itemId, parts), suggestions).parts };
+          return {
+            data: this.aiSummaryManager.mergeApproved(await this.draftNote(studentId, itemId, parts), suggestions)
+              .parts,
+          };
         }
-        case "G008:createEssayTest": { // 記述テスト（AIで作る）。text は G007 で決めた送る内容
+        case "G008:createEssayTest": {
+          // 記述テスト（AIで作る）。text は G007 で決めた送る内容
           const { studentId, itemId, text, count } = p("G008:createEssayTest");
           return { data: await this.testManager.createEssayTest(itemId, studentId, sendContentOf(text), count) };
         }
         // ---- G009 テスト解答 ----
-        case "G009:submit": { // 解答：初回も解き直しも、新しい受験として保存して採点する
+        case "G009:submit": {
+          // 解答：初回も解き直しも、新しい受験として保存して採点する
           const { testId, answers, basis } = p("G009:submit");
-          if (!basis || basis.testId !== testId) throw new AppError("出題時の問題情報がありません。テストを開き直してください");
+          if (!basis || basis.testId !== testId)
+            throw new AppError("出題時の問題情報がありません。テストを開き直してください");
           return { data: await this.testManager.submitAnswers(testId, answers, basis) }; // 保存した受験（Attempt）
         }
         // ---- G010 テスト結果 ----
-        case "G010:explain": { // 解説（AI）。すでにあれば保存してある解説を返す
+        case "G010:explain": {
+          // 解説（AI）。すでにあれば保存してある解説を返す
           const { testId, questionId } = p("G010:explain");
           return { data: await this.testManager.explain(testId, questionId) };
         }
         case "G010:getAttempts": // 過去の受験の一覧（1回目から順に）
           return { data: await this.testManager.getAttempts(p("G010:getAttempts").testId) };
         // ---- G010 テストを直す ----
-        case "G010:editQuestion": { // 問題と模範解答を手で直す（記述テストだけ）
+        case "G010:editQuestion": {
+          // 問題と模範解答を手で直す（記述テストだけ）
           const { testId, questionId, question, modelAnswer, basis } = p("G010:editQuestion");
           await this.testManager.editQuestion(testId, questionId, question, modelAnswer, basis);
           return {};
         }
-        case "G010:regenerateQuestion": { // 問題と模範解答をAIで作り直す（記述テストだけ・1回分）。extra は追加の指示。作り直した問題を返す
+        case "G010:regenerateQuestion": {
+          // 問題と模範解答をAIで作り直す（記述テストだけ・1回分）。extra は追加の指示。作り直した問題を返す
           const { testId, questionId, extra: ins, basis } = p("G010:regenerateQuestion");
           return { data: await this.testManager.regenerateQuestion(testId, questionId, ins, basis) };
         }
-        case "G010:editAnswer": { // 自分の解答を直す（「意味→用語」以外）。attemptId はどの回の受験か
+        case "G010:editAnswer": {
+          // 自分の解答を直す（「意味→用語」以外）。attemptId はどの回の受験か
           const { testId, attemptId, questionId, answer, basis } = p("G010:editAnswer");
           await this.testManager.editAnswer(testId, attemptId, questionId, answer, basis);
           return {};
         }
-        case "G010:editExplanation": { // 解説を手で直す
+        case "G010:editExplanation": {
+          // 解説を手で直す
           const { testId, questionId, explanation, basis } = p("G010:editExplanation");
           await this.testManager.editExplanation(testId, questionId, explanation, basis);
           return {};
         }
-        case "G010:regenerateExplanation": { // 解説をAIで作り直す（1回分）。extra は追加の指示。作り直した解説を返す
+        case "G010:regenerateExplanation": {
+          // 解説をAIで作り直す（1回分）。extra は追加の指示。作り直した解説を返す
           const { testId, questionId, extra: ins, basis } = p("G010:regenerateExplanation");
           return { data: await this.testManager.regenerateExplanation(testId, questionId, ins, basis) };
         }
         // ---- G011 テスト一覧 ----
-        case "G011:deleteTest": { // 削除（11/23）。選んだテストを、問題・受験・解答ごと消す（まとめて消すときは複数）
+        case "G011:deleteTest": {
+          // 削除（11/23）。選んだテストを、問題・受験・解答ごと消す（まとめて消すときは複数）
           await this.testManager.deleteTests(p("G011:deleteTest").testIds);
           return {};
         }
@@ -337,7 +419,7 @@ export class Controller {
       }
       if (eventId === "logoutButton") {
         const { clearLocal = false, force = false } = (params ?? {}) as LogoutParams;
-        if (await this.accountManager.logout(clearLocal, force) === "unsent") return { data: { unsent: true } };
+        if ((await this.accountManager.logout(clearLocal, force)) === "unsent") return { data: { unsent: true } };
         return { next: "G001", student: null };
       }
       return { error: `まだ作っていない操作です（${key}）` };
@@ -365,7 +447,7 @@ export class Controller {
 
   /** 保存してあるノートの中身を、画面の下書きの部品に入れ替えたノート（保存はしない。AIまとめで「今のノート」として使う） */
   private async draftNote(studentId: string, itemId: string, parts: readonly NotePart[]): Promise<Note> {
-    return new Note({ ...await this.noteManager.getNote(itemId, studentId), parts: [...parts] });
+    return new Note({ ...(await this.noteManager.getNote(itemId, studentId)), parts: [...parts] });
   }
 
   /**
@@ -375,7 +457,8 @@ export class Controller {
   private async loadStudentData(studentId: string): Promise<StudentData> {
     const subjects = await this.subjectManager.getSubjects(studentId);
     const maps = await Promise.all(subjects.map(s => this.itemManager.getRelationMap(s.subjectId)));
-    const items = maps.flatMap(m => m.items), prerequisites = maps.flatMap(m => m.prerequisites);
+    const items = maps.flatMap(m => m.items),
+      prerequisites = maps.flatMap(m => m.prerequisites);
     const [notes, tests, materials] = await Promise.all([
       Promise.all(items.map(i => this.noteManager.getNote(i.itemId, studentId))),
       Promise.all(items.map(i => this.testManager.getTests(i.itemId))).then(l => l.flat()),

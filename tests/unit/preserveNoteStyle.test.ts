@@ -2,19 +2,9 @@
 // SYNC-03 の回帰テスト。
 // IndexedDB と HTTP 通信をモック化し、実際の Neon には接続しない。
 
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  SyncManager,
-  SyncError,
-} from "../../src/managers/SyncManager";
+import { SyncManager, SyncError } from "../../src/managers/SyncManager";
 
 import { Note } from "../../src/beans/Note";
 import { Subject } from "../../src/beans/Subject";
@@ -24,17 +14,11 @@ import { Student } from "../../src/beans/Student";
 import { PartType } from "../../src/enums/PartType";
 import type { NeonAuthClient } from "../../src/boundary/NeonAuthClient";
 
-import {
-  get,
-  readPushSnapshot,
-  readTrackedPushSnapshot,
-  acknowledgePendingUpdate,
-  put,
-} from "../../src/dao/idb";
+import { get, readPushSnapshot, readTrackedPushSnapshot, acknowledgePendingUpdate, put } from "../../src/dao/idb";
 
 // IndexedDB の代替処理
 vi.mock("../../src/dao/idb", async importOriginal => ({
-  ...await importOriginal<typeof import("../../src/dao/idb")>(),
+  ...(await importOriginal<typeof import("../../src/dao/idb")>()),
   get: vi.fn(),
   readPushSnapshot: vi.fn(),
   readTrackedPushSnapshot: vi.fn(),
@@ -102,28 +86,38 @@ interface HttpCall {
 beforeEach(() => {
   vi.resetAllMocks();
 
-  vi.mocked(get).mockImplementation(
-    async (_store, key) =>
-      key === lastSyncKey
-        ? previousSync
-        : undefined
-  );
+  vi.mocked(get).mockImplementation(async (_store, key) => (key === lastSyncKey ? previousSync : undefined));
 
   vi.mocked(readPushSnapshot).mockResolvedValue({
     notes: [note],
     // 同期済みの親は再送せず、参照検証にだけ使用する。
     subjects: [new Subject({ subjectId: "subject-1", studentId, updatedAt: previousSync })],
     learningItems: [new LearningItem({ itemId: "item-1", subjectId: "subject-1", studentId, updatedAt: previousSync })],
-    prerequisites: [], tests: [], deletions: [],
+    prerequisites: [],
+    tests: [],
+    deletions: [],
   });
   vi.mocked(put).mockResolvedValue(undefined);
   let pending = true;
   vi.mocked(readTrackedPushSnapshot).mockImplementation(async sid => {
     const captured = await readPushSnapshot(sid);
-    return { ...captured, allDeletions: captured.deletions, pendingUpdates: pending ? [{ studentId, store: "notes", key: JSON.stringify(note.noteId), revision: "a".repeat(32) }] : [] };
+    return {
+      ...captured,
+      allDeletions: captured.deletions,
+      pendingUpdates: pending
+        ? [{ studentId, store: "notes", key: JSON.stringify(note.noteId), revision: "a".repeat(32) }]
+        : [],
+    };
   });
   vi.mocked(acknowledgePendingUpdate).mockImplementation(async entry => {
-    if (!pending || entry.studentId !== studentId || entry.store !== "notes" || entry.key !== JSON.stringify(note.noteId) || entry.revision !== "a".repeat(32)) return false;
+    if (
+      !pending ||
+      entry.studentId !== studentId ||
+      entry.store !== "notes" ||
+      entry.key !== JSON.stringify(note.noteId) ||
+      entry.revision !== "a".repeat(32)
+    )
+      return false;
     pending = false;
     return true;
   });
@@ -134,39 +128,35 @@ afterEach(() => {
 });
 
 function missingShapeResponse(method: "GET" | "POST") {
-  const error = method === "GET" ? { code: "42703", message: "column note_part.shape does not exist" } :
-    { code: "PGRST204", message: "Could not find the 'shape' column of 'note_part' in the schema cache" };
+  const error =
+    method === "GET"
+      ? { code: "42703", message: "column note_part.shape does not exist" }
+      : { code: "PGRST204", message: "Could not find the 'shape' column of 'note_part' in the schema cache" };
   return new Response(JSON.stringify(error), { status: 400 });
 }
 
 function setup() {
-   const auth = {
+  const auth = {
     neon: true,
 
-    getSession: vi.fn<
-      () => Promise<Student | null>
-    >().mockResolvedValue(
-      new Student({ studentId })
-    ),
+    getSession: vi.fn<() => Promise<Student | null>>().mockResolvedValue(new Student({ studentId })),
 
-    getAccessToken: vi.fn()
-      .mockResolvedValue("mock-token"),
+    getAccessToken: vi.fn().mockResolvedValue("mock-token"),
 
-    getSyncSession: vi.fn<
-      () => Promise<{
-        studentId: string;
-        token: string;
-      } | null>
-    >().mockResolvedValue({
-      studentId,
-      token: "mock-token",
-    }),
+    getSyncSession: vi
+      .fn<
+        () => Promise<{
+          studentId: string;
+          token: string;
+        } | null>
+      >()
+      .mockResolvedValue({
+        studentId,
+        token: "mock-token",
+      }),
   };
 
-  const sync = new SyncManager(
-    auth as unknown as NeonAuthClient,
-    "https://example.invalid"
-  );
+  const sync = new SyncManager(auth as unknown as NeonAuthClient, "https://example.invalid");
 
   const calls: HttpCall[] = [];
 
@@ -189,77 +179,80 @@ function setup() {
   let remoteParts: Record<string, unknown>[] = [];
   let remoteNote: Record<string, unknown>[] = [];
 
-  const fetchMock = vi.fn(
-    async (url: string, init?: RequestInit) => {
-      const method = init?.method ?? "GET";
-      const parsed = new URL(url);
-      const path = parsed.pathname + parsed.search;
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? "GET";
+    const parsed = new URL(url);
+    const path = parsed.pathname + parsed.search;
 
-      const body = init?.body
-        ? JSON.parse(String(init.body))
-        : undefined;
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
 
-      calls.push({ method, path, body });
+    calls.push({ method, path, body });
 
-      // 必要カラムの事前確認
-      if (
-        method === "GET" &&
-        path === "/note_part?select=shape,style&limit=1"
-      ) {
-        if (failures.cacheOnly) return missingShapeResponse("POST");
-        if (failures.missingShape) return missingShapeResponse("GET");
-        return new Response("[]", {
-          status: failures.schema ? 400 : 200,
-        });
-      }
+    // 必要カラムの事前確認
+    if (method === "GET" && path === "/note_part?select=shape,style&limit=1") {
+      if (failures.cacheOnly) return missingShapeResponse("POST");
+      if (failures.missingShape) return missingShapeResponse("GET");
+      return new Response("[]", {
+        status: failures.schema ? 400 : 200,
+      });
+    }
 
-      if (method === "GET" && path === "/note_part?select=style&limit=1") {
-        return new Response("[]", { status: failures.missingStyle ? 400 : 200 });
-      }
-      if (method === "GET" && parsed.pathname === "/note_part") {
-        const rows = failures.extraPart ? [{ part_id: "extra", note_id: note.noteId, student_id: studentId }] : remoteParts;
-        return new Response(JSON.stringify(rows), { status: 200 });
-      }
-      if (method === "GET" && parsed.pathname === "/word") {
-        const rows = failures.extraWord ? [{ word_id: "extra", part_id: "part-1", student_id: studentId }] : [];
-        return new Response(JSON.stringify(rows), { status: 200 });
-      }
+    if (method === "GET" && path === "/note_part?select=style&limit=1") {
+      return new Response("[]", { status: failures.missingStyle ? 400 : 200 });
+    }
+    if (method === "GET" && parsed.pathname === "/note_part") {
+      const rows = failures.extraPart
+        ? [{ part_id: "extra", note_id: note.noteId, student_id: studentId }]
+        : remoteParts;
+      return new Response(JSON.stringify(rows), { status: 200 });
+    }
+    if (method === "GET" && parsed.pathname === "/word") {
+      const rows = failures.extraWord ? [{ word_id: "extra", part_id: "part-1", student_id: studentId }] : [];
+      return new Response(JSON.stringify(rows), { status: 200 });
+    }
 
-      // ノート本体の保存と読戻し
-      if (method === "POST" && path === "/note") {
-        remoteNote = body.map((row: Record<string, unknown>) => ({ ...row, updated_at: updatedAt }));
-        return new Response(JSON.stringify(failures.wrongParent ? [{ ...remoteNote[0], student_id: "other" }] : remoteNote), { status: 200 });
-      }
-      if (method === "GET" && parsed.pathname === "/note") {
-        return new Response(JSON.stringify(remoteNote.map(row => ({ ...row,
-          ...(failures.changedParentVersion ? { updated_at: "2026-11-27T00:00:00.000Z" } : {}),
-          ...(failures.changedParentSavedAt ? { last_saved_at: null } : {}),
-        }))), { status: 200 });
-      }
-
-      // ノート部品の保存
-      if (method === "POST" && path === "/note_part") {
-        if (failures.postCacheOnly && body.some((r: Record<string, unknown>) => "shape" in r)) return missingShapeResponse("POST");
-        if (failures.shapeDisappearsOnPost && body.some((r: Record<string, unknown>) => "shape" in r)) {
-          failures.missingShape = true;
-          return missingShapeResponse("POST");
-        }
-        if (!failures.partSave && !failures.missingAfterSave) {
-          remoteParts = body;
-          const field = failures.changedPartField;
-          if (field) remoteParts[field === "shape" ? 1 : 0][field] = "changed";
-        }
-        return new Response(null, {
-          status: failures.partSave ? 400 : 204,
-        });
-      }
-
-      // 想定外の通信は成功扱いにしない。
-      throw new Error(
-        `想定外の通信：${method} ${path}`
+    // ノート本体の保存と読戻し
+    if (method === "POST" && path === "/note") {
+      remoteNote = body.map((row: Record<string, unknown>) => ({ ...row, updated_at: updatedAt }));
+      return new Response(
+        JSON.stringify(failures.wrongParent ? [{ ...remoteNote[0], student_id: "other" }] : remoteNote),
+        { status: 200 },
       );
     }
-  );
+    if (method === "GET" && parsed.pathname === "/note") {
+      return new Response(
+        JSON.stringify(
+          remoteNote.map(row => ({
+            ...row,
+            ...(failures.changedParentVersion ? { updated_at: "2026-11-27T00:00:00.000Z" } : {}),
+            ...(failures.changedParentSavedAt ? { last_saved_at: null } : {}),
+          })),
+        ),
+        { status: 200 },
+      );
+    }
+
+    // ノート部品の保存
+    if (method === "POST" && path === "/note_part") {
+      if (failures.postCacheOnly && body.some((r: Record<string, unknown>) => "shape" in r))
+        return missingShapeResponse("POST");
+      if (failures.shapeDisappearsOnPost && body.some((r: Record<string, unknown>) => "shape" in r)) {
+        failures.missingShape = true;
+        return missingShapeResponse("POST");
+      }
+      if (!failures.partSave && !failures.missingAfterSave) {
+        remoteParts = body;
+        const field = failures.changedPartField;
+        if (field) remoteParts[field === "shape" ? 1 : 0][field] = "changed";
+      }
+      return new Response(null, {
+        status: failures.partSave ? 400 : 204,
+      });
+    }
+
+    // 想定外の通信は成功扱いにしない。
+    throw new Error(`想定外の通信：${method} ${path}`);
+  });
 
   vi.stubGlobal("fetch", fetchMock);
 
@@ -272,19 +265,15 @@ describe("SYNC-03：ノートの書式情報を保護する", () => {
 
     failures.schema = true;
 
-    await expect(sync.pushChanges())
-      .rejects.toBeInstanceOf(SyncError);
+    await expect(sync.pushChanges()).rejects.toBeInstanceOf(SyncError);
 
-    expect(calls.map(c => c.method))
-      .toEqual(["GET"]);
+    expect(calls.map(c => c.method)).toEqual(["GET"]);
 
-    expect(calls[0].path)
-      .toBe("/note_part?select=shape,style&limit=1");
+    expect(calls[0].path).toBe("/note_part?select=shape,style&limit=1");
 
     expect(put).not.toHaveBeenCalled();
 
-    expect(sync.lastSyncedAt)
-      .toBe(previousSync);
+    expect(sync.lastSyncedAt).toBe(previousSync);
   });
 
   it("部品保存がHTTP 400なら書式を除外して再送信しない", async () => {
@@ -294,10 +283,7 @@ describe("SYNC-03：ノートの書式情報を保護する", () => {
 
     expect(await sync.sendAll()).toBe(false);
 
-    const partCalls = calls.filter(
-      c => c.method === "POST" &&
-        c.path === "/note_part"
-    );
+    const partCalls = calls.filter(c => c.method === "POST" && c.path === "/note_part");
 
     // 書式を除外した2回目の送信は行わない。
     expect(partCalls).toHaveLength(1);
@@ -308,22 +294,17 @@ describe("SYNC-03：ノートの書式情報を保護する", () => {
           part_id: "part-1",
           style,
         }),
-      ])
+      ]),
     );
 
     expect(acknowledgePendingUpdate).not.toHaveBeenCalled();
 
     // 部品保存に失敗した場合は削除も行わない。
-    expect(
-      calls.some(
-        c => c.method === "DELETE"
-      )
-    ).toBe(false);
+    expect(calls.some(c => c.method === "DELETE")).toBe(false);
 
     expect(put).not.toHaveBeenCalled();
 
-    expect(sync.lastSyncedAt)
-      .toBe(previousSync);
+    expect(sync.lastSyncedAt).toBe(previousSync);
   });
 
   it("書式と図形を保持しDELETEを発行しない", async () => {
@@ -331,20 +312,18 @@ describe("SYNC-03：ノートの書式情報を保護する", () => {
 
     expect(await sync.sendAll()).toBe(true);
 
-    const partIndex = calls.findIndex(
-      c => c.method === "POST" &&
-        c.path === "/note_part"
-    );
+    const partIndex = calls.findIndex(c => c.method === "POST" && c.path === "/note_part");
 
-    const deleteIndex = calls.findIndex(
-      c => c.method === "DELETE" &&
-        c.path.startsWith("/note_part?")
-    );
+    const deleteIndex = calls.findIndex(c => c.method === "DELETE" && c.path.startsWith("/note_part?"));
 
     expect(partIndex).toBeGreaterThanOrEqual(0);
     expect(deleteIndex).toBe(-1);
     expect(calls.some(c => c.method === "DELETE")).toBe(false);
-    expect(acknowledgePendingUpdate).toHaveBeenCalledWith({ studentId, store: "notes", key: JSON.stringify(note.noteId), revision: "a".repeat(32) }, undefined, expect.objectContaining({ version: updatedAt, local: structuredClone(note) }));
+    expect(acknowledgePendingUpdate).toHaveBeenCalledWith(
+      { studentId, store: "notes", key: JSON.stringify(note.noteId), revision: "a".repeat(32) },
+      undefined,
+      expect.objectContaining({ version: updatedAt, local: structuredClone(note) }),
+    );
 
     expect(calls[partIndex].body).toEqual(
       expect.arrayContaining([
@@ -359,14 +338,10 @@ describe("SYNC-03：ノートの書式情報を保護する", () => {
           text: "ellipse",
           style: "",
         }),
-      ])
+      ]),
     );
 
-    expect(put).toHaveBeenCalledWith(
-      "meta",
-      expect.any(String),
-      lastSyncKey
-    );
+    expect(put).toHaveBeenCalledWith("meta", expect.any(String), lastSyncKey);
   });
 
   it("カラム確認失敗後も次回の同期を試行できる", async () => {
@@ -376,8 +351,7 @@ describe("SYNC-03：ノートの書式情報を保護する", () => {
 
     expect(await sync.sendAll()).toBe(false);
 
-    expect(sync.lastSyncedAt)
-      .toBe(previousSync);
+    expect(sync.lastSyncedAt).toBe(previousSync);
 
     expect(put).not.toHaveBeenCalled();
 
@@ -389,24 +363,13 @@ describe("SYNC-03：ノートの書式情報を保護する", () => {
 
     expect(calls[0].method).toBe("GET");
 
-    expect(calls[0].path)
-      .toBe("/note_part?select=shape,style&limit=1");
+    expect(calls[0].path).toBe("/note_part?select=shape,style&limit=1");
 
-    expect(
-      calls.some(
-        c => c.method === "POST" &&
-          c.path === "/note_part"
-      )
-    ).toBe(true);
+    expect(calls.some(c => c.method === "POST" && c.path === "/note_part")).toBe(true);
 
-    expect(sync.lastSyncedAt)
-      .not.toBe(previousSync);
+    expect(sync.lastSyncedAt).not.toBe(previousSync);
 
-    expect(put).toHaveBeenCalledWith(
-      "meta",
-      expect.any(String),
-      lastSyncKey
-    );
+    expect(put).toHaveBeenCalledWith("meta", expect.any(String), lastSyncKey);
   });
 });
 
@@ -430,7 +393,6 @@ describe("P0：ノートの遠隔削除を保留", () => {
   });
 });
 
-
 describe("ノート送達の内容・本体版確認", () => {
   it("本体の保存応答が別所有者なら子を書かず未送信版を保持する", async () => {
     const { sync, calls, failures } = setup();
@@ -440,7 +402,10 @@ describe("ノート送達の内容・本体版確認", () => {
     expect(acknowledgePendingUpdate).not.toHaveBeenCalled();
     expect(put).not.toHaveBeenCalled();
   });
-  it.each(["changedParentVersion", "changedParentSavedAt"] as const)("本体の読戻しで%sを検出すると未送信版を保持する", async key => {
+  it.each([
+    "changedParentVersion",
+    "changedParentSavedAt",
+  ] as const)("本体の読戻しで%sを検出すると未送信版を保持する", async key => {
     const { sync, calls, failures } = setup();
     failures[key] = true;
     expect(await sync.sendAll()).toBe(false);
@@ -467,10 +432,12 @@ describe("shape列だけがない旧環境の互換送信", () => {
     expect(posts).toHaveLength(key === "missingShape" ? 1 : 2);
     const rows = posts[posts.length - 1].body as Record<string, unknown>[];
     expect(rows.every(row => !("shape" in row))).toBe(true);
-    expect(rows).toEqual(expect.arrayContaining([
-      expect.objectContaining({ part_id: "part-1", text: "テスト用の文字", style }),
-      expect.objectContaining({ part_id: "part-2", text: "ellipse", style: "" }),
-    ]));
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ part_id: "part-1", text: "テスト用の文字", style }),
+        expect.objectContaining({ part_id: "part-2", text: "ellipse", style: "" }),
+      ]),
+    );
     expect(calls.some(c => c.method === "DELETE")).toBe(false);
     expect(acknowledgePendingUpdate).toHaveBeenCalledTimes(1);
   });

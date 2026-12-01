@@ -50,7 +50,9 @@ export class NotePart {
   words: Word[] = [];
 
   /** 渡した分だけ値を入れて作る。例：new NotePart({ partId: "..." }) */
-  constructor(init?: Partial<NotePart>) { Object.assign(this, init); }
+  constructor(init?: Partial<NotePart>) {
+    Object.assign(this, init);
+  }
 
   // ---- 図形の形 ----
   // 図形の形はshapeに保存する。
@@ -58,15 +60,15 @@ export class NotePart {
 
   /** 図形の形を取得する */
   static shapeOf(part: NotePart): ShapeKind {
-      if (part.shape === "rect" || part.shape === "ellipse") {
-          return part.shape;
-      }
-      // 以前のtext列を使ったデータにも対応
-      return part.text === "ellipse" ? "ellipse" : "rect";
+    if (part.shape === "rect" || part.shape === "ellipse") {
+      return part.shape;
+    }
+    // 以前のtext列を使ったデータにも対応
+    return part.text === "ellipse" ? "ellipse" : "rect";
   }
 
   /** 図形の形を変更する */
   static shapePatch(shape: ShapeKind): Partial<NotePart> {
-      return { shape, text: shape };
+    return { shape, text: shape };
   }
 }

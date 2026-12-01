@@ -2,19 +2,9 @@
 // SYNC-08 の回帰テスト。
 // 実際の Neon や IndexedDB にはアクセスしない。
 
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  SyncManager,
-  SyncError,
-} from "../../src/managers/SyncManager";
+import { SyncManager, SyncError } from "../../src/managers/SyncManager";
 
 import { AppError } from "../../src/managers/common";
 import { Note } from "../../src/beans/Note";
@@ -89,9 +79,18 @@ beforeEach(() => {
 
   vi.mocked(replaceStudentData).mockResolvedValue(true);
   vi.mocked(readPushSnapshot).mockResolvedValue({
-    subjects: [], learningItems: [], prerequisites: [], notes: [localNote], tests: [], deletions: [],
+    subjects: [],
+    learningItems: [],
+    prerequisites: [],
+    notes: [localNote],
+    tests: [],
+    deletions: [],
   });
-  vi.mocked(readTrackedPushSnapshot).mockImplementation(async sid => ({ ...await readPushSnapshot(sid), pendingUpdates: [], allDeletions: [] }));
+  vi.mocked(readTrackedPushSnapshot).mockImplementation(async sid => ({
+    ...(await readPushSnapshot(sid)),
+    pendingUpdates: [],
+    allDeletions: [],
+  }));
   vi.mocked(commitNoteConflictResolution).mockResolvedValue(true);
 });
 
@@ -101,121 +100,102 @@ afterEach(() => {
 
 const lockedPush = (sync: SyncManager) => sync as unknown as { push(sid: string): Promise<void> };
 
-function setup(
-  remoteExists = true,
-  hasConflict = true
-) {
-    const auth = {
+function setup(remoteExists = true, hasConflict = true) {
+  const auth = {
     neon: true,
 
-    getSession: vi.fn<
-      () => Promise<Student | null>
-    >().mockResolvedValue(
-      new Student({ studentId })
-    ),
+    getSession: vi.fn<() => Promise<Student | null>>().mockResolvedValue(new Student({ studentId })),
 
-    getAccessToken: vi.fn()
-      .mockResolvedValue("mock-token"),
+    getAccessToken: vi.fn().mockResolvedValue("mock-token"),
 
-    getSyncSession: vi.fn<
-      () => Promise<{
-        studentId: string;
-        token: string;
-      } | null>
-    >().mockResolvedValue({
-      studentId,
-      token: "mock-token",
-    }),
+    getSyncSession: vi
+      .fn<
+        () => Promise<{
+          studentId: string;
+          token: string;
+        } | null>
+      >()
+      .mockResolvedValue({
+        studentId,
+        token: "mock-token",
+      }),
   };
 
-  const sync = new SyncManager(
-    auth as unknown as NeonAuthClient,
-    "https://example.invalid"
-  );
+  const sync = new SyncManager(auth as unknown as NeonAuthClient, "https://example.invalid");
 
   // 今回は受け取りと競合解決の処理を中心に検証する。
-  vi.spyOn(lockedPush(sync), "push")
-    .mockResolvedValue(undefined);
+  vi.spyOn(lockedPush(sync), "push").mockResolvedValue(undefined);
 
-  vi.mocked(get).mockImplementation(
-    async (store, key) => {
-      if (store === "notes" && key === noteId) {
-        return localNote;
-      }
-
-      if (store === "meta") {
-        if (key === basesKey) {
-          return { [noteId]: oldVersion };
-        }
-
-        if (key === conflictsKey) {
-          return hasConflict ? [noteId] : [];
-        }
-      }
-
-      return undefined;
+  vi.mocked(get).mockImplementation(async (store, key) => {
+    if (store === "notes" && key === noteId) {
+      return localNote;
     }
-  );
 
-  const fetchMock = vi.fn(
-    async (url: string, init?: RequestInit) => {
-      const parsed = new URL(url);
-      const method = init?.method ?? "GET";
-
-      if (method !== "GET") {
-        throw new Error(
-          `想定外の更新処理：${method}`
-        );
+    if (store === "meta") {
+      if (key === basesKey) {
+        return { [noteId]: oldVersion };
       }
 
-      let rows: unknown[];
+      if (key === conflictsKey) {
+        return hasConflict ? [noteId] : [];
+      }
+    }
 
-      switch (parsed.pathname) {
-        case "/note":
-          rows = remoteExists
-            ? [remoteNote]
-            : [];
-          break;
+    return undefined;
+  });
 
-        case "/subject":
-          rows = [{
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    const parsed = new URL(url);
+    const method = init?.method ?? "GET";
+
+    if (method !== "GET") {
+      throw new Error(`想定外の更新処理：${method}`);
+    }
+
+    let rows: unknown[];
+
+    switch (parsed.pathname) {
+      case "/note":
+        rows = remoteExists ? [remoteNote] : [];
+        break;
+
+      case "/subject":
+        rows = [
+          {
             student_id: studentId,
             subject_id: "subject-1",
             subject_name: "テスト科目",
-          }];
-          break;
+          },
+        ];
+        break;
 
-        case "/learning_item":
-          rows = [{
+      case "/learning_item":
+        rows = [
+          {
             student_id: studentId,
             item_id: itemId,
             subject_id: "subject-1",
             item_name: "テスト項目",
-          }];
-          break;
+          },
+        ];
+        break;
 
-        case "/note_part":
-        case "/word":
-        case "/prerequisite":
-        case "/test":
-        case "/question":
-        case "/attempt":
-        case "/answer":
-          rows = [];
-          break;
+      case "/note_part":
+      case "/word":
+      case "/prerequisite":
+      case "/test":
+      case "/question":
+      case "/attempt":
+      case "/answer":
+        rows = [];
+        break;
 
-        default:
-          throw new Error(
-            `想定外の通信：${parsed.pathname}`
-          );
-      }
-
-      return new Response(
-        JSON.stringify(rows),
-        { status: 200 }
-      );
+      default:
+        throw new Error(`想定外の通信：${parsed.pathname}`);
     }
-  );
+
+    return new Response(JSON.stringify(rows), { status: 200 });
+  });
 
   vi.stubGlobal("fetch", fetchMock);
 
@@ -226,12 +206,10 @@ describe("SYNC-08：削除を伴う競合のデータ保護", () => {
   it("クラウドにない競合ノートを端末から消さない", async () => {
     const { sync } = setup(false, true);
 
-    await expect(sync.pullAll())
-      .rejects.toThrow("端末のデータを保護");
+    await expect(sync.pullAll()).rejects.toThrow("端末のデータを保護");
 
     // 端末データの置き換えを実行しない。
-    expect(replaceStudentData)
-      .not.toHaveBeenCalled();
+    expect(replaceStudentData).not.toHaveBeenCalled();
 
     expect(put).not.toHaveBeenCalled();
     expect(del).not.toHaveBeenCalled();
@@ -242,31 +220,27 @@ describe("SYNC-08：削除を伴う競合のデータ保護", () => {
 
     await sync.pullAll();
 
-    expect(replaceStudentData)
-      .toHaveBeenCalledOnce();
+    expect(replaceStudentData).toHaveBeenCalledOnce();
 
-    expect(replaceStudentData)
-      .toHaveBeenCalledWith(
-        studentId,
-        expect.objectContaining({
-          notes: [localNote],
-        }),
-        expect.objectContaining({
-          [basesKey]: {
-            [noteId]: oldVersion,
-          },
-          [conflictsKey]: [noteId],
-        }),
-        expect.objectContaining({ notes: [localNote] })
-      );
+    expect(replaceStudentData).toHaveBeenCalledWith(
+      studentId,
+      expect.objectContaining({
+        notes: [localNote],
+      }),
+      expect.objectContaining({
+        [basesKey]: {
+          [noteId]: oldVersion,
+        },
+        [conflictsKey]: [noteId],
+      }),
+      expect.objectContaining({ notes: [localNote] }),
+    );
   });
 
   it("削除済みノートへの上書きを拒否する", async () => {
     const { sync } = setup(false, true);
 
-    await expect(
-      sync.keepMineNote(noteId)
-    ).rejects.toThrow("上書きできません");
+    await expect(sync.keepMineNote(noteId)).rejects.toThrow("上書きできません");
 
     // 元の同期情報と競合情報を変更しない。
     expect(put).not.toHaveBeenCalled();
@@ -278,18 +252,15 @@ describe("SYNC-08：削除を伴う競合のデータ保護", () => {
 
     const result = sync.takeRemoteNote(noteId);
 
-    await expect(result)
-      .rejects.toBeInstanceOf(SyncError);
+    await expect(result).rejects.toBeInstanceOf(SyncError);
 
     // Controller が画面へエラーを伝えられる型である。
-    await expect(result)
-      .rejects.toBeInstanceOf(AppError);
+    await expect(result).rejects.toBeInstanceOf(AppError);
 
     expect(put).not.toHaveBeenCalled();
     expect(del).not.toHaveBeenCalled();
 
-    expect(replaceStudentData)
-      .not.toHaveBeenCalled();
+    expect(replaceStudentData).not.toHaveBeenCalled();
   });
 
   it("セッションがなければ競合解決を行わない", async () => {
@@ -297,13 +268,9 @@ describe("SYNC-08：削除を伴う競合のデータ保護", () => {
 
     auth.getSession.mockResolvedValue(null);
 
-    await expect(
-      sync.keepMineNote(noteId)
-    ).rejects.toBeInstanceOf(SyncError);
+    await expect(sync.keepMineNote(noteId)).rejects.toBeInstanceOf(SyncError);
 
-    await expect(
-      sync.takeRemoteNote(noteId)
-    ).rejects.toBeInstanceOf(SyncError);
+    await expect(sync.takeRemoteNote(noteId)).rejects.toBeInstanceOf(SyncError);
 
     expect(fetchMock).not.toHaveBeenCalled();
     expect(put).not.toHaveBeenCalled();
@@ -315,114 +282,81 @@ describe("SYNC-08：削除を伴う競合のデータ保護", () => {
 
     await sync.pullAll();
 
-    expect(replaceStudentData)
-      .toHaveBeenCalledOnce();
+    expect(replaceStudentData).toHaveBeenCalledOnce();
 
-    expect(replaceStudentData)
-      .toHaveBeenCalledWith(
-        studentId,
-        expect.objectContaining({
-          notes: [
-            expect.objectContaining({
-              noteId,
-              studentId,
-              itemId,
-              parts: [],
-            }),
-          ],
-        }),
-        expect.objectContaining({
-          [basesKey]: {
-            [noteId]: remoteVersion,
-          },
-          [conflictsKey]: [],
-          [lastPulledKey]: expect.any(String),
-        }),
-        expect.objectContaining({ notes: [localNote] })
-      );
+    expect(replaceStudentData).toHaveBeenCalledWith(
+      studentId,
+      expect.objectContaining({
+        notes: [
+          expect.objectContaining({
+            noteId,
+            studentId,
+            itemId,
+            parts: [],
+          }),
+        ],
+      }),
+      expect.objectContaining({
+        [basesKey]: {
+          [noteId]: remoteVersion,
+        },
+        [conflictsKey]: [],
+        [lastPulledKey]: expect.any(String),
+      }),
+      expect.objectContaining({ notes: [localNote] }),
+    );
   });
 });
 describe("DB-02a：受信データの所有者確認", () => {
   it.each([
-    [
-      "/subject",
-      { student_id: "other-student" },
-    ],
-    [
-      "/word",
-      { student_id: "other-student" },
-    ],
-    [
-      "/note",
-      { note_id: "unknown-owner" },
-    ],
-  ])(
-    "%s に不正な所有者のデータがあれば置換しない",
-    async (path, row) => {
-      const { sync, fetchMock } = setup(true, false);
+    ["/subject", { student_id: "other-student" }],
+    ["/word", { student_id: "other-student" }],
+    ["/note", { note_id: "unknown-owner" }],
+  ])("%s に不正な所有者のデータがあれば置換しない", async (path, row) => {
+    const { sync, fetchMock } = setup(true, false);
 
-      const original =
-        fetchMock.getMockImplementation()!;
+    const original = fetchMock.getMockImplementation()!;
 
-      fetchMock.mockImplementation(
-        async (url, init) => {
-          if (new URL(url).pathname === path) {
-            return new Response(
-              JSON.stringify([row]),
-              { status: 200 }
-            );
-          }
+    fetchMock.mockImplementation(async (url, init) => {
+      if (new URL(url).pathname === path) {
+        return new Response(JSON.stringify([row]), { status: 200 });
+      }
 
-          return original(url, init);
-        }
-      );
+      return original(url, init);
+    });
 
-      await expect(sync.pullAll())
-        .rejects.toThrow("所有者が一致しない");
+    await expect(sync.pullAll()).rejects.toThrow("所有者が一致しない");
 
-      expect(replaceStudentData)
-        .not.toHaveBeenCalled();
+    expect(replaceStudentData).not.toHaveBeenCalled();
 
-      expect(put).not.toHaveBeenCalled();
-      expect(del).not.toHaveBeenCalled();
-    }
-  );
+    expect(put).not.toHaveBeenCalled();
+    expect(del).not.toHaveBeenCalled();
+  });
 
   it("送信後にアカウントが変わった場合は受信しない", async () => {
-    const { sync, auth, fetchMock } =
-      setup(true, false);
+    const { sync, auth, fetchMock } = setup(true, false);
 
-    auth.getSession
-      .mockResolvedValueOnce(student)
-      .mockResolvedValue(
-        new Student({
-          studentId: "other-student",
-        })
-      );
+    auth.getSession.mockResolvedValueOnce(student).mockResolvedValue(
+      new Student({
+        studentId: "other-student",
+      }),
+    );
 
-    await expect(sync.pullAll())
-      .rejects.toThrow("ログイン状態が変更");
+    await expect(sync.pullAll()).rejects.toThrow("ログイン状態が変更");
 
-    expect(fetchMock)
-      .not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
 
-    expect(replaceStudentData)
-      .not.toHaveBeenCalled();
+    expect(replaceStudentData).not.toHaveBeenCalled();
   });
 
   it("受信後にログアウトしていた場合は置換しない", async () => {
     const { sync, auth } = setup(true, false);
 
-    auth.getSession
-      .mockResolvedValueOnce(student)
-      .mockResolvedValueOnce(student)
-      .mockResolvedValue(null);
+    auth.getSession.mockResolvedValueOnce(student).mockResolvedValueOnce(student).mockResolvedValue(null);
 
-    await expect(sync.pullAll())
-      .rejects.toThrow("ログイン状態が変更");
+    await expect(sync.pullAll()).rejects.toThrow("ログイン状態が変更");
 
-    expect(replaceStudentData)
-      .not.toHaveBeenCalled();
+    expect(replaceStudentData).not.toHaveBeenCalled();
 
     expect(put).not.toHaveBeenCalled();
     expect(del).not.toHaveBeenCalled();
@@ -430,17 +364,11 @@ describe("DB-02a：受信データの所有者確認", () => {
 });
 describe("SYNC-13：受信データの親子関係検証", () => {
   function graphSetup() {
-    const { sync, fetchMock } =
-      setup(true, false);
+    const { sync, fetchMock } = setup(true, false);
 
     // 正常な親子関係を持つ合成データ。
-    const data: Record<
-      string,
-      Record<string, unknown>[]
-    > = {
-      subject: [
-        { subject_id: "s1" },
-      ],
+    const data: Record<string, Record<string, unknown>[]> = {
+      subject: [{ subject_id: "s1" }],
 
       learning_item: [
         {
@@ -520,30 +448,25 @@ describe("SYNC-13：受信データの親子関係検証", () => {
       ],
     };
 
-    fetchMock.mockImplementation(
-      async url => {
-        const table =
-          new URL(url).pathname.slice(1);
+    fetchMock.mockImplementation(async url => {
+      const table = new URL(url).pathname.slice(1);
 
-        const rows = data[table];
+      const rows = data[table];
 
-        if (!rows) {
-          throw new Error(
-            `想定外のテーブル：${table}`
-          );
-        }
-
-        return new Response(
-          JSON.stringify(
-            rows.map(row => ({
-              ...row,
-              student_id: studentId,
-            }))
-          ),
-          { status: 200 }
-        );
+      if (!rows) {
+        throw new Error(`想定外のテーブル：${table}`);
       }
-    );
+
+      return new Response(
+        JSON.stringify(
+          rows.map(row => ({
+            ...row,
+            student_id: studentId,
+          })),
+        ),
+        { status: 200 },
+      );
+    });
 
     return { sync, data };
   }
@@ -553,84 +476,34 @@ describe("SYNC-13：受信データの親子関係検証", () => {
 
     await sync.pullAll();
 
-    expect(replaceStudentData)
-      .toHaveBeenCalledOnce();
+    expect(replaceStudentData).toHaveBeenCalledOnce();
   });
 
   it.each([
-    [
-      "learning_item",
-      "subject_id",
-      "learning_item → subject",
-    ],
-    [
-      "prerequisite",
-      "item_id",
-      "prerequisite → learning_item",
-    ],
-    [
-      "prerequisite",
-      "prereq_item_id",
-      "prerequisite → prerequisite_item",
-    ],
-    [
-      "note",
-      "item_id",
-      "note → learning_item",
-    ],
-    [
-      "note_part",
-      "note_id",
-      "note_part → note",
-    ],
-    [
-      "word",
-      "part_id",
-      "word → note_part",
-    ],
-    [
-      "test",
-      "item_id",
-      "test → learning_item",
-    ],
-    [
-      "question",
-      "test_id",
-      "question → test",
-    ],
-    [
-      "attempt",
-      "test_id",
-      "attempt → test",
-    ],
-    [
-      "answer",
-      "attempt_id",
-      "answer → attempt",
-    ],
-    [
-      "answer",
-      "question_id",
-      "answer → question",
-    ],
-  ])(
-    "%s.%s の参照先が存在しなければ最新化しない",
-    async (table, key, relation) => {
-      const { sync, data } = graphSetup();
+    ["learning_item", "subject_id", "learning_item → subject"],
+    ["prerequisite", "item_id", "prerequisite → learning_item"],
+    ["prerequisite", "prereq_item_id", "prerequisite → prerequisite_item"],
+    ["note", "item_id", "note → learning_item"],
+    ["note_part", "note_id", "note_part → note"],
+    ["word", "part_id", "word → note_part"],
+    ["test", "item_id", "test → learning_item"],
+    ["question", "test_id", "question → test"],
+    ["attempt", "test_id", "attempt → test"],
+    ["answer", "attempt_id", "answer → attempt"],
+    ["answer", "question_id", "answer → question"],
+  ])("%s.%s の参照先が存在しなければ最新化しない", async (table, key, relation) => {
+    const { sync, data } = graphSetup();
 
-      // 存在しない親IDを設定する。
-      data[table][0][key] = "missing-parent";
+    // 存在しない親IDを設定する。
+    data[table][0][key] = "missing-parent";
 
-      await expect(sync.pullAll())
-        .rejects.toThrow(relation);
+    await expect(sync.pullAll()).rejects.toThrow(relation);
 
-      expect(replaceStudentData)
-        .not.toHaveBeenCalled();
+    expect(replaceStudentData).not.toHaveBeenCalled();
 
-      expect(put).not.toHaveBeenCalled();
-      expect(del).not.toHaveBeenCalled();
-    }
-  );
+    expect(put).not.toHaveBeenCalled();
+    expect(del).not.toHaveBeenCalled();
+  });
 
   it("主キーが重複していれば最新化しない", async () => {
     const { sync, data } = graphSetup();
@@ -639,11 +512,9 @@ describe("SYNC-13：受信データの親子関係検証", () => {
       subject_id: "s1",
     });
 
-    await expect(sync.pullAll())
-      .rejects.toThrow("subject.subject_id の重複");
+    await expect(sync.pullAll()).rejects.toThrow("subject.subject_id の重複");
 
-    expect(replaceStudentData)
-      .not.toHaveBeenCalled();
+    expect(replaceStudentData).not.toHaveBeenCalled();
 
     expect(put).not.toHaveBeenCalled();
     expect(del).not.toHaveBeenCalled();
@@ -654,11 +525,9 @@ describe("SYNC-13：受信データの親子関係検証", () => {
 
     delete data.subject[0].subject_id;
 
-    await expect(sync.pullAll())
-      .rejects.toThrow("subject.subject_id の欠落");
+    await expect(sync.pullAll()).rejects.toThrow("subject.subject_id の欠落");
 
-    expect(replaceStudentData)
-      .not.toHaveBeenCalled();
+    expect(replaceStudentData).not.toHaveBeenCalled();
 
     expect(put).not.toHaveBeenCalled();
     expect(del).not.toHaveBeenCalled();
@@ -703,13 +572,57 @@ describe("SYNC-13：受信データの親子関係検証", () => {
   });
 
   const incompleteAttempts: [string, string, (data: Record<string, Record<string, unknown>[]>) => void][] = [
-    ["解答行欠落", "answer の解答数不一致", d => { d.answer = []; }],
-    ["一部の解答だけ受信", "answer の解答数不一致", d => { d.test[0].question_count = 2; d.question.push({ question_id: "q2", test_id: "t1", number: 2 }); }],
-    ["同じ問題の解答重複", "answer の問題重複", d => { d.answer.push({ ...d.answer[0], answer_id: "a2" }); }],
-    ["問題番号重複", "question.number の不整合", d => { d.test[0].question_count = 2; d.question.push({ question_id: "q2", test_id: "t1", number: 1 }); }],
-    ["範囲外の問題番号", "question.number の不整合", d => { d.question[0].number = 2; }],
-    ["受験番号重複", "attempt.attempt_no の不整合", d => { d.attempt.push({ attempt_id: "r2", test_id: "t1", attempt_no: 1 }); }],
-    ["不正な受験番号", "attempt.attempt_no の不整合", d => { d.attempt[0].attempt_no = 0; }],
+    [
+      "解答行欠落",
+      "answer の解答数不一致",
+      d => {
+        d.answer = [];
+      },
+    ],
+    [
+      "一部の解答だけ受信",
+      "answer の解答数不一致",
+      d => {
+        d.test[0].question_count = 2;
+        d.question.push({ question_id: "q2", test_id: "t1", number: 2 });
+      },
+    ],
+    [
+      "同じ問題の解答重複",
+      "answer の問題重複",
+      d => {
+        d.answer.push({ ...d.answer[0], answer_id: "a2" });
+      },
+    ],
+    [
+      "問題番号重複",
+      "question.number の不整合",
+      d => {
+        d.test[0].question_count = 2;
+        d.question.push({ question_id: "q2", test_id: "t1", number: 1 });
+      },
+    ],
+    [
+      "範囲外の問題番号",
+      "question.number の不整合",
+      d => {
+        d.question[0].number = 2;
+      },
+    ],
+    [
+      "受験番号重複",
+      "attempt.attempt_no の不整合",
+      d => {
+        d.attempt.push({ attempt_id: "r2", test_id: "t1", attempt_no: 1 });
+      },
+    ],
+    [
+      "不正な受験番号",
+      "attempt.attempt_no の不整合",
+      d => {
+        d.attempt[0].attempt_no = 0;
+      },
+    ],
   ];
   it.each(incompleteAttempts)("%s の受信は置換前に拒否する", async (_label, message, change) => {
     const { sync, data } = graphSetup();
@@ -732,13 +645,9 @@ describe("SYNC-13：受信データの親子関係検証", () => {
 
     data.test[0].question_count = 2;
 
-    await expect(sync.pullAll())
-      .rejects.toThrow(
-        "test.question_count の不一致"
-      );
+    await expect(sync.pullAll()).rejects.toThrow("test.question_count の不一致");
 
-    expect(replaceStudentData)
-      .not.toHaveBeenCalled();
+    expect(replaceStudentData).not.toHaveBeenCalled();
 
     expect(put).not.toHaveBeenCalled();
     expect(del).not.toHaveBeenCalled();
@@ -752,8 +661,15 @@ describe("SYNC-07c：最新化中の端末データ保護", () => {
     vi.mocked(replaceStudentData).mockResolvedValueOnce(false);
     await expect(sync.pullAll()).rejects.toThrow("端末のデータを保護");
     expect(readPushSnapshot).toHaveBeenCalledWith(studentId);
-    expect(vi.mocked(readPushSnapshot).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(lockedPush(sync).push).mock.invocationCallOrder[0]);
-    expect(replaceStudentData).toHaveBeenCalledWith(studentId, expect.any(Object), expect.any(Object), expect.objectContaining({ notes: [localNote] }));
+    expect(vi.mocked(readPushSnapshot).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(lockedPush(sync).push).mock.invocationCallOrder[0],
+    );
+    expect(replaceStudentData).toHaveBeenCalledWith(
+      studentId,
+      expect.any(Object),
+      expect.any(Object),
+      expect.objectContaining({ notes: [localNote] }),
+    );
     expect(sync.lastSyncedAt).toBeNull();
   });
   it("初回の端末状態取得に失敗したら送信も受信も開始しない", async () => {
@@ -770,7 +686,14 @@ describe("P0：競合解決は端末の条件付き反映を経由する", () =>
   it("端末選択はraw putではなく取得した状態を渡す", async () => {
     const { sync } = setup();
     await sync.keepMineNote(noteId);
-    expect(commitNoteConflictResolution).toHaveBeenCalledWith(studentId, expect.objectContaining({ notes: [localNote] }), { [noteId]: oldVersion }, [noteId], noteId, remoteVersion);
+    expect(commitNoteConflictResolution).toHaveBeenCalledWith(
+      studentId,
+      expect.objectContaining({ notes: [localNote] }),
+      { [noteId]: oldVersion },
+      [noteId],
+      noteId,
+      remoteVersion,
+    );
     expect(put).not.toHaveBeenCalled();
   });
   it("遠隔選択は取得後の版も確認し、条件付き反映だけを使う", async () => {
@@ -778,13 +701,23 @@ describe("P0：競合解決は端末の条件付き反映を経由する", () =>
     const result = await sync.takeRemoteNote(noteId);
     expect(result).toMatchObject({ noteId, studentId, itemId, updatedAt: remoteVersion });
     expect(fetchMock.mock.calls.filter(([url]) => new URL(url).pathname === "/note")).toHaveLength(2);
-    expect(commitNoteConflictResolution).toHaveBeenCalledWith(studentId, expect.any(Object), { [noteId]: oldVersion }, [noteId], noteId, remoteVersion, result);
+    expect(commitNoteConflictResolution).toHaveBeenCalledWith(
+      studentId,
+      expect.any(Object),
+      { [noteId]: oldVersion },
+      [noteId],
+      noteId,
+      remoteVersion,
+      result,
+    );
     expect(put).not.toHaveBeenCalled();
   });
   it.each(["mine", "theirs"] as const)("%s 選択で端末の条件が変われば失敗する", async choice => {
     const { sync } = setup();
     vi.mocked(commitNoteConflictResolution).mockResolvedValueOnce(false);
-    await expect(choice === "mine" ? sync.keepMineNote(noteId) : sync.takeRemoteNote(noteId)).rejects.toThrow("端末の状態が変わった");
+    await expect(choice === "mine" ? sync.keepMineNote(noteId) : sync.takeRemoteNote(noteId)).rejects.toThrow(
+      "端末の状態が変わった",
+    );
     expect(put).not.toHaveBeenCalled();
   });
   it("競合情報がなければ通信前に拒否する", async () => {
@@ -800,31 +733,57 @@ describe("最新化と送信・競合解決の排他", () => {
   it("先行送信中の二重最新化を拒否し、失敗後は再試行できる", async () => {
     const { sync, fetchMock } = setup(true, true);
     let release!: () => void, signal!: () => void;
-    const started = new Promise<void>(resolve => { signal = resolve; });
-    vi.mocked(lockedPush(sync).push).mockImplementationOnce(() => new Promise<void>(resolve => { release = resolve; signal(); }));
+    const started = new Promise<void>(resolve => {
+      signal = resolve;
+    });
+    vi.mocked(lockedPush(sync).push).mockImplementationOnce(
+      () =>
+        new Promise<void>(resolve => {
+          release = resolve;
+          signal();
+        }),
+    );
     const first = sync.pullAll();
-    await Promise.race([started, first.then(() => { throw new Error("先行送信が開始されませんでした"); })]);
+    await Promise.race([
+      started,
+      first.then(() => {
+        throw new Error("先行送信が開始されませんでした");
+      }),
+    ]);
     try {
       await expect(sync.pullAll()).rejects.toThrow("最新化");
       await expect(sync.keepMineNote(noteId)).rejects.toThrow("同期または競合解決中");
       expect(fetchMock).not.toHaveBeenCalled();
       expect(commitNoteConflictResolution).not.toHaveBeenCalled();
-    } finally { release(); await first; }
+    } finally {
+      release();
+      await first;
+    }
     await sync.pullAll();
     expect(replaceStudentData).toHaveBeenCalledTimes(2);
   });
   it("受信中は新規送信と競合解決を拒否し、受信完了後は解除する", async () => {
     const { sync, fetchMock } = setup(true, true);
     let release!: (response: Response) => void, signal!: () => void;
-    const started = new Promise<void>(resolve => { signal = resolve; });
+    const started = new Promise<void>(resolve => {
+      signal = resolve;
+    });
     const original = fetchMock.getMockImplementation()!;
     let deferredResponse!: Response;
     fetchMock.mockImplementationOnce(async (url, init) => {
       deferredResponse = await original(url, init);
-      return new Promise<Response>(resolve => { release = resolve; signal(); });
+      return new Promise<Response>(resolve => {
+        release = resolve;
+        signal();
+      });
     });
     const pull = sync.pullAll();
-    await Promise.race([started, pull.then(() => { throw new Error("受信が開始されませんでした"); })]);
+    await Promise.race([
+      started,
+      pull.then(() => {
+        throw new Error("受信が開始されませんでした");
+      }),
+    ]);
     // 公開pushChangesはモックしていない。製品コードの送信ガードを直接確認する。
     try {
       await expect(sync.pushChanges(studentId)).rejects.toThrow("最新化中");
