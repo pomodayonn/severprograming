@@ -1,6 +1,6 @@
 // ノートの部品1つ（枠・文字・図形・矢印）を描く（12/1 に NoteCanvas.tsx から分けた）
 // 1つの部品を動かしても、ほかの部品は描き直さない（memo）。中の文字を変えたら h.upd で知らせる
-import { memo } from "react";
+import { memo, useRef } from "react";
 import type { FrameType } from "../../types";
 import { NotePart, type ShapeKind } from "../../beans/NotePart";
 import { Word } from "../../beans/Word";
@@ -19,6 +19,7 @@ const LABEL: Record<PartType, string> = {
   [PartType.SHAPE]: "図形",
   [PartType.ARROW]: "矢印",
 };
+
 /** 部品の見た目の class 名（index.css の .el.frame など） */
 const CLS: Record<PartType, string> = {
   [PartType.FRAME]: "frame",
@@ -27,16 +28,83 @@ const CLS: Record<PartType, string> = {
   [PartType.ARROW]: "arrow",
 };
 
-export const PartView = memo(function PartView({ part: p, h, sel }: { part: NotePart; h: Handlers; sel: boolean }) {
+export const PartView = memo(function PartView({
+  part: p,
+  h,
+  sel,
+  wordRatio,
+  setWordRatio,
+}: {
+  part: NotePart;
+  h: Handlers;
+  sel: boolean;
+  wordRatio: number;
+  setWordRatio: React.Dispatch<React.SetStateAction<number>>;
+}) {
   const frame = p.partType === PartType.FRAME,
     text = p.partType === PartType.TEXT,
     shape = p.partType === PartType.SHAPE;
+
   const label = frame ? (FT[p.frameType as FrameType]?.n ?? LABEL[p.partType]) : LABEL[p.partType];
   const stop = (e: React.PointerEvent) => e.stopPropagation();
   const words = p.words,
     wordFrame = frame && p.frameType === "word";
+
   const setWord = (i: number, patch: Partial<Word>) =>
     h.upd(p.partId, { words: words.map((w, j) => (j === i ? new Word({ ...w, ...patch, updatedAt: now() }) : w)) });
+
+  // ドラッグ開始時の情報を保持
+  const wordDrag = useRef<{
+    pointerId: number;
+    startX: number;
+    ratio: number;
+    width: number;
+  } | null>(null);
+
+  // ドラッグ開始
+  const startWordDrag = (e: React.PointerEvent<HTMLSpanElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    const left = e.currentTarget.previousElementSibling;
+    const right = e.currentTarget.nextElementSibling;
+
+    const width = (left?.getBoundingClientRect().width ?? 0) + (right?.getBoundingClientRect().width ?? 0);
+
+    if (width <= 0) return;
+
+    wordDrag.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      ratio: wordRatio,
+      width,
+    };
+
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  // ドラッグ中
+  const moveWordDrag = (e: React.PointerEvent<HTMLSpanElement>) => {
+    const drag = wordDrag.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+
+    const change = ((e.clientX - drag.startX) / drag.width) * 100;
+    const next = Math.round(drag.ratio + change);
+
+    setWordRatio(Math.max(20, Math.min(70, next)));
+  };
+
+  // ドラッグ終了
+  const endWordDrag = (e: React.PointerEvent<HTMLSpanElement>) => {
+    if (wordDrag.current?.pointerId !== e.pointerId) return;
+
+    wordDrag.current = null;
+
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+  };
+
   return (
     <div
       data-id={p.partId}
@@ -57,6 +125,7 @@ export const PartView = memo(function PartView({ part: p, h, sel }: { part: Note
     >
       <div className="eh" style={{ color: p.color }} onPointerDown={e => h.start(e, p, "move")}>
         <span>{label}</span>
+
         {text && (
           <select
             value={p.headingLevel}
@@ -69,6 +138,7 @@ export const PartView = memo(function PartView({ part: p, h, sel }: { part: Note
             <option value={3}>見出し3</option>
           </select>
         )}
+
         {p.partType === PartType.ARROW &&
           (() => {
             const st = arrowStyleOf(p.text);
@@ -89,6 +159,7 @@ export const PartView = memo(function PartView({ part: p, h, sel }: { part: Note
                     </option>
                   ))}
                 </select>
+
                 <button
                   className={"dashb" + (st.dash ? " on" : "")}
                   onPointerDown={stop}
@@ -102,6 +173,7 @@ export const PartView = memo(function PartView({ part: p, h, sel }: { part: Note
               </>
             );
           })()}
+
         {shape && (
           <select
             value={NotePart.shapeOf(p)}
@@ -112,6 +184,7 @@ export const PartView = memo(function PartView({ part: p, h, sel }: { part: Note
             <option value="ellipse">丸</option>
           </select>
         )}
+
         <input
           type="color"
           value={p.color}
@@ -119,16 +192,50 @@ export const PartView = memo(function PartView({ part: p, h, sel }: { part: Note
           onChange={e => h.upd(p.partId, { color: e.target.value })}
           aria-label="色"
         />
+
         <button onPointerDown={stop} onClick={() => h.remove(p.partId)} aria-label="削除">
           ×
         </button>
       </div>
+
       {wordFrame && (
         <div className="wl">
           {words.map((w, i) => (
-            <div className="wr" key={w.wordId}>
+            <div
+              className="wr"
+              key={w.wordId}
+              style={{
+                gridTemplateColumns: `minmax(0, ${wordRatio}fr) 10px minmax(0, ${100 - wordRatio}fr) 28px`,
+              }}
+            >
               <input placeholder="用語" value={w.term} onChange={e => setWord(i, { term: e.target.value })} />
+
+              <span
+                className="word-divider"
+                role="separator"
+                tabIndex={0}
+                aria-label="単語と意味の幅を調整"
+                aria-orientation="vertical"
+                aria-valuemin={20}
+                aria-valuemax={70}
+                aria-valuenow={wordRatio}
+                title="ドラッグで幅を調整（ダブルクリックで初期化）"
+                onPointerDown={startWordDrag}
+                onPointerMove={moveWordDrag}
+                onPointerUp={endWordDrag}
+                onPointerCancel={endWordDrag}
+                onLostPointerCapture={endWordDrag}
+                onDoubleClick={() => setWordRatio(35)}
+                onKeyDown={e => {
+                  if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+                    e.preventDefault();
+                    setWordRatio(r => Math.max(20, Math.min(70, r + (e.key === "ArrowRight" ? 5 : -5))));
+                  }
+                }}
+              />
+
               <input placeholder="意味" value={w.meaning} onChange={e => setWord(i, { meaning: e.target.value })} />
+
               <button
                 onClick={() => h.upd(p.partId, { words: words.filter((_, j) => j !== i) })}
                 aria-label="この単語を消す"
@@ -137,6 +244,7 @@ export const PartView = memo(function PartView({ part: p, h, sel }: { part: Note
               </button>
             </div>
           ))}
+
           <button
             className="btn sm"
             onClick={() => h.upd(p.partId, { words: [...words, newWord(p.partId)], height: p.height + 28 })}
@@ -145,8 +253,11 @@ export const PartView = memo(function PartView({ part: p, h, sel }: { part: Note
           </button>
         </div>
       )}
+
       {(text || (frame && !wordFrame)) && <RichText part={p} h={h} placeholder={text ? "文字を入力" : "ここに書く"} />}
+
       {p.partType === PartType.ARROW && <Arrow part={p} h={h} />}
+
       {p.partType !== PartType.ARROW && <span className="rs" onPointerDown={e => h.start(e, p, "size")} />}
     </div>
   );

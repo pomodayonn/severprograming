@@ -78,6 +78,7 @@ export function NoteCanvas({
 }) {
   const ref = useRef({ parts, onChange });
   ref.current = { parts, onChange };
+  const [wordRatio, setWordRatio] = useState(35);
   const drag = useRef<{
     id: string;
     mode: Mode;
@@ -410,7 +411,14 @@ export function NoteCanvas({
         >
           {/* 何もない所を押すと、選ぶのをやめる */}
           {parts.map(p => (
-            <PartView key={p.partId} part={p} h={h.current!} sel={selIds.includes(p.partId)} />
+            <PartView
+              key={p.partId}
+              part={p}
+              h={h.current!}
+              sel={selIds.includes(p.partId)}
+              wordRatio={wordRatio}
+              setWordRatio={setWordRatio}
+            />
           ))}
         </div>
       </div>

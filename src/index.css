@@ -477,17 +477,49 @@ mark {
   overflow: auto;
 }
 .wr {
-  display: flex;
+  display: grid;
   gap: 4px;
   margin-bottom: 3px;
 }
 .wr input {
-  flex: 1;
+  width: 100%;
+  box-sizing: border-box;
   min-width: 0;
   border: 1px solid #e3dccb;
   border-radius: 6px;
   padding: 1px 6px;
   background: #fff;
+}
+/* 単語と意味の幅を調整する境界線 */
+.word-divider {
+  position: relative;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  border-radius: 4px;
+}
+
+.word-divider::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 3px;
+  bottom: 3px;
+  width: 2px;
+  transform: translateX(-50%);
+  background: #aaa;
+}
+
+.word-divider:hover::before,
+.word-divider:focus-visible::before {
+  background: #2e7d6d;
+  width: 3px;
+}
+
+.wr > button {
+  width: 28px;
+  min-width: 28px;
+  padding: 0;
 }
 .rs {
   position: absolute;
