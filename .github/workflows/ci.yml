@@ -50,6 +50,9 @@ jobs:
         run: npm ci
         working-directory: server
 
+      - name: Code format check (Biome)
+        run: npm run format:check
+
       - name: TypeScript type check
         run: npx tsc --noEmit
 
