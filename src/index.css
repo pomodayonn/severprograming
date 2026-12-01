@@ -357,3 +357,19 @@ body {
   .subject-panel .slist { padding: 10px; }
   .empty-study { margin-block: 16px; padding: 16px; }
 }
+
+/* G004: restore the original loose-leaf paper decoration on wide screens only. */
+@media (min-width: 901px) {
+  .study-page > .ct {
+    padding-left: 58px;
+    background-image: radial-gradient(circle at 9px 23px, var(--bg) 5px, var(--line) 5.6px, transparent 6.6px);
+    background-position: 18px 0;
+    background-size: 18px 46px;
+    background-repeat: repeat-y;
+    background-attachment: local;
+  }
+  .study-page > .rt {
+    background-image: radial-gradient(var(--line) 1.3px, transparent 1.4px);
+    background-size: 22px 22px;
+  }
+}
