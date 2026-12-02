@@ -34,7 +34,7 @@ export class TestError extends AppError {}
 const inOrder = (test: Test): Question[] => [...test.questions].sort((a, b) => a.number - b.number);
 
 /** NoteManager のうち、TestManager が使う部分（単語テストの単語を受け取る） */
-export interface WordSource {
+interface WordSource {
   getWords(itemId: string, partIds?: string[]): Promise<Word[]>;
 }
 
