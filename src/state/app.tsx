@@ -57,6 +57,8 @@ interface Ctx {
   isCurrentView: (r: Route, a: Student | null) => boolean;
   drafts: Record<string, NotePart[]>;
   setDraft: (itemId: string, parts: NotePart[] | null) => void;
+  wordRatioDrafts: Record<string, number>;
+  setWordRatioDraft: (itemId: string, ratio: number, parts: NotePart[]) => void;
   tmp: Record<string, unknown>;
   setTmp: (p: Record<string, unknown>) => void;
   enter: (a: Student) => void;
@@ -99,6 +101,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const seq = useRef(0); // reload が重なったとき、最後に頼んだ分だけを画面に出す
   const [route, setRoute] = useState<Route>({ s: "G001" });
   const [drafts, setDrafts] = useState<Record<string, NotePart[]>>({});
+  const [wordRatioDrafts, setWordRatioDrafts] = useState<Record<string, number>>({});
   const [tmp, setT] = useState<Record<string, unknown>>({});
   const [dlg, setDlg] = useState<{ msg: string; buttons: Btn[]; res: (v: string) => void } | null>(null);
   const [pop, setPop] = useState<{ title: string; val: string; err: string; res: (v: string | null) => void } | null>(
@@ -106,6 +109,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
   const dRef = useRef(drafts);
   dRef.current = drafts;
+  const wordRatioDraftRef = useRef(wordRatioDrafts);
+  wordRatioDraftRef.current = wordRatioDrafts;
   // 11/23：保存していないノートがあるときは、タブの名前に「●」を付け、タブを閉じる・再読み込みする前にブラウザが確認する
   const dirty = Object.keys(drafts).length > 0;
   useEffect(() => {
@@ -171,6 +176,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setAccount(a);
       setDb(EMPTY);
       setLoaded(false);
+      setWordRatioDrafts({});
       setDrafts({});
       setT({});
       if (remembered !== null) {
@@ -189,6 +195,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setDb(EMPTY);
     setLoaded(false);
     setDrafts({});
+    setWordRatioDrafts({});
     setT({});
     nav({ s: "G001" });
   }, [nav]); // 端末のデータは消さない
@@ -242,6 +249,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const save = useCallback(
     async (itemId: string): Promise<NoteSaveOutcome> => {
       const dr = dRef.current[itemId];
+      const ratio = wordRatioDraftRef.current[itemId];
       const owner = aRef.current;
       const sid = owner?.studentId;
 
@@ -251,6 +259,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         studentId: sid,
         itemId,
         parts: dr,
+        wordTermRatio: ratio,
       });
 
       if (aRef.current !== owner) return "failed";
@@ -270,6 +279,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // 保存中に追加された下書きは消さない。
       setDrafts(p => {
         if (p[itemId] !== dr) return p;
+
+        const n = { ...p };
+        delete n[itemId];
+
+        return n;
+      });
+
+      // 保存できた列幅の下書きを削除する
+      setWordRatioDrafts(p => {
+        if (!(itemId in p) || p[itemId] !== ratio) return p;
 
         const n = { ...p };
         delete n[itemId];
@@ -324,6 +343,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
             delete n[c.itemId];
             return n;
           });
+
+          setWordRatioDrafts(p => {
+            if (!(c.itemId in p)) return p;
+            const n = { ...p };
+            delete n[c.itemId];
+            return n;
+          });
+
           toast("クラウドのノートを反映しました");
         } else toast("上書き保存処理が完了しました");
         await reload();
@@ -350,6 +377,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const guard = useCallback(async () => {
     const owner = aRef.current,
       before = dRef.current;
+    const ratioBefore = wordRatioDraftRef.current;
     const ids = Object.keys(before);
     if (!ids.length) return true;
     const v = await ask("保存していない変更があります", [
@@ -381,6 +409,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
         for (const id of ids) if (next[id] === before[id]) delete next[id];
         return next;
       });
+
+      // 列幅の下書きも破棄する
+      setWordRatioDrafts(p => {
+        const next = { ...p };
+        for (const id of ids) {
+          if (next[id] === ratioBefore[id]) delete next[id];
+        }
+        return next;
+      });
     }
     return true;
   }, [ask, save]);
@@ -395,6 +432,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }),
     [],
   );
+  // 単語枠の列幅を下書きに登録する
+  const setWordRatioDraft = useCallback((itemId: string, ratio: number, parts: NotePart[]) => {
+    setWordRatioDrafts(prev => ({
+      ...prev,
+      [itemId]: ratio,
+    }));
+
+    // 列幅だけ変更した場合も「未保存の変更あり」として扱う
+    setDrafts(prev => ({
+      ...prev,
+      [itemId]: [...(prev[itemId] ?? parts)],
+    }));
+  }, []);
   const setTmp = useCallback((p: Record<string, unknown>) => setT(t => ({ ...t, ...p })), []);
   // ログアウトは Controller → AccountManager → NeonAuthClient の順に呼ぶ
   const go = useCallback(
@@ -599,6 +649,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       isCurrentView,
       drafts,
       setDraft,
+      wordRatioDrafts,
+      setWordRatioDraft,
       tmp,
       setTmp,
       enter: open,
@@ -625,6 +677,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       isCurrentView,
       drafts,
       setDraft,
+      wordRatioDrafts,
+      setWordRatioDraft,
       tmp,
       setTmp,
       open,

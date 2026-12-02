@@ -1343,7 +1343,7 @@ export class SyncManager {
             sid,
             "PATCH",
             `/note?note_id=eq.${enc(note.noteId)}&updated_at=eq.${enc(base)}`,
-            { item_id: note.itemId, last_saved_at: note.lastSavedAt },
+            { item_id: note.itemId, last_saved_at: note.lastSavedAt, word_term_ratio: note.wordTermRatio },
             "return=representation",
           )
         : // 基準版のないノートはINSERTのみ。既存行との衝突時に上書きしない。
@@ -1351,7 +1351,14 @@ export class SyncManager {
             sid,
             "POST",
             "/note",
-            [{ note_id: note.noteId, item_id: note.itemId, last_saved_at: note.lastSavedAt }],
+            [
+              {
+                note_id: note.noteId,
+                item_id: note.itemId,
+                last_saved_at: note.lastSavedAt,
+                word_term_ratio: note.wordTermRatio,
+              },
+            ],
             "return=representation",
           );
       if (!Array.isArray(savedRows) || savedRows.length > 1 || (!base && savedRows.length !== 1)) {
@@ -1851,6 +1858,7 @@ export class SyncManager {
       row.student_id !== sid ||
       row.note_id !== note.noteId ||
       row.item_id !== note.itemId ||
+      row.word_term_ratio !== note.wordTermRatio ||
       typeof row.updated_at !== "string" ||
       !Number.isFinite(Date.parse(row.updated_at))
     )
@@ -2078,6 +2086,7 @@ function toNotes(notes: Row[], partsBy: Record<string, Row[]>, wordsBy: Record<s
         studentId: sid,
         itemId: s(r.item_id),
         lastSavedAt: n(r.last_saved_at),
+        wordTermRatio: r.word_term_ratio == null ? 35 : num(r.word_term_ratio),
         updatedAt: s(r.updated_at),
         parts: (partsBy[s(r.note_id)] ?? []).map(
           p =>

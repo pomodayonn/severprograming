@@ -65,7 +65,15 @@ describe("SYNC-07f-b2a: 本体と未送信版の対応付け", () => {
       updatedAt: at,
     });
     s.prerequisites.push({ itemId: "i1", prereqItemId: "i2", studentId: sid, updatedAt: at });
-    s.notes.push({ noteId: "same", itemId: "i1", studentId: sid, parts: [], lastSavedAt: null, updatedAt: at });
+    s.notes.push({
+      noteId: "same",
+      itemId: "i1",
+      studentId: sid,
+      parts: [],
+      lastSavedAt: null,
+      wordTermRatio: 35,
+      updatedAt: at,
+    });
     s.tests.push({
       testId: "same",
       itemId: "i1",

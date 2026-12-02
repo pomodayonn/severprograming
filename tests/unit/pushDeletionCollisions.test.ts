@@ -31,7 +31,17 @@ function fixture(): DeletionAwarePushSnapshot {
       updatedAt: at,
     })),
     prerequisites: [{ itemId: "i1", prereqItemId: "i2", studentId: sid, updatedAt: at }],
-    notes: [{ noteId: "n1", itemId: "i1", studentId: sid, parts: [], lastSavedAt: null, updatedAt: at }],
+    notes: [
+      {
+        noteId: "n1",
+        itemId: "i1",
+        studentId: sid,
+        parts: [],
+        lastSavedAt: null,
+        wordTermRatio: 35,
+        updatedAt: at,
+      },
+    ],
     tests: [
       {
         testId: "t1",

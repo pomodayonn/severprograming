@@ -37,7 +37,9 @@ function fixture(): TrackedPushSnapshot {
     subjects: [subject("s1")],
     learningItems: [item("i1"), item("i2")],
     prerequisites: [{ studentId: sid, itemId: "i1", prereqItemId: "i2", updatedAt: at }],
-    notes: [{ studentId: sid, noteId: "n1", itemId: "i1", parts: [], lastSavedAt: null, updatedAt: at }],
+    notes: [
+      { studentId: sid, noteId: "n1", itemId: "i1", parts: [], lastSavedAt: null, wordTermRatio: 35, updatedAt: at },
+    ],
     tests: [
       {
         studentId: sid,

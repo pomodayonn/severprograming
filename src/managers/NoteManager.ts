@@ -200,13 +200,22 @@ export class NoteManager implements SuggestionApplier {
    * 画面の「保存」ボタン：画面で書いた部品（下書き）でノートの中身を置き換えて保存し、アカウントにも送る。
    * 11/21 道B：前は画面の形（El）から NotePart に変換していたが、今は画面も NotePart を使うので、そのまま保存する
    */
-  async saveParts(studentId: string, itemId: string, parts: readonly NotePart[]): Promise<NoteSaveResult> {
+  async saveParts(
+    studentId: string,
+    itemId: string,
+    parts: readonly NotePart[],
+    wordTermRatio?: number,
+  ): Promise<NoteSaveResult> {
     const note = await this.getNote(itemId, studentId);
+
+    const ratio = wordTermRatio ?? note.wordTermRatio ?? 35;
+    if (!Number.isInteger(ratio) || ratio < 20 || ratio > 70) {
+      throw new AppError("単語枠の列幅が不正です");
+    }
 
     // 最初に端末へ保存する。
     // 端末への保存自体に失敗した場合は例外を返す。
-    const saved = await this.noteDAO.save(new Note({ ...note, parts: [...parts] }));
-
+    const saved = await this.noteDAO.save(new Note({ ...note, parts: [...parts], wordTermRatio: ratio }));
     // クラウドへの同期を確認する。
     // 同期に失敗しても端末への保存結果は維持する。
     let syncConfirmed = false;
