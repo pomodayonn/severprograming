@@ -64,6 +64,8 @@ export function Study() {
     go,
     drafts,
     setDraft,
+    wordRatioDrafts,
+    setWordRatioDraft,
     ask,
     askName,
     save,
@@ -115,6 +117,19 @@ export function Study() {
   const item: LearningItem | undefined = its.find(i => i.itemId === route.itemId) ?? its[0];
   // ノートの部品：下書き（まだ保存していない変更）があれば下書き、なければ保存してあるノート
   const parts: NotePart[] | null = item ? (drafts[item.itemId] ?? [...partsOf(notes, item.itemId)]) : null;
+  // 保存済みの列幅と、未保存の列幅を取得する
+  const savedWordRatio = notes.find(n => n.itemId === item?.itemId)?.wordTermRatio ?? 35;
+  const wordRatio = item ? (wordRatioDrafts[item.itemId] ?? savedWordRatio) : 35;
+
+  // 列幅の変更を下書きに反映する
+  const setWordRatio: React.Dispatch<React.SetStateAction<number>> = value => {
+    if (!item || !parts) return;
+
+    const next = typeof value === "function" ? value(wordRatio) : value;
+    if (next === wordRatio) return;
+
+    setWordRatioDraft(item.itemId, next, parts);
+  };
   const mats = item ? materials.filter(m => m.itemId === item.itemId) : [];
   const h = item ? (hist.current[item.itemId] ?? emptyHistory<NotePart[]>()) : null;
   const setParts = (ps: NotePart[]) => {
@@ -275,6 +290,8 @@ export function Study() {
       parts={parts}
       onChange={setParts}
       onAdd={addPart}
+      wordRatio={wordRatio}
+      setWordRatio={setWordRatio}
       title={item ? `${subject?.subjectName ?? ""}　${item.itemName}` : "ノート"}
     />
   ) : null;

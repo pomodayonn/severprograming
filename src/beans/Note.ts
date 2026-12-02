@@ -19,6 +19,8 @@ export class Note {
   itemId: string = "";
   /** 最終保存日時（まだ保存していなければ null） */
   lastSavedAt: DateTime | null = null;
+  /** 単語枠の用語欄の幅（%）。初期値35、範囲20〜70 */
+  wordTermRatio: number = 35;
   /** 部品のリスト */
   parts: NotePart[] = [];
   /** 最終更新日時（同期で「前回より新しい行」を見分ける。Neon の updated_at） */

@@ -68,11 +68,12 @@ CREATE INDEX prerequisite_student_idx ON prerequisite (student_id);
 
 -- ---------- ノート（Note）：学習項目1つにノート1枚 ----------
 CREATE TABLE note (
-  note_id       text PRIMARY KEY,
-  student_id    text NOT NULL DEFAULT auth.user_id(),
-  item_id       text NOT NULL UNIQUE REFERENCES learning_item (item_id) ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED,
-  last_saved_at timestamptz,
-  updated_at    timestamptz NOT NULL DEFAULT now()
+  note_id         text PRIMARY KEY,
+  student_id      text NOT NULL DEFAULT auth.user_id(),
+  item_id         text NOT NULL UNIQUE REFERENCES learning_item (item_id) ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED,
+  last_saved_at   timestamptz,
+  word_term_ratio integer NOT NULL DEFAULT 35 CHECK (word_term_ratio BETWEEN 20 AND 70),
+  updated_at      timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX note_student_idx ON note (student_id);
 

@@ -69,16 +69,19 @@ export function NoteCanvas({
   parts,
   onChange,
   onAdd,
+  wordRatio,
+  setWordRatio,
   title = "ノート",
 }: {
   parts: NotePart[];
   onChange: (parts: NotePart[]) => void;
   onAdd?: (type: PartType, ft?: FrameType) => NotePart | void;
+  wordRatio: number;
+  setWordRatio: React.Dispatch<React.SetStateAction<number>>;
   title?: string;
 }) {
   const ref = useRef({ parts, onChange });
   ref.current = { parts, onChange };
-  const [wordRatio, setWordRatio] = useState(35);
   const drag = useRef<{
     id: string;
     mode: Mode;

@@ -114,7 +114,7 @@ type RequestParams = {
   "G007:getContent": { materialId: string };
   "G005:deleteMaterial": { materialId: string; withTranscript: boolean };
   "G006:correctTranscript": { materialId: string; text: string };
-  "G004:saveNote": { studentId: string; itemId: string; parts: readonly NotePart[] };
+  "G004:saveNote": { studentId: string; itemId: string; parts: readonly NotePart[]; wordTermRatio?: number };
   "G004:resolveNoteConflict": { studentId: string; itemId: string; choice: ConflictChoice }; // 11/24：外部設計書に追加が必要（ノートの食い違い）
   "G007:summarize": {
     studentId: string;
@@ -305,8 +305,8 @@ export class Controller {
         }
         case "G004:saveNote": {
           // ノートの「保存」（未保存のまま画面を移るときの「保存して移る」も）。parts は下書きの部品
-          const { studentId, itemId, parts } = p("G004:saveNote");
-          const result = await this.noteManager.saveParts(studentId, itemId, parts);
+          const { studentId, itemId, parts, wordTermRatio } = p("G004:saveNote");
+          const result = await this.noteManager.saveParts(studentId, itemId, parts, wordTermRatio);
           return { data: result }; // 11/24：別の端末と食い違っていたら、送ったときに NoteConflictListener で画面に知らせが来る
         }
         case "G004:resolveNoteConflict": {
