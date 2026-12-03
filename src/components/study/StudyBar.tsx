@@ -2,6 +2,7 @@
 // 保存・元に戻す・やり直す・資料・AIでノートを整理・テスト一覧・テスト作成
 import { useState } from "react";
 import type { Material } from "../../beans/Material";
+import { mod, redoKey } from "../../lib/keys";
 import { toast } from "../toast";
 
 export function StudyBar({
@@ -31,14 +32,14 @@ export function StudyBar({
   return (
     <div className="bar2 stick">
       <span className="row">
-        <button className="btn pri lg" onClick={onSave} title="保存（Ctrl＋S）">
+        <button className="btn pri lg" onClick={onSave} title={`保存（${mod("S")}）`}>
           保存
         </button>
         <button
           className="btn undo"
           disabled={!canUndo}
           onClick={() => onStep(true)}
-          title="元に戻す（Ctrl＋Z）"
+          title={`元に戻す（${mod("Z")}）`}
           aria-label="元に戻す"
         >
           ↶
@@ -47,7 +48,7 @@ export function StudyBar({
           className="btn undo"
           disabled={!canRedo}
           onClick={() => onStep(false)}
-          title="やり直す（Ctrl＋Y）"
+          title={`やり直す（${redoKey()}）`}
           aria-label="やり直す"
         >
           ↷

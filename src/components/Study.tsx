@@ -31,6 +31,7 @@ import { LinkDialog } from "./LinkDialog";
 import { Cols, Tree, Header } from "./Shell";
 import { Viewer, useMaterialContent } from "./Material";
 import { toast } from "./toast";
+import { mod } from "../lib/keys";
 import { StudyBar } from "./study/StudyBar";
 import { StudySide } from "./study/StudySide";
 
@@ -450,7 +451,7 @@ export function Study() {
             <b>{item?.itemName}</b>
             <span className="sp" />
             {matSelect}
-            <button className="btn pri" onClick={doSave} title="保存（Ctrl＋S）">
+            <button className="btn pri" onClick={doSave} title={`保存（${mod("S")}）`}>
               保存
             </button>
             <button className="btn line" onClick={() => setFull(false)}>

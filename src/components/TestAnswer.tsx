@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Redirect, useApp } from "../state/app";
 import { wordChoices } from "../lib/wordTest";
 import { questionsOf } from "../lib/select";
+import { mod } from "../lib/keys";
 import { controller } from "../controller/Controller";
 import { TestType } from "../enums/TestType";
 import { Shell } from "./Shell";
@@ -224,7 +225,7 @@ export function TestAnswer() {
             <div className="mute keyhint">
               {essay || kb
                 ? essay
-                  ? "Ctrl＋Enter"
+                  ? mod("Enter")
                   : "Enter"
                 : `${choices.length > 1 ? `1〜${choices.length}` : "1"} キーで選んで Enter`}
               で{last ? "提出" : "次の問題へ"}

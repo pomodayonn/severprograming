@@ -17,6 +17,7 @@ import {
   type Align,
   type FontKey,
 } from "../../lib/rich";
+import { mod } from "../../lib/keys";
 import { currentPt, editSel, exec, setPt } from "./editing";
 
 /** 書式のボタンで選べる色（文字の色・マーカー） */
@@ -286,9 +287,9 @@ export function FormatBar({
         ))}
       </select>
       <PtBox disabled={!canText} />
-      <B cmd="bold" label={<b>B</b>} title="太字（Ctrl＋B）" />
-      <B cmd="italic" label={<i>I</i>} title="斜体（Ctrl＋I）" />
-      <B cmd="underline" label={<u>U</u>} title="下線（Ctrl＋U）" />
+      <B cmd="bold" label={<b>B</b>} title={`太字（${mod("B")}）`} />
+      <B cmd="italic" label={<i>I</i>} title={`斜体（${mod("I")}）`} />
+      <B cmd="underline" label={<u>U</u>} title={`下線（${mod("U")}）`} />
       <Menu label={<span className="ink">A</span>} title="文字の色" disabled={!canText}>
         {close => (
           <span className="fpal">
@@ -385,13 +386,13 @@ export function FormatBar({
               { disabled: !canText, title: "選択した文字の書式を解除" },
             )}
             <span className="fhead">選んでいる部品{count > 1 ? `（${count}個）` : ""}</span>
-            {item("複製", onCopy, close, { disabled: !count, title: "Ctrl＋C → Ctrl＋V でもできます" })}
+            {item("複製", onCopy, close, { disabled: !count, title: `${mod("C")} → ${mod("V")} でもできます` })}
             {item("前面へ", () => onLayer("front"), close, { disabled: !count })}
             {item("背面へ", () => onLayer("back"), close, { disabled: !count })}
             {item("削除", onRemove, close, {
               disabled: !count,
               cls: "del",
-              title: "Delete キーでもできます。Ctrl＋Z で戻せます",
+              title: `Delete キーでもできます。${mod("Z")} で戻せます`,
             })}
             <span className="fhead">ノート</span>
             {item("印刷・PDF", onPrint, close, {

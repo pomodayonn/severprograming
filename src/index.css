@@ -350,7 +350,7 @@ mark {
   border-radius: 18px;
   padding: 20px 22px;
   min-width: 300px;
-  max-width: 90vw;
+  max-width: calc(90vw / var(--ui, 1));
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.3);
 }
 .dlg .row {
@@ -1847,7 +1847,7 @@ input[type="checkbox"] {
   background: #2f7d6d;
 }
 .dlg.links {
-  width: min(560px, 92vw);
+  width: min(560px, calc(92vw / var(--ui, 1)));
 }
 .dlg.links h3 {
   margin: 0 0 2px;
@@ -1878,7 +1878,7 @@ input[type="checkbox"] {
   color: var(--mute);
 }
 .lklist {
-  max-height: min(46vh, 380px);
+  max-height: min(calc(46vh / var(--ui, 1)), 380px);
   overflow: auto;
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -2239,5 +2239,138 @@ body {
   .study-page > .rt {
     background-image: radial-gradient(var(--line) 1.3px, transparent 1.4px);
     background-size: 22px 22px;
+  }
+}
+
+/* ---------- 12/2：どのパソコンでも大きさがうまく合うように（Mac・Windows、13インチ〜27インチ） ---------- */
+/* ノートの紙を、欄の高さいっぱいまで伸ばす。大きい画面で、ノートの下に何もない所ができて「保存」などのボタンが画面の途中に浮くのを防ぐ
+   ・100cqh は .ct（全画面では .fs .body）の高さ。上のタブ・書式のボタンと、下のボタンの行の分（約230px）を引く
+   ・ノートを拡大・縮小しているときは、紙ごと zoom で大きさが変わるので、--z で割って見た目の高さを合わせる
+   ・部品が多くてこれより長いときは、今までどおり部品に合わせて長くなる（style の height） */
+@media (min-width: 901px) {
+  .ct .canvas {
+    min-height: calc(max(0px, 100cqh - 230px) / var(--z, 1));
+  }
+  .fs .canvas {
+    min-height: calc(max(0px, 100cqh - 60px) / var(--z, 1));
+  }
+}
+/* せまい画面（ノートの欄が 900px より細いとき）は、書式のボタンを少しつめて、拡大・縮小のボタンまで1行に入れる */
+@container (max-width: 900px) {
+  .zbar {
+    gap: 4px;
+  }
+  .zbar .fbar {
+    gap: 2px;
+  }
+  .zbar .fbar .fsel:not(.pt) {
+    width: 62px;
+  }
+  .zbar .fbar .fsel.pt {
+    width: 54px;
+  }
+  .zbar .btn.sm {
+    padding: 2px 6px;
+  }
+  .zbar .zval {
+    min-width: 0;
+    padding: 1px 3px;
+  }
+  .zbar .fbar .fgrp {
+    margin-left: 2px;
+  }
+  .zbar .fbar .fsep {
+    margin: 0 1px;
+  }
+}
+/* スクロールバー：Windows では太い灰色のバーが出るので、細くして色をそろえる（Mac は使うときだけ出るので見た目は変わらない） */
+html {
+  scrollbar-color: var(--line2) transparent;
+}
+.lf,
+.rt,
+.ct,
+.cscroll,
+.fs .body,
+.lklist,
+.vbox,
+.dlg {
+  scrollbar-width: thin;
+}
+/* 左右の欄は、スクロールバーが出たり消えたりしても中身が横にずれないように、場所を取っておく */
+.lf,
+.rt {
+  scrollbar-gutter: stable;
+}
+/* 確認の窓：画面の高さが低いとき（Windows の表示 150% など）でも、ボタンが画面の外に出ないようにする */
+.dlg {
+  max-height: calc(100vh / var(--ui, 1) - 32px);
+  overflow: auto;
+}
+/* 欄を細くしても、ボタンの文字が2行に折れないようにする（「＋ 学習項目を追加」「＋ つなぐ」など） */
+.lf .btn,
+.rt .btn {
+  white-space: nowrap;
+}
+.lf .btn {
+  padding-left: 12px;
+  padding-right: 12px;
+}
+.gtop {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.gtop .mute {
+  font-size: 12px;
+}
+
+/* ===== 12/2：どのパソコンでも同じように見えるようにする（Mac・Windows） =====
+   ・画面全体の大きさ：src/lib/uiZoom.ts が、ブラウザの中の広さから倍率（--ui）を決める（0.9／1／1.15／1.3）。
+     #root ごと拡大・縮小するので、文字・ボタン・欄の幅がそろって変わる。高さの % や position:fixed（確認の窓など）はそのままで画面にぴったり合う。
+     vh・vw（画面の高さ・幅）は倍率の分だけ大きくなるので、使うときは var(--ui) で割る（上の .dlg など）
+   ・文字：Mac・Windows どちらも同じ太さ・なめらかさで見えるように、文字の描き方をそろえる */
+#root {
+  zoom: var(--ui, 1);
+}
+.wl {
+  scrollbar-width: thin;
+}
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+/* せまいノートの欄（720px 未満）：書式のボタンのすき間をつめて、なるべく1〜2行に収める。下の操作ボタンも少し小さくする */
+@container (max-width: 720px) {
+  .fbar {
+    gap: 2px;
+  }
+  .fbar .fsep {
+    margin: 0 2px;
+  }
+  .fbar .fsel.pt {
+    width: 52px;
+  }
+  .fbar .fgrp {
+    margin-left: 2px;
+  }
+  .cover.zbar {
+    gap: 4px;
+  }
+  .zbar .btn.sm {
+    padding: 2px 8px;
+  }
+  .bar2.stick {
+    gap: 6px;
+  }
+  .bar2.stick .btn {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .bar2.stick .btn.lg {
+    padding-left: 18px;
+    padding-right: 18px;
   }
 }

@@ -143,8 +143,12 @@ export const bottomY = (parts: readonly NotePart[]) => parts.reduce((m, p) => Ma
 export function nodeLabel(name: string): string[] {
   const c = [...name];
   if (c.length <= 4) return [name];
-  const rest = c.slice(4);
-  return [c.slice(0, 4).join(""), rest.length > 4 ? rest.slice(0, 3).join("") + "…" : rest.join("")];
+  // 11/26：5〜8文字は、2行の長さがそろうように半分で分ける（「勾配降下」「法」ではなく「勾配降」「下法」）
+  if (c.length <= 8) {
+    const h = Math.ceil(c.length / 2);
+    return [c.slice(0, h).join(""), c.slice(h).join("")];
+  }
+  return [c.slice(0, 4).join(""), c.slice(4, 7).join("") + "…"];
 }
 /** テスト名に使う日付（例：20261121）。11/23：Tests.tsx から移した */
 export const ymd = (t: string) => {
@@ -180,6 +184,28 @@ export function stepZoom(z: number, dir: 1 | -1): number {
 const PANE_MIN = 180,
   PANE_MAX = 480;
 export const clampPane = (w: number) => Math.round(Math.min(PANE_MAX, Math.max(PANE_MIN, w)));
+/**
+ * 左右の欄のはじめの幅（11/26）。画面の幅（CSS の px）が 1500 より小さいパソコンでは細くして、ノートを広くする。
+ * 例：1280〜1440px（13〜14インチのノートPC、Windows の表示 125〜150%）→ 左 220・右 230。それより広い画面 → 左 250・右 280
+ */
+export function paneWidths(screenWidth: number): { lw: number; rw: number } {
+  return screenWidth < 1500 ? { lw: 220, rw: 230 } : { lw: 250, rw: 280 };
+}
+/**
+ * 画面全体の表示の大きさ（11/26）。Mac でも Windows でも、画面の広さ（ブラウザの中の幅と高さ、CSS の px）に合わせて、文字やボタンをまとめて拡大・縮小する
+ * ・せまい・低い画面（1200px 未満か 700px 未満。Windows の 125〜150% 表示のノートPC など）→ 0.9（少し小さくして、ノートを広く見せる）
+ * ・ふつうの画面 → 1
+ * ・大きい画面（1800×880 以上。フルHD のモニターなど）→ 1.15
+ * ・とても大きい画面（2300×1200 以上。27インチの 2560×1440 など）→ 1.3
+ * ・スマホの幅（900px 以下）は縦に並べる別のレイアウトなので 1 のまま
+ */
+export function uiScale(width: number, height: number): number {
+  if (width <= 900) return 1;
+  if (width >= 2300 && height >= 1200) return 1.3;
+  if (width >= 1800 && height >= 880) return 1.15;
+  if (width < 1200 || height < 700) return 0.9;
+  return 1;
+}
 /** 部品の複製（11/25）：IDを新しくして、右下に24pxずらす。単語枠の単語も、新しいIDで複製する */
 export function copyPart(p: NotePart, dx = 24, dy = 24): NotePart {
   const partId = newId();

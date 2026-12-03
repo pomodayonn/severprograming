@@ -14,7 +14,8 @@ import {
 } from "react";
 import { useApp } from "../state/app";
 import { itemsOf, searchTree } from "../lib/select";
-import { clampPane, norm } from "../lib/logic";
+import { clampPane, norm, paneWidths } from "../lib/logic";
+import { ui } from "../lib/uiZoom";
 import { Mascot } from "./Mascot";
 import { RelationGraph } from "./RelationGraph";
 import { OfflineBar } from "./AiWait";
@@ -197,16 +198,21 @@ interface Panes {
   lOpen: boolean;
   rOpen: boolean;
 }
-const PANES_KEY = "runndesu:panes",
-  PANES0: Panes = { lw: 250, rw: 280, lOpen: true, rOpen: true };
+const PANES_KEY = "runndesu:panes";
+/** はじめの幅（12/2）：画面がせまいパソコン（ノートPC や、Windows の表示を 125〜150% にしたとき）では、左右の欄を少し細くして、真ん中のノートを広くする。
+ *  画面全体を拡大・縮小しているとき（lib/uiZoom.ts）は、その倍率で割った幅で決める */
+const panes0 = (): Panes => ({
+  ...paneWidths(typeof window === "undefined" ? 1920 : window.innerWidth / ui()),
+  lOpen: true,
+  rOpen: true,
+});
 function loadPanes(): Panes {
+  const d = panes0();
   try {
     const v = JSON.parse(localStorage.getItem(PANES_KEY) ?? "null");
-    return v
-      ? { ...PANES0, ...v, lw: clampPane(Number(v.lw) || PANES0.lw), rw: clampPane(Number(v.rw) || PANES0.rw) }
-      : PANES0;
+    return v ? { ...d, ...v, lw: clampPane(Number(v.lw) || d.lw), rw: clampPane(Number(v.rw) || d.rw) } : d;
   } catch {
-    return PANES0;
+    return d;
   }
 }
 function savePanes(p: Panes) {
@@ -234,7 +240,7 @@ export function Cols({ cls = "", children }: { cls?: string; children: ReactNode
     const mv = (ev: PointerEvent) => {
       const d = drag.current;
       if (!d) return;
-      const w = clampPane(d.w + (d.side === "l" ? 1 : -1) * (ev.clientX - d.sx));
+      const w = clampPane(d.w + ((d.side === "l" ? 1 : -1) * (ev.clientX - d.sx)) / ui()); // 12/2：画面全体を拡大・縮小しているときは、マウスの動きを CSS の px に直す
       setPn(o => ({ ...o, [d.side === "l" ? "lw" : "rw"]: w }));
     };
     const up = () => {
@@ -259,7 +265,7 @@ export function Cols({ cls = "", children }: { cls?: string; children: ReactNode
         <div
           className="rz rzl"
           onPointerDown={start("l")}
-          onDoubleClick={() => set({ lw: PANES0.lw })}
+          onDoubleClick={() => set({ lw: panes0().lw })}
           title="ドラッグで幅を変える（ダブルクリックで元の幅）"
         />
       )}
@@ -267,7 +273,7 @@ export function Cols({ cls = "", children }: { cls?: string; children: ReactNode
         <div
           className="rz rzr"
           onPointerDown={start("r")}
-          onDoubleClick={() => set({ rw: PANES0.rw })}
+          onDoubleClick={() => set({ rw: panes0().rw })}
           title="ドラッグで幅を変える（ダブルクリックで元の幅）"
         />
       )}
