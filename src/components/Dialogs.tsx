@@ -7,7 +7,16 @@ export function AskDialog({ msg, buttons, onPick }: { msg: string; buttons: Btn[
   return (
     <div className="ov">
       <div className="dlg" role="dialog">
-        <p style={{ whiteSpace: "pre-wrap", maxHeight: "55vh", overflow: "auto", overflowWrap: "anywhere" }}>{msg}</p>
+        <p
+          style={{
+            whiteSpace: "pre-wrap",
+            maxHeight: "calc(55vh / var(--ui, 1))",
+            overflow: "auto",
+            overflowWrap: "anywhere",
+          }}
+        >
+          {msg}
+        </p>
         <div className="row">
           {buttons.map(b => (
             <button

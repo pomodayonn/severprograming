@@ -30,6 +30,8 @@ import {
 } from "../lib/logic";
 import { parseRich, stringifyRich, type Align } from "../lib/rich";
 import { controller } from "../controller/Controller";
+import { mod } from "../lib/keys";
+import { ui } from "../lib/uiZoom";
 import { FindBar } from "./note/FindBar";
 import { FormatBar } from "./note/FormatBar";
 import { PartView } from "./note/PartView";
@@ -245,7 +247,7 @@ export function NoteCanvas({
           cx: e.clientX,
           cy: e.clientY,
           raf: 0,
-          z: zoom.current,
+          z: zoom.current * ui(), // 12/2：画面全体の拡大・縮小（lib/uiZoom.ts）も合わせて、マウスの動きを部品の位置に直す
           w0: width.current,
           text: part.text,
           group:
@@ -369,7 +371,7 @@ export function NoteCanvas({
               setFinding(true);
               setTimeout(() => findInput.current?.focus(), 0);
             }}
-            title="ノートの中を検索（Ctrl＋F）"
+            title={`ノートの中を検索（${mod("F")}）`}
           >
             検索
           </button>
