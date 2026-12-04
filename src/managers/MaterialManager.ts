@@ -20,7 +20,7 @@ import { MAX_FILE, txtName } from "../lib/logic";
 import { AppError, newId } from "./common";
 
 /** 画面に出す文を持ったエラー */
-export class MaterialError extends AppError {}
+class MaterialError extends AppError {}
 
 /** 端末への資料保存に失敗した場合の案内 */
 async function saveOrFail(save: () => Promise<void>): Promise<void> {
