@@ -27,23 +27,23 @@ const row = (
         questions: qs.map((q, k) => new Question({ ...q, studentId: "sid", testId: id, number: k + 1 })),
         attempts: opt.ok
             ? [
-                  new Attempt({
-                      attemptId: "a1",
-                      studentId: "sid",
-                      testId: id,
-                      attemptNo: 1,
-                      answers: opt.ok.map(
-                          (c, k) =>
-                              new Answer({
-                                  answerId: `ans${k + 1}`,
-                                  studentId: "sid",
-                                  attemptId: "a1",
-                                  questionId: `q${k + 1}`,
-                                  correct: c,
-                              }),
-                      ),
-                  }),
-              ]
+                    new Attempt({
+                        attemptId: "a1",
+                        studentId: "sid",
+                        testId: id,
+                        attemptNo: 1,
+                        answers: opt.ok.map(
+                            (c, k) =>
+                                new Answer({
+                                    answerId: `ans${k + 1}`,
+                                    studentId: "sid",
+                                    attemptId: "a1",
+                                    questionId: `q${k + 1}`,
+                                    correct: c,
+                                }),
+                        ),
+                    }),
+                ]
             : [],
     }),
 });
@@ -58,12 +58,14 @@ const ids = (by: Parameters<typeof sortTests>[1]) =>
         .map(r => r.t.testId)
         .join("");
 
-describe("sortTests：テスト一覧の並べかえ", () => {
+describe("sortTests：テスト一覧の並べかえ", () =>
+{
     it("作った日が新しい順", () => expect(ids("new")).toBe("BCDA"));
     it("作った日が古い順", () => expect(ids("old")).toBe("ADCB"));
     it("最近解いた順（まだ解いていないテストは後ろ）", () => expect(ids("taken")).toBe("CDAB"));
     it("前回の点数が低い順（点数のない未受験・記述は後ろ）", () => expect(ids("low")).toBe("CABD"));
-    it("学習項目の名前順（ひらがな・カタカナはあいうえお順。漢字は読みが分からないので文字の順）", () => {
+    it("学習項目の名前順（ひらがな・カタカナはあいうえお順。漢字は読みが分からないので文字の順）", () =>
+    {
         const kana = [
             row("A", "こきゅう", "2026-11-01"),
             row("B", "コウゴウセイ", "2026-11-02"),
@@ -76,7 +78,8 @@ describe("sortTests：テスト一覧の並べかえ", () => {
                 .join(""),
         ).toBe("DBAC");
     });
-    it("元の並びは変えない", () => {
+    it("元の並びは変えない", () =>
+    {
         sortTests(rows, "old");
         expect(rows.map(r => r.t.testId).join("")).toBe("ABCD");
     });

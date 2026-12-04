@@ -68,11 +68,16 @@ export function AiSend()
     latestBasis.current = noteBasis;
     const { remaining, status, label, refresh } = useAiRemaining(),
         frames = useMemo(() => (noteParts ?? []).filter(p => p.partType === PartType.FRAME), [noteParts]);
-    useEffect(() => {
+    useEffect(() =>
+    {
         // 元にできる内容：文字起こし済みの資料（ページごと）とノートの枠
-        if (!item || !account) return;
+        if (!item || !account)
+        {
+            return;
+        }
         let live = true;
-        (async () => {
+        (async () =>
+        {
             const ps: Part[] = [];
             for (const m of materials.filter(
                 x => x.itemId === item.itemId && (x.fileType === "text" || x.fileType === "transcript"),
@@ -80,27 +85,38 @@ export function AiSend()
             {
                 const b = (await controller.handleRequest("G007", "getContent", { materialId: m.materialId })).data;
                 if (typeof b === "string")
+                {
                     chunkText(b).forEach((c, n) =>
                         ps.push({
                             id: `${m.materialId}:${n}`,
                             label: `${m.fileName}　p.${n + 1}`,
                             text: c,
                             kind: "mat",
-                        }),
-                    );
+                        }));
+                }
             }
-            frames.forEach(p => {
+            frames.forEach((p) =>
+            {
                 const t = frameText(p);
                 if (t.trim())
+                {
                     ps.push({ id: p.partId, label: `${frameName(p)}　${t.slice(0, 16)}`, text: t, kind: "frame" });
+                }
             });
-            if (live) setParts(ps);
+            if (live)
+            {
+                setParts(ps);
+            }
         })();
-        return () => {
+        return () =>
+        {
             live = false;
         };
     }, [item?.itemId]); // eslint-disable-line
-    if (!subject || !item) return <Redirect to={{ s: "G003" }} />;
+    if (!subject || !item)
+    {
+        return <Redirect to={{ s: "G003" }} />;
+    }
     const choose = (ids: string[]) =>
     {
         setSel(ids);
@@ -137,23 +153,42 @@ export function AiSend()
                 { label: "キャンセル", value: "no" },
             ])) !== "ok"
         )
+        {
             return null;
+        }
         return n;
     };
     const send = async () =>
     {
         const token = operation.begin();
-        if (token === null) return;
+        if (token === null)
+        {
+            return;
+        }
         let requested = false;
         try
         {
-            if (!account?.studentId) return setMsg("ログイン状態を確認してください");
-            if (!types.length) return setMsg("枠の種類を選んでください");
-            if (!online) return setMsg("オフラインです。接続後に送信してください。");
+            if (!account?.studentId)
+            {
+                return setMsg("ログイン状態を確認してください");
+            }
+            if (!types.length)
+            {
+                return setMsg("枠の種類を選んでください");
+            }
+            if (!online)
+            {
+                return setMsg("オフラインです。接続後に送信してください。");
+            }
             const n = await confirmCalls();
-            if (!n || !operation.active(token)) return;
+            if (!n || !operation.active(token))
+            {
+                return;
+            }
             if (latestBasis.current !== noteBasis)
+            {
                 return setMsg("ノートが更新されました。送信内容を確認してから再試行してください。");
+            }
             setWaiting(true);
             setMsg("");
             requested = true;
@@ -164,29 +199,48 @@ export function AiSend()
                 frameTypes: types,
                 parts: noteParts ?? [],
             });
-            if (!r.error) addLocalUsage(n);
-            if (!operation.active(token)) return;
-            if (r.error) return setMsg(r.error);
+            if (!r.error)
+            {
+                addLocalUsage(n);
+            }
+            if (!operation.active(token))
+            {
+                return;
+            }
+            if (r.error)
+            {
+                return setMsg(r.error);
+            }
             if (latestBasis.current !== noteBasis)
+            {
                 return setMsg("AI処理中にノートが更新されました。最新の内容で再試行してください。");
+            }
             const ps = r.data as Suggestion[];
             setProps(ps);
             setPick(ps.map((_, i) => i));
             setProposalBasis(noteBasis);
             setTab("prop");
-            if (!ps.length) setMsg("AIの整理結果を取得できませんでした。送信内容を確認してください。");
+            if (!ps.length)
+            {
+                setMsg("AIの整理結果を取得できませんでした。送信内容を確認してください。");
+            }
         }
         catch
         {
             if (operation.active(token))
+            {
                 setMsg("AI処理の結果を確認できませんでした。利用回数を確認してから再試行してください。");
+            }
         }
         finally
         {
             if (operation.active(token))
             {
                 setWaiting(false);
-                if (requested) void refresh();
+                if (requested)
+                {
+                    void refresh();
+                }
             }
             operation.finish(token);
         }
@@ -194,17 +248,26 @@ export function AiSend()
     const decide = async () =>
     {
         const token = operation.begin();
-        if (token === null) return;
+        if (token === null)
+        {
+            return;
+        }
         try
         {
             const n = await confirmCalls();
-            if (!n || !operation.active(token)) return;
+            if (!n || !operation.active(token))
+            {
+                return;
+            }
             setTmp({ send: text, sendCalls: n, sendItemId: item.itemId });
             nav({ s: "G008", subjectId: subject.subjectId, itemId: item.itemId });
         }
         catch
         {
-            if (operation.active(token)) setMsg("送信内容を確定できませんでした。");
+            if (operation.active(token))
+            {
+                setMsg("送信内容を確定できませんでした。");
+            }
         }
         finally
         {
@@ -214,7 +277,10 @@ export function AiSend()
     const approve = async () =>
     {
         const token = operation.begin();
-        if (token === null) return;
+        if (token === null)
+        {
+            return;
+        }
         try
         {
             const ps = props.filter((_, i) => pick.includes(i)).map(p => new Suggestion({ ...p, approved: true }));
@@ -226,17 +292,27 @@ export function AiSend()
                     proposalBasis !== noteBasis ||
                     latestBasis.current !== noteBasis
                 )
+                {
                     return setMsg("提案作成後にノートが更新されました。最新の内容でAI整理をやり直してください。");
+                }
                 const r = await controller.handleRequest("G007", "approve", {
                     studentId: account.studentId,
                     itemId: item.itemId,
                     parts: noteParts,
                     suggestions: ps,
                 });
-                if (!operation.active(token)) return;
-                if (r.error) return setMsg(r.error);
+                if (!operation.active(token))
+                {
+                    return;
+                }
+                if (r.error)
+                {
+                    return setMsg(r.error);
+                }
                 if (latestBasis.current !== noteBasis)
+                {
                     return setMsg("反映中にノートが更新されました。最新の内容でAI整理をやり直してください。");
+                }
                 setDraft(item.itemId, r.data as NotePart[]);
             }
             toast(
@@ -246,7 +322,10 @@ export function AiSend()
         }
         catch
         {
-            if (operation.active(token)) setMsg("提案を反映できませんでした。最新のノートを確認してください。");
+            if (operation.active(token))
+            {
+                setMsg("提案を反映できませんでした。最新のノートを確認してください。");
+            }
         }
         finally
         {
@@ -256,29 +335,41 @@ export function AiSend()
     const replace = () =>
     {
         // 編集指示「元→先」
-        if (busy) return;
+        if (busy)
+        {
+            return;
+        }
         const r = parseReplace(ins);
-        if (!r) return setMsg("「置換前→置換後」の形式で入力してください");
+        if (!r)
+        {
+            return setMsg("「置換前→置換後」の形式で入力してください");
+        }
         const f = (s: string) => replaceText(s, r);
-        if (tab === "prop") setProps(props.map(p => new Suggestion({ ...p, content: f(p.content) })));
-        else setText(f(text));
+        if (tab === "prop")
+        {
+            setProps(props.map(p => new Suggestion({ ...p, content: f(p.content) })));
+        }
+        else
+        {
+            setText(f(text));
+        }
         setIns("");
         setMsg("置換しました");
     };
     const refText = parts.find(p => p.id === ref)?.text;
     const tabs: [typeof tab, string][] = essay
         ? [
-              ["src", "送信元を選択"],
-              ["send", "送信内容"],
-          ]
+                ["src", "送信元を選択"],
+                ["send", "送信内容"],
+            ]
         : [
-              ["src", "送信元を選択"],
-              ["send", "送信内容"],
-              ["prop", "AIの整理結果"],
-          ];
+                ["src", "送信元を選択"],
+                ["send", "送信内容"],
+                ["prop", "AIの整理結果"],
+            ];
     return (
         <Shell
-            center={
+            center={(
                 <>
                     <Tabs tabs={tabs} value={tab} onChange={setTab} disabled={busy} />
                     {tab === "src" && (
@@ -309,8 +400,7 @@ export function AiSend()
                                         disabled={busy}
                                         checked={sel.includes(p.id)}
                                         onChange={e =>
-                                            choose(e.target.checked ? [...sel, p.id] : sel.filter(x => x !== p.id))
-                                        }
+                                            choose(e.target.checked ? [...sel, p.id] : sel.filter(x => x !== p.id))}
                                     />
                                     {p.label}
                                 </label>
@@ -338,7 +428,8 @@ export function AiSend()
                             {!props.length && (
                                 <p className="mute">AIの整理結果がありません。「送信内容」から送信してください。</p>
                             )}
-                            {props.map((p, i) => {
+                            {props.map((p, i) =>
+                            {
                                 const cur = frames.find(f => f.partId === p.targetPartId);
                                 return (
                                     <div key={i} className="box" style={{ marginTop: 0, marginBottom: 8 }}>
@@ -348,10 +439,11 @@ export function AiSend()
                                                 disabled={busy}
                                                 checked={pick.includes(i)}
                                                 onChange={e =>
-                                                    setPick(e.target.checked ? [...pick, i] : pick.filter(x => x !== i))
-                                                }
+                                                    setPick(e.target.checked ? [...pick, i] : pick.filter(x => x !== i))}
                                             />
-                                            <b>{frameName(p)}</b>　{cur ? "（既存の枠を更新）" : "（新しい枠）"}
+                                            <b>{frameName(p)}</b>
+                                            {" "}
+                                            {cur ? "（既存の枠を更新）" : "（新しい枠）"}
                                         </label>
                                         <div className={cur ? "two" : ""}>
                                             {cur && (
@@ -372,10 +464,8 @@ export function AiSend()
                                                             props.map((x, j) =>
                                                                 j !== i
                                                                     ? x
-                                                                    : new Suggestion({ ...x, content: e.target.value }),
-                                                            ),
-                                                        )
-                                                    }
+                                                                    : new Suggestion({ ...x, content: e.target.value })),
+                                                        )}
                                                 />
                                             </div>
                                         </div>
@@ -394,8 +484,7 @@ export function AiSend()
                                         disabled={busy}
                                         checked={types.includes(k)}
                                         onChange={e =>
-                                            setTypes(e.target.checked ? [...types, k] : types.filter(x => x !== k))
-                                        }
+                                            setTypes(e.target.checked ? [...types, k] : types.filter(x => x !== k))}
                                     />
                                     {FT[k].n}
                                 </label>
@@ -404,7 +493,9 @@ export function AiSend()
                     )}
                     <AiWait busy={busy && waiting} what="AIでノートを整理中" />
                     <div className="mute" style={{ marginTop: 8 }}>
-                        本日のAI利用：{label}{" "}
+                        本日のAI利用：
+                        {label}
+                        {" "}
                         {status === "error" && (
                             <button className="btn sm line" disabled={busy} onClick={() => void refresh()}>
                                 再取得
@@ -444,7 +535,8 @@ export function AiSend()
                         <button
                             className="btn line"
                             disabled={busy}
-                            onClick={async () => {
+                            onClick={async () =>
+                            {
                                 if (tab === "prop" && props.length)
                                 {
                                     toast("AIの整理結果を破棄しました");
@@ -460,8 +552,8 @@ export function AiSend()
                         </button>
                     </div>
                 </>
-            }
-            right={
+            )}
+            right={(
                 <>
                     <h3>参照</h3>
                     <div className="mute">資料やノートの元の内容を確認できます。</div>
@@ -488,7 +580,7 @@ export function AiSend()
                         onKeyDown={e => e.key === "Enter" && replace()}
                     />
                 </>
-            }
+            )}
         />
     );
 }

@@ -9,7 +9,10 @@
 import { neon } from "@neondatabase/serverless";
 
 const url = process.env.DATABASE_URL;
-if (!url) console.warn("DATABASE_URL がないので、AIの利用回数を数えられません");
+if (!url)
+{
+    console.warn("DATABASE_URL がないので、AIの利用回数を数えられません");
+}
 
 /** SQL を送る関数。DATABASE_URL がなければ null */
 export const sql = url ? neon(url) : null;

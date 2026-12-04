@@ -3,7 +3,8 @@
 import { describe, expect, it } from "vitest";
 import { canvasWidth } from "../../src/lib/logic";
 
-describe("canvasWidth：ノートに要る幅", () => {
+describe("canvasWidth：ノートに要る幅", () =>
+{
     it("部品がなければ余白の24pxだけ", () => expect(canvasWidth([])).toBe(24));
     it("いちばん右はしの部品に合わせる", () =>
         expect(

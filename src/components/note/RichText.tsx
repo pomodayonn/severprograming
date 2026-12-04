@@ -19,16 +19,24 @@ export const RichText = memo(function RichText({
     part: NotePart;
     h: Handlers;
     placeholder: string;
-}) {
+})
+{
     const ref = useRef<HTMLDivElement>(null),
         last = useRef<{ text: string; style: string } | null>(null);
     const cur = useRef(p);
     cur.current = p;
     const keepSel = useRef<[number, number] | null>(null); // 書式を直したあと、画面を作り直してから選び直す範囲（文字数）
-    useLayoutEffect(() => {
+    useLayoutEffect(() =>
+    {
         const el = ref.current;
-        if (!el) return;
-        if (last.current && last.current.text === p.text && last.current.style === p.style) return;
+        if (!el)
+        {
+            return;
+        }
+        if (last.current && last.current.text === p.text && last.current.style === p.style)
+        {
+            return;
+        }
         el.innerHTML = toHtml(p.text, parseRich(p.style, p.text.length));
         last.current = { text: p.text, style: p.style };
         if (keepSel.current)
@@ -38,35 +46,53 @@ export const RichText = memo(function RichText({
         }
     }, [p.text, p.style]);
     // 11/25 夕：書式のボタン（マーカーを消す・書式を消す）から、選んだ範囲の書式を保存の形のほうで直せるようにする
-    useEffect(() => {
+    useEffect(() =>
+    {
         const el = ref.current;
-        if (!el) return;
-        editors.set(el, fn => {
+        if (!el)
+        {
+            return;
+        }
+        editors.set(el, (fn) =>
+        {
             const q = cur.current,
                 r = savedRange;
-            if (!r || !el.contains(r.startContainer)) return;
+            if (!r || !el.contains(r.startContainer))
+            {
+                return;
+            }
             const a = charsBefore(el, r.startContainer, r.startOffset),
                 b = charsBefore(el, r.endContainer, r.endOffset);
             const res = fn(q.text, parseRich(q.style, q.text.length), Math.min(a, b), Math.max(a, b)),
                 text = res.text ?? q.text;
             const style = stringifyRich(res.rich, text.length);
-            if (style === q.style && text === q.text) return;
+            if (style === q.style && text === q.text)
+            {
+                return;
+            }
             keepSel.current = res.sel ?? [Math.min(a, b), Math.max(a, b)];
             h.upd(q.partId, { text, style });
         });
-        return () => {
+        return () =>
+        {
             editors.delete(el);
         };
     }, [h]);
     const onInput = () =>
     {
         const el = ref.current;
-        if (!el) return;
+        if (!el)
+        {
+            return;
+        }
         const q = cur.current,
             { text, runs } = fromNodes(el);
         const style = stringifyRich({ align: parseRich(q.style).align, runs }, text.length);
         last.current = { text, style };
-        if (text === q.text && style === q.style) return;
+        if (text === q.text && style === q.style)
+        {
+            return;
+        }
         // 文字があふれたら、あふれた分だけ部品を高くする（下の部品は grow でずらす）
         const over = el.scrollHeight - el.clientHeight;
         h.upd(q.partId, over > 0 ? { text, style, height: q.height + over } : { text, style });
@@ -85,8 +111,12 @@ export const RichText = memo(function RichText({
             style={{ textAlign: align }}
             onInput={onInput}
             onFocus={() => h.select(p.partId)}
-            onKeyDown={e => {
-                if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+            onKeyDown={(e) =>
+            {
+                if (e.key !== "Enter" || e.nativeEvent.isComposing)
+                {
+                    return;
+                }
                 e.preventDefault();
                 // 11/25 夜：箇条書き・番号の行なら、次の行にも印を付ける（印だけの行なら箇条書きを終わる）
                 const el = ref.current,
@@ -109,7 +139,8 @@ export const RichText = memo(function RichText({
                 }
                 document.execCommand("insertLineBreak");
             }}
-            onPaste={e => {
+            onPaste={(e) =>
+            {
                 e.preventDefault();
                 document.execCommand("insertText", false, e.clipboardData.getData("text/plain"));
             }}

@@ -10,25 +10,36 @@ import { Subject } from "../beans/Subject";
 import { now } from "../beans/DateTime";
 import { get, getAllBy, putTracked, deleteSubjectTree } from "./idb";
 
-export class SubjectDAO {
-  /** その学生の科目を、作った順に返す */
-  async findByStudent(studentId: string): Promise<Subject[]> {
-    const rows = await getAllBy<Subject>("subjects", "studentId", studentId);
-    return rows.map(r => new Subject(r)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  }
-  /** 科目を追加する */
-  async insert(subject: Subject): Promise<void> {
-    const t = now();
-    await putTracked("subjects", new Subject({ ...subject, createdAt: subject.createdAt || t, updatedAt: t }));
-  }
-  /** 科目名を変える */
-  async updateName(subjectId: string, name: string): Promise<void> {
-    const s = await get<Subject>("subjects", subjectId);
-    if (!s) return;
-    await putTracked("subjects", new Subject({ ...s, subjectName: name, updatedAt: now() })); // 11/23：ほかの保存と同じく beans で
-  }
-  /** 科目と全学習項目・関連行・資料本体・削除ログを同一txで処理する。 */
-  async delete(subjectId: string): Promise<void> {
-    await deleteSubjectTree(subjectId);
-  }
+export class SubjectDAO
+{
+    /** その学生の科目を、作った順に返す */
+    async findByStudent(studentId: string): Promise<Subject[]>
+    {
+        const rows = await getAllBy<Subject>("subjects", "studentId", studentId);
+        return rows.map(r => new Subject(r)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    }
+
+    /** 科目を追加する */
+    async insert(subject: Subject): Promise<void>
+    {
+        const t = now();
+        await putTracked("subjects", new Subject({ ...subject, createdAt: subject.createdAt || t, updatedAt: t }));
+    }
+
+    /** 科目名を変える */
+    async updateName(subjectId: string, name: string): Promise<void>
+    {
+        const s = await get<Subject>("subjects", subjectId);
+        if (!s)
+        {
+            return;
+        }
+        await putTracked("subjects", new Subject({ ...s, subjectName: name, updatedAt: now() })); // 11/23：ほかの保存と同じく beans で
+    }
+
+    /** 科目と全学習項目・関連行・資料本体・削除ログを同一txで処理する。 */
+    async delete(subjectId: string): Promise<void>
+    {
+        await deleteSubjectTree(subjectId);
+    }
 }

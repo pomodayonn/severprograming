@@ -27,7 +27,8 @@ const parts = [
     new NotePart({ partId: "s", partType: PartType.SHAPE, x: 0, y: 0, text: "rect" }),
 ];
 
-describe("findInParts：ノートの中の検索", () => {
+describe("findInParts：ノートの中の検索", () =>
+{
     const hits = findInParts(parts, "光合成");
     it("読む順に全部見つける（同じ枠に2つあれば2つ）", () =>
         expect(hits.map(h => h.partId)).toEqual(["top", "top", "w", "low"]));

@@ -69,7 +69,10 @@ export function TestList()
     };
     const del = async () =>
     {
-        if (!targets.length) return;
+        if (!targets.length)
+        {
+            return;
+        }
         const one = targets.length === 1 ? rows.find(r => r.t.testId === targets[0]) : undefined;
         const what = one ? `「${one.i.itemName}-${ymd(one.t.createdAt)}」` : `選んだ ${targets.length} 件のテスト`;
         if (
@@ -78,19 +81,27 @@ export function TestList()
                 { label: "キャンセル", value: "no" },
             ])) !== "ok"
         )
+        {
             return;
+        }
         setBusy(true);
         const r = await controller.handleRequest("G011", "deleteTest", { testIds: targets });
         setBusy(false);
-        if (r.error) return toast(r.error);
+        if (r.error)
+        {
+            return toast(r.error);
+        }
         setChecked([]);
-        if (sel && targets.includes(sel)) setSel(null);
+        if (sel && targets.includes(sel))
+        {
+            setSel(null);
+        }
         await reload();
         toast(targets.length === 1 ? "テストを削除しました" : `${targets.length} 件のテストを削除しました`);
     };
     return (
         <Shell
-            center={
+            center={(
                 <>
                     <div className="ltop">
                         <div className="folders">
@@ -115,7 +126,11 @@ export function TestList()
                                     />
                                     すべて選択
                                 </label>
-                                <span className="mute">{rows.length} 件</span>
+                                <span className="mute">
+                                    {rows.length}
+                                    {" "}
+                                    件
+                                </span>
                                 <span className="sp" />
                                 <label className="mute" htmlFor="tsort">
                                     並び順
@@ -124,7 +139,8 @@ export function TestList()
                                     id="tsort"
                                     className="inp sel"
                                     value={sort}
-                                    onChange={e => {
+                                    onChange={(e) =>
+                                    {
                                         const v = e.target.value as TestSort;
                                         setSort(v);
                                         saveSort(v);
@@ -156,9 +172,12 @@ export function TestList()
                                 />
                                 <div className="tname">
                                     <span>
-                                        {i.itemName}-{ymd(t.createdAt)}
+                                        {i.itemName}
+                                        -
+                                        {ymd(t.createdAt)}
                                     </span>
-                                    {(() => {
+                                    {(() =>
+                                    {
                                         const info = `${KIND[t.testType]}・${t.questions.length}問・作成 ${fmt(t.createdAt)}・最後に解いた ${fmt(t.lastTakenAt)}`;
                                         return (
                                             <small className="mute" title={info}>
@@ -167,7 +186,8 @@ export function TestList()
                                         );
                                     })()}
                                 </div>
-                                {(() => {
+                                {(() =>
+                                {
                                     const sc = lastScore(t);
                                     return (
                                         sc && (
@@ -175,7 +195,11 @@ export function TestList()
                                                 className={"tscore" + (sc.ok === sc.total ? " full" : "")}
                                                 title={`第${sc.attemptNo}回の結果`}
                                             >
-                                                前回 {sc.ok}/{sc.total}
+                                                前回
+                                                {" "}
+                                                {sc.ok}
+                                                /
+                                                {sc.total}
                                             </span>
                                         )
                                     );
@@ -212,7 +236,7 @@ export function TestList()
                         </button>
                     </div>
                 </>
-            }
+            )}
         />
     );
 }

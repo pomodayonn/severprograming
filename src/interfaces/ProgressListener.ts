@@ -6,6 +6,6 @@
 // ・画像：Tesseract.js が知らせる 0〜1 の進み具合 × 100
 // ・PDF ：（終わったページ数 + 今のページの進み具合）÷ 全ページ数 × 100
 export interface ProgressListener {
-  /** 進むたびに呼ばれる（percent は 0〜100 の整数） */
-  onProgress(percent: number): void;
+    /** 進むたびに呼ばれる（percent は 0〜100 の整数） */
+    onProgress(percent: number): void;
 }

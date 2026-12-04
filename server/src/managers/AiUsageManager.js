@@ -16,36 +16,42 @@
 export const DAILY_LIMIT = 20; // 1日に使えるAIの回数（上の★を読んでから変えること）
 
 /** 日本時間の今日の日付を "YYYY-MM-DD" で返す（sv-SE の書式がちょうどこの形） */
-export function todayJst(now = new Date()) {
-  return now.toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
+export function todayJst(now = new Date())
+{
+    return now.toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
 }
 
-export class AiUsageManager {
-  /** @param {import("../dao/AiUsageDAO.js").AiUsageDAO} aiUsageDAO */
-  constructor(aiUsageDAO) {
-    this.aiUsageDAO = aiUsageDAO;
-  }
+export class AiUsageManager
+{
+    /** @param {import("../dao/AiUsageDAO.js").AiUsageDAO} aiUsageDAO */
+    constructor(aiUsageDAO)
+    {
+        this.aiUsageDAO = aiUsageDAO;
+    }
 
-  /** 今日あと何回使えるか */
-  async getRemaining(studentId) {
-    const usage = await this.aiUsageDAO.find(studentId, todayJst());
-    return Math.max(0, DAILY_LIMIT - usage.count);
-  }
+    /** 今日あと何回使えるか */
+    async getRemaining(studentId)
+    {
+        const usage = await this.aiUsageDAO.find(studentId, todayJst());
+        return Math.max(0, DAILY_LIMIT - usage.count);
+    }
 
-  /**
+    /**
    * AIを呼ぶ前に calls 回分を予約する。残りが足りなければ null。
    * 「残りを確かめる」と「足す」を DB の1文（AiUsageDAO.reserve）でやるので、
    * 同じ学生のリクエストがほぼ同時に来ても上限を超えない（Java の synchronized の代わりを DB がしてくれる）
    * @returns {Promise<{ useDate: string, remaining: number } | null>} 予約した日付（release で使う）と、予約したあとの残り回数
    */
-  async reserve(studentId, calls) {
-    const useDate = todayJst();
-    const count = await this.aiUsageDAO.reserve(studentId, useDate, calls, DAILY_LIMIT);
-    return count === null ? null : { useDate, remaining: Math.max(0, DAILY_LIMIT - count) };
-  }
+    async reserve(studentId, calls)
+    {
+        const useDate = todayJst();
+        const count = await this.aiUsageDAO.reserve(studentId, useDate, calls, DAILY_LIMIT);
+        return count === null ? null : { useDate, remaining: Math.max(0, DAILY_LIMIT - count) };
+    }
 
-  /** AIが失敗したとき、予約した分を戻す。useDate は reserve が返した日付（夜12時をまたいでも、予約した日の分を戻すため） */
-  async release(studentId, useDate, calls) {
-    await this.aiUsageDAO.release(studentId, useDate, calls);
-  }
+    /** AIが失敗したとき、予約した分を戻す。useDate は reserve が返した日付（夜12時をまたいでも、予約した日の分を戻すため） */
+    async release(studentId, useDate, calls)
+    {
+        await this.aiUsageDAO.release(studentId, useDate, calls);
+    }
 }

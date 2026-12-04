@@ -15,28 +15,37 @@ export { SEND_LIMIT };
  * 画面にそのまま出せる文を持ったエラー。各 Manager のエラー（AccountError・SubjectError など）はこれを継承する。
  * Controller は AppError なら message を画面に出し、それ以外は「うまくいきませんでした」にする
  */
-export class AppError extends Error {}
+export class AppError extends Error
+{}
 
 /** SyncManager のうち、保存したあとに呼ぶ部分 */
 export interface ChangePusher {
-  pushChanges(): Promise<void>;
+    pushChanges(): Promise<void>;
 }
 
 /** 新しいID（科目・学習項目・ノート・テストなど）。作り方は lib/logic.ts の newId 1か所だけ */
 export { newId };
 
 /** 保存したあとにアカウントへ送る。同期の失敗は保存の失敗にしない（端末には保存済みで、次回また送る） */
-export async function pushQuietly(sync: ChangePusher | null): Promise<void> {
-  try {
-    await sync?.pushChanges();
-  } catch {
+export async function pushQuietly(sync: ChangePusher | null): Promise<void>
+{
+    try
+    {
+        await sync?.pushChanges();
+    }
+    catch
+    {
     /* 次回送る */
-  }
+    }
 }
 
 /** 名前を確認する。前後の空白を取って1〜50文字。だめなら Err（各 Manager のエラー）を投げる */
-export function checkName(name: string, label: string, Err: new (message: string) => AppError): string {
-  const err = nameError(name, label); // ルールは lib/logic.ts の nameError（画面のポップアップと同じ）
-  if (err) throw new Err(err);
-  return name.trim();
+export function checkName(name: string, label: string, Err: new (message: string) => AppError): string
+{
+    const err = nameError(name, label); // ルールは lib/logic.ts の nameError（画面のポップアップと同じ）
+    if (err)
+    {
+        throw new Err(err);
+    }
+    return name.trim();
 }

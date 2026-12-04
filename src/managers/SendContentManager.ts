@@ -5,9 +5,11 @@
 import type { SendContent } from "../beans/SendContent";
 import { splitAiText } from "../lib/logic";
 
-export class SendContentManager {
-  /** なるべく改行の位置で文章を分割する */
-  split(content: SendContent): string[] {
-    return splitAiText(content.text);
-  }
+export class SendContentManager
+{
+    /** なるべく改行の位置で文章を分割する */
+    split(content: SendContent): string[]
+    {
+        return splitAiText(content.text);
+    }
 }

@@ -40,29 +40,38 @@ export function TestResult()
     const operation = useScreenOperation(() => isCurrentView(route, account));
     const { busy } = operation;
     // 問題と受験履歴は同じTestスナップショットから読む。
-    useEffect(() => {
-        if (!test) return;
+    useEffect(() =>
+    {
+        if (!test)
+        {
+            return;
+        }
         const a = attemptsOf(test);
         setAttemptId(cur => (a.some(x => x.attemptId === cur) ? cur : (a[a.length - 1]?.attemptId ?? "")));
     }, [test]);
-    if (!test) return <Redirect to={{ s: "G003" }} />;
+    if (!test)
+    {
+        return <Redirect to={{ s: "G003" }} />;
+    }
     const qs = questionsOf(test),
         list = route.mode === "list",
         base = { subjectId: route.subjectId, itemId: route.itemId };
     const q = qs.find(x => x.questionId === selectedQuestion) ?? qs[0];
     if (!q)
+    {
         return (
             <Shell
-                center={
+                center={(
                     <>
                         <p className="err">表示できる問題がありません。</p>
                         <button className="btn line" onClick={() => go({ s: "G011", ...base })}>
                             テスト一覧へ戻る
                         </button>
                     </>
-                }
+                )}
             />
         );
+    }
     const idx = qs.indexOf(q);
     const atts = attemptsOf(test);
     const att = atts.find(a => a.attemptId === attemptId) ?? atts[atts.length - 1];
@@ -78,7 +87,10 @@ export function TestResult()
     const run = async (work: (token: symbol) => Promise<void>, ai = false, waiting = "") =>
     {
         const token = operation.begin();
-        if (token === null) return;
+        if (token === null)
+        {
+            return;
+        }
         setWait(waiting);
         setMsg("");
         try
@@ -88,28 +100,52 @@ export function TestResult()
         catch
         {
             if (operation.active(token))
+            {
                 setMsg("処理結果を確認できませんでした。最新の内容を確認してから再試行してください。");
+            }
         }
         finally
         {
-            if (ai && operation.active(token)) void refresh();
+            if (ai && operation.active(token))
+            {
+                void refresh();
+            }
             operation.finish(token);
         }
     };
     const expl = async () =>
     {
-        if (q.explanation || busy) return;
-        if (remaining !== null && remaining < 1) return setMsg("本日のAI利用上限に達しました");
-        if (!online) return setMsg("オフラインです。AI解説の作成には接続が必要です。");
+        if (q.explanation || busy)
+        {
+            return;
+        }
+        if (remaining !== null && remaining < 1)
+        {
+            return setMsg("本日のAI利用上限に達しました");
+        }
+        if (!online)
+        {
+            return setMsg("オフラインです。AI解説の作成には接続が必要です。");
+        }
         await run(
-            async token => {
+            async (token) =>
+            {
                 const r = await controller.handleRequest("G010", "explain", {
                     testId: test.testId,
                     questionId: q.questionId,
                 });
-                if (!r.error) addLocalUsage(1);
-                if (!operation.active(token)) return;
-                if (r.error) return setMsg(r.error);
+                if (!r.error)
+                {
+                    addLocalUsage(1);
+                }
+                if (!operation.active(token))
+                {
+                    return;
+                }
+                if (r.error)
+                {
+                    return setMsg(r.error);
+                }
                 await reload();
             },
             true,
@@ -119,7 +155,10 @@ export function TestResult()
     const open = (f: Fix) =>
     {
         const basis = targetFor(f);
-        if (basis === null) return setMsg(RESULT_EDIT_CHANGED);
+        if (basis === null)
+        {
+            return setMsg(RESULT_EDIT_CHANGED);
+        }
         setFix(f);
         setEditTarget(basis);
         setMsg("");
@@ -148,15 +187,21 @@ export function TestResult()
     };
     const saveFix = async () =>
     {
-        if (!fix || busy) return;
+        if (!fix || busy)
+        {
+            return;
+        }
         if (
             editTarget === null ||
             editTarget !== targetFor(fix) ||
             (fix === "question" && !essay) ||
             (fix === "answer" && !canAnswer)
         )
+        {
             return setMsg("編集対象が変わりました。編集を開き直してください。");
-        await run(async token => {
+        }
+        await run(async (token) =>
+        {
             if (
                 fix === "question" &&
                 atts.length &&
@@ -168,36 +213,62 @@ export function TestResult()
                     ],
                 )) !== "ok"
             )
+            {
                 return;
-            if (!operation.active(token)) return;
+            }
+            if (!operation.active(token))
+            {
+                return;
+            }
             const p = { testId: test.testId, questionId: q.questionId, basis: editTarget };
             const r =
                 fix === "question"
                     ? await controller.handleRequest("G010", "editQuestion", { ...p, question: f1, modelAnswer: f2 })
                     : fix === "answer"
-                      ? await controller.handleRequest("G010", "editAnswer", {
-                            ...p,
-                            attemptId: att?.attemptId ?? "",
-                            answer: f1,
-                        })
-                      : await controller.handleRequest("G010", "editExplanation", { ...p, explanation: f1 });
-            if (!operation.active(token)) return;
-            if (r.error) return setMsg(r.error);
+                        ? await controller.handleRequest("G010", "editAnswer", {
+                                ...p,
+                                attemptId: att?.attemptId ?? "",
+                                answer: f1,
+                            })
+                        : await controller.handleRequest("G010", "editExplanation", { ...p, explanation: f1 });
+            if (!operation.active(token))
+            {
+                return;
+            }
+            if (r.error)
+            {
+                return setMsg(r.error);
+            }
             await reload();
-            if (!operation.active(token)) return;
+            if (!operation.active(token))
+            {
+                return;
+            }
             close();
             toast("端末に変更を保存しました");
         });
     };
     const aiFix = async () =>
     {
-        if (busy || (fix !== "question" && fix !== "expl")) return;
+        if (busy || (fix !== "question" && fix !== "expl"))
+        {
+            return;
+        }
         if (editTarget === null || editTarget !== targetFor(fix) || (fix === "question" && !essay))
+        {
             return setMsg("編集対象が変わりました。編集を開き直してください。");
-        if (remaining !== null && remaining < 1) return setMsg("本日のAI利用上限に達しました");
-        if (!online) return setMsg("オフラインです。AIでの再生成には接続が必要です。");
+        }
+        if (remaining !== null && remaining < 1)
+        {
+            return setMsg("本日のAI利用上限に達しました");
+        }
+        if (!online)
+        {
+            return setMsg("オフラインです。AIでの再生成には接続が必要です。");
+        }
         await run(
-            async token => {
+            async (token) =>
+            {
                 if (
                     fix === "question" &&
                     atts.length &&
@@ -209,18 +280,35 @@ export function TestResult()
                         ],
                     )) !== "ok"
                 )
+                {
                     return;
-                if (!operation.active(token)) return;
+                }
+                if (!operation.active(token))
+                {
+                    return;
+                }
                 const p = { testId: test.testId, questionId: q.questionId, extra, basis: editTarget };
                 const r =
                     fix === "question"
                         ? await controller.handleRequest("G010", "regenerateQuestion", p)
                         : await controller.handleRequest("G010", "regenerateExplanation", p);
-                if (!r.error) addLocalUsage(1);
-                if (!operation.active(token)) return;
-                if (r.error) return setMsg(r.error);
+                if (!r.error)
+                {
+                    addLocalUsage(1);
+                }
+                if (!operation.active(token))
+                {
+                    return;
+                }
+                if (r.error)
+                {
+                    return setMsg(r.error);
+                }
                 await reload();
-                if (!operation.active(token)) return;
+                if (!operation.active(token))
+                {
+                    return;
+                }
                 close();
                 toast("AIで再生成し、端末に保存しました");
             },
@@ -232,7 +320,7 @@ export function TestResult()
     const okCount = score?.ok ?? null;
     return (
         <Shell
-            right={
+            right={(
                 <>
                     <div className="box" style={{ marginTop: 0 }}>
                         <h3>結果の編集</h3>
@@ -266,7 +354,8 @@ export function TestResult()
                                     disabled={busy || !canAnswer}
                                     onChange={() => open("answer")}
                                 />
-                                自分の解答{att ? `（第${att.attemptNo}回）` : ""}
+                                自分の解答
+                                {att ? `（第${att.attemptNo}回）` : ""}
                             </label>
                             <label className="ck">
                                 <input
@@ -338,14 +427,19 @@ export function TestResult()
                         </div>
                     )}
                 </>
-            }
-            center={
+            )}
+            center={(
                 <>
                     <div className="row">
                         <h2 style={{ margin: 0 }}>結果</h2>
                         {okCount !== null && (
                             <b>
-                                {okCount} / {qs.length} 問正解
+                                {okCount}
+                                {" "}
+                                /
+                                {qs.length}
+                                {" "}
+                                問正解
                             </b>
                         )}
                         {okCount !== null && qs.length > 0 && (
@@ -362,8 +456,8 @@ export function TestResult()
                             {att
                                 ? `　第${att.attemptNo}回　${fmt(att.takenAt)}`
                                 : list
-                                  ? `　最後に解いた日時 ${fmt(test.lastTakenAt)}`
-                                  : ""}
+                                    ? `　最後に解いた日時 ${fmt(test.lastTakenAt)}`
+                                    : ""}
                         </span>
                         {atts.length > 1 && (
                             <select
@@ -371,7 +465,8 @@ export function TestResult()
                                 style={{ width: "auto", display: "inline-block", margin: 0 }}
                                 disabled={busy}
                                 value={att?.attemptId ?? ""}
-                                onChange={e => {
+                                onChange={(e) =>
+                                {
                                     setAttemptId(e.target.value);
                                     close();
                                 }}
@@ -379,7 +474,11 @@ export function TestResult()
                             >
                                 {atts.map(a => (
                                     <option key={a.attemptId} value={a.attemptId}>
-                                        第{a.attemptNo}回（{fmt(a.takenAt)}）
+                                        第
+                                        {a.attemptNo}
+                                        回（
+                                        {fmt(a.takenAt)}
+                                        ）
                                     </option>
                                 ))}
                             </select>
@@ -396,7 +495,8 @@ export function TestResult()
                         </p>
                     )}
                     <div className="qtabs" style={{ marginTop: 8 }}>
-                        {qs.map((x, i) => {
+                        {qs.map((x, i) =>
+                        {
                             const r = scored && att ? history?.get(x.questionId)?.correct : undefined;
                             return (
                                 <button
@@ -407,13 +507,17 @@ export function TestResult()
                                         (r === true ? " okb" : r === false ? " ngb" : "")
                                     }
                                     disabled={busy}
-                                    onClick={() => {
+                                    onClick={() =>
+                                    {
                                         setSelectedQuestion(x.questionId);
                                         close();
                                     }}
                                     aria-label={`第${i + 1}問${r === true ? "（正解）" : r === false ? "（不正解）" : ""}`}
                                 >
-                                    第{i + 1}問{r === true ? " ○" : r === false ? " ×" : ""}
+                                    第
+                                    {i + 1}
+                                    問
+                                    {r === true ? " ○" : r === false ? " ×" : ""}
                                 </button>
                             );
                         })}
@@ -462,7 +566,9 @@ export function TestResult()
                                     </>
                                 )}
                                 <div className="mute">
-                                    本日のAI利用：{label}{" "}
+                                    本日のAI利用：
+                                    {label}
+                                    {" "}
                                     {status === "error" && (
                                         <button className="btn sm line" disabled={busy} onClick={() => void refresh()}>
                                             再取得
@@ -487,7 +593,7 @@ export function TestResult()
                         </button>
                     </div>
                 </>
-            }
+            )}
         />
     );
 }

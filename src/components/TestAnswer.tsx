@@ -20,7 +20,8 @@ export function TestAnswer()
 {
     const { tests, reload, route, nav, ask, account } = useApp();
     // 更新で問題や選択肢が入れ替わっても、入力中の解答を別の問題へ対応付けない。
-    const [test] = useState(() => {
+    const [test] = useState(() =>
+    {
         const initial = tests.find(t => t.testId === route.testId);
         return initial ? structuredClone(initial) : undefined;
     });
@@ -30,9 +31,11 @@ export function TestAnswer()
     const [busy, setBusy] = useState(false);
     const submitting = useRef(false);
     const active = useRef(true);
-    useEffect(() => {
+    useEffect(() =>
+    {
         active.current = true;
-        return () => {
+        return () =>
+        {
             active.current = false;
         };
     }, []);
@@ -47,11 +50,15 @@ export function TestAnswer()
     const graded = test?.testType === TestType.MEANING_TO_TERM;
     const choices = useMemo(() => (essay ? [] : wordChoices(pool, idx, graded)), [essay, idx, pool, graded]);
     // キーボード：Enter＝次の問題（記述・入力欄の中では Ctrl＋Enter）、1〜4＝選択肢を選ぶ、← →＝前・次の問題
-    useEffect(() => {
+    useEffect(() =>
+    {
         const onKey = (e: KeyboardEvent) =>
         {
             const k = keys.current;
-            if (!k || submitting.current || e.isComposing || e.repeat || document.querySelector(".ov")) return; // 確認ダイアログが出ている間は何もしない
+            if (!k || submitting.current || e.isComposing || e.repeat || document.querySelector(".ov"))
+            {
+                return;
+            } // 確認ダイアログが出ている間は何もしない
             const typing = e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement;
             if (e.key === "Enter" && (!typing || !k.essay || e.ctrlKey || e.metaKey))
             {
@@ -59,22 +66,39 @@ export function TestAnswer()
                 k.next();
                 return;
             }
-            if (typing) return;
-            if (/^[1-4]$/.test(e.key)) k.choose(Number(e.key) - 1);
-            else if (e.key === "ArrowRight") k.next();
-            else if (e.key === "ArrowLeft") k.prev();
+            if (typing)
+            {
+                return;
+            }
+            if (/^[1-4]$/.test(e.key))
+            {
+                k.choose(Number(e.key) - 1);
+            }
+            else if (e.key === "ArrowRight")
+            {
+                k.next();
+            }
+            else if (e.key === "ArrowLeft")
+            {
+                k.prev();
+            }
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
     }, []);
-    useEffect(() => {
+    useEffect(() =>
+    {
         box.current?.focus();
     }, [idx, kb]); // 問題が変わったら、入力欄にすぐ打てるようにする
-    if (!test || account?.studentId !== test.studentId) return <Redirect to={{ s: "G003" }} />;
+    if (!test || account?.studentId !== test.studentId)
+    {
+        return <Redirect to={{ s: "G003" }} />;
+    }
     if (!qs.length)
+    {
         return (
             <Shell
-                center={
+                center={(
                     <>
                         <p>出題できる問題がありません。</p>
                         <button
@@ -84,13 +108,17 @@ export function TestAnswer()
                             テスト一覧へ
                         </button>
                     </>
-                }
+                )}
             />
         );
+    }
     const base = { subjectId: route.subjectId, itemId: route.itemId };
     const done = async () =>
     {
-        if (submitting.current) return;
+        if (submitting.current)
+        {
+            return;
+        }
         submitting.current = true;
         setBusy(true);
         try
@@ -103,29 +131,49 @@ export function TestAnswer()
                     { label: "戻る", value: "no" },
                 ])) !== "ok"
             )
+            {
                 return;
-            if (!active.current) return;
+            }
+            if (!active.current)
+            {
+                return;
+            }
             const r = await controller.handleRequest("G009", "submit", {
                 testId: test.testId,
                 answers: [...ans],
                 basis: test,
             });
-            if (!active.current) return;
-            if (r.error) return toast(r.error);
+            if (!active.current)
+            {
+                return;
+            }
+            if (r.error)
+            {
+                return toast(r.error);
+            }
             await reload();
-            if (active.current) nav({ s: "G010", ...base, testId: test.testId, mode: retry ? "retry" : "new" });
+            if (active.current)
+            {
+                nav({ s: "G010", ...base, testId: test.testId, mode: retry ? "retry" : "new" });
+            }
         }
         finally
         {
             submitting.current = false;
-            if (active.current) setBusy(false);
+            if (active.current)
+            {
+                setBusy(false);
+            }
         }
     };
     // 11/17：前は「保存」ボタンがあったが、途中の答えは保存されないのに「保存したよ」と出て紛らわしかったので、
     // 「中断する」1つにまとめた。途中の答えは保存されないことをはっきり伝えて、戻る先を選んでもらう
     const quit = async () =>
     {
-        if (submitting.current) return;
+        if (submitting.current)
+        {
+            return;
+        }
         const answered = ans.filter(a => a.trim()).length;
         const v = await ask(
             `テストを中断しますか。${answered ? `答えた ${answered} 問の答えは保存されません。` : ""}あとで「テスト一覧」の「解き直し」から、もう一度解けます`,
@@ -135,47 +183,80 @@ export function TestAnswer()
                 { label: "学習画面へ", value: "study" },
             ],
         );
-        if (v === "list") nav({ s: "G011", ...base });
-        else if (v === "study") nav({ s: "G004", ...base });
+        if (v === "list")
+        {
+            nav({ s: "G011", ...base });
+        }
+        else if (v === "study")
+        {
+            nav({ s: "G004", ...base });
+        }
     };
     const set = (v: string) =>
     {
-        if (!submitting.current) setAns(prev => prev.map((a, i) => (i === idx ? v : a)));
+        if (!submitting.current)
+        {
+            setAns(prev => prev.map((a, i) => (i === idx ? v : a)));
+        }
     };
     // 11/17：次の問題へ進む方法を分かりやすく（ボタン・Enter キー・1〜4 キー）
     const last = idx === qs.length - 1;
     const next = () =>
     {
-        if (submitting.current) return;
-        if (last) void done();
-        else setIdx(idx + 1);
+        if (submitting.current)
+        {
+            return;
+        }
+        if (last)
+        {
+            void done();
+        }
+        else
+        {
+            setIdx(idx + 1);
+        }
     };
     const prev = () =>
     {
-        if (!submitting.current && idx > 0) setIdx(idx - 1);
+        if (!submitting.current && idx > 0)
+        {
+            setIdx(idx - 1);
+        }
     };
     keys.current = {
         next,
         prev,
-        choose: (n: number) => {
-            if (!kb && choices[n]) set(choices[n]);
+        choose: (n: number) =>
+        {
+            if (!kb && choices[n])
+            {
+                set(choices[n]);
+            }
         },
         essay,
     };
     return (
         <Shell
-            right={
+            right={(
                 <>
                     <div className="col">
                         {qs.map((q, i) => (
                             <div
                                 key={q.questionId}
                                 className={"qn" + (i === idx ? " on" : "")}
-                                onClick={() => {
-                                    if (!submitting.current) setIdx(i);
+                                onClick={() =>
+                                {
+                                    if (!submitting.current)
+                                    {
+                                        setIdx(i);
+                                    }
                                 }}
                             >
-                                <i />第{i + 1}問{ans[i].trim() ? "　✓" : ""}
+                                <i />
+                                第
+                                {i + 1}
+                                問
+                                {ans[i].trim() ? "　✓" : ""}
                             </div>
                         ))}
                     </div>
@@ -184,15 +265,24 @@ export function TestAnswer()
                         {busy ? "保存中…" : "解答を提出"}
                     </button>
                 </>
-            }
-            center={
+            )}
+            center={(
                 <>
                     <div className="mute">
                         {KIND[test.testType]}
-                        {retry ? "（解き直し・新しい受験履歴に保存）" : ""}　問 {idx + 1} / {qs.length}
+                        {retry ? "（解き直し・新しい受験履歴に保存）" : ""}
+　問
+                        {idx + 1}
+                        {" "}
+                        /
+                        {qs.length}
                     </div>
                     <div className="vbox" style={{ marginTop: 6 }}>
-                        <h3>第{idx + 1}問</h3>
+                        <h3>
+                            第
+                            {idx + 1}
+                            問
+                        </h3>
                         <div style={{ fontSize: 17 }}>{qs[idx].questionText}</div>
                         {!kb && choices.length > 0 && (
                             <div className="choices">
@@ -203,7 +293,8 @@ export function TestAnswer()
                                         disabled={busy}
                                         onClick={() => set(c)}
                                     >
-                                        選択肢{i + 1}
+                                        選択肢
+                                        {i + 1}
                                         <br />
                                         <small>{c}</small>
                                     </button>
@@ -241,7 +332,8 @@ export function TestAnswer()
                                     ? mod("Enter")
                                     : "Enter"
                                 : `${choices.length > 1 ? `1〜${choices.length}` : "1"} キーで選んで Enter`}
-                            で{last ? "提出" : "次の問題へ"}
+                            で
+                            {last ? "提出" : "次の問題へ"}
                         </div>
                     </div>
                     <div className="bar2">
@@ -257,7 +349,7 @@ export function TestAnswer()
                         )}
                     </div>
                 </>
-            }
+            )}
         />
     );
 }

@@ -183,6 +183,7 @@ export class Controller
         this.materialDAO,
         this.syncManager,
     );
+
     readonly subjectManager = new SubjectManager(this.subjectDAO, this.itemManager, this.syncManager);
     readonly materialManager = new MaterialManager(this.materialDAO); // 11/21（福山）：資料と文字起こし
 
@@ -190,9 +191,13 @@ export class Controller
     {
         // 11/17：オフラインから戻ったら、その間に保存した分をアカウント（Neon）に送る
         if (typeof window !== "undefined")
-            window.addEventListener("online", () => {
-                void this.syncManager.pushChanges().catch(() => {});
+        {
+            window.addEventListener("online", () =>
+            {
+                void this.syncManager.pushChanges().catch(() =>
+                {});
             });
+        }
     }
 
     /**
@@ -203,10 +208,12 @@ export class Controller
     {
         this.syncManager.setNoteConflictListener(listener);
     }
+
     /** まだどちらにするか選んでいないノートがあれば、知らせ直してもらう（ログインしたとき・ページを開き直したとき） */
     async checkPendingNoteConflicts(): Promise<void>
     {
-        await this.syncManager.notifyPendingConflicts().catch(() => {});
+        await this.syncManager.notifyPendingConflicts().catch(() =>
+        {});
     }
 
     /**
@@ -284,7 +291,10 @@ export class Controller
                 // ---- G004 学習画面（資料）・G005 資料表示・G006 文字起こし修正（11/21 福山：MaterialManager） ----
                 case "G004:uploadMaterial": {
                     // 「＋ 資料の追加」：ファイルは extra.file。保存した資料を返す（文字起こしは続けて G004:transcribe）
-                    if (!extra.file) return { error: "ファイルを選んでください" };
+                    if (!extra.file)
+                    {
+                        return { error: "ファイルを選んでください" };
+                    }
                     return { data: await this.materialManager.upload(p("G004:uploadMaterial").itemId, extra.file) };
                 }
                 case "G004:transcribe": {
@@ -292,7 +302,8 @@ export class Controller
                     return {
                         data: await this.materialManager.transcribe(
                             p("G004:transcribe").materialId,
-                            extra.listener ?? { onProgress: () => {} },
+                            extra.listener ?? { onProgress: () =>
+                            {} },
                         ),
                     };
                 }
@@ -365,7 +376,9 @@ export class Controller
                     // 解答：初回も解き直しも、新しい受験として保存して採点する
                     const { testId, answers, basis } = p("G009:submit");
                     if (!basis || basis.testId !== testId)
+                    {
                         throw new AppError("出題時の問題情報がありません。テストを開き直してください");
+                    }
                     return { data: await this.testManager.submitAnswers(testId, answers, basis) }; // 保存した受験（Attempt）
                 }
                 // ---- G010 テスト結果 ----
@@ -437,7 +450,9 @@ export class Controller
             {
                 const { clearLocal = false, force = false } = (params ?? {}) as LogoutParams;
                 if ((await this.accountManager.logout(clearLocal, force)) === "unsent")
+                {
                     return { data: { unsent: true } };
+                }
                 return { next: "G001", student: null };
             }
             return { error: `まだ作っていない操作です（${key}）` };
@@ -445,8 +460,14 @@ export class Controller
         catch (e)
         {
             // Manager のエラー（AppError）は文をそのまま画面に出す
-            if (e instanceof ApiError) return { error: errorText(e) }; // AIのサーバーのエラー（回数切れ・長すぎるなど）
-            if (!(e instanceof AppError)) console.error(`[Controller] ${key} で思いがけないエラー:`, e); // 11/23：原因を追えるように中身を残す
+            if (e instanceof ApiError)
+            {
+                return { error: errorText(e) };
+            } // AIのサーバーのエラー（回数切れ・長すぎるなど）
+            if (!(e instanceof AppError))
+            {
+                console.error(`[Controller] ${key} で思いがけないエラー:`, e);
+            } // 11/23：原因を追えるように中身を残す
             return { error: e instanceof AppError ? e.message : "うまくいきませんでした。時間をおいて試してください" };
         }
     }

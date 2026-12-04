@@ -16,6 +16,9 @@ createRoot(document.getElementById("root")!).render(
 );
 // PWA：本番(https)のときだけサービスワーカーを登録
 if ("serviceWorker" in navigator && import.meta.env.PROD)
-    navigator.serviceWorker.register("/sw.js").catch(() => {
-        /* 未対応 */
+{
+    navigator.serviceWorker.register("/sw.js").catch(() =>
+    {
+    /* 未対応 */
     });
+}

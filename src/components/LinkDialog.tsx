@@ -40,17 +40,23 @@ export function LinkDialog({ item, items, prerequisites, onClose, onSave }: Prop
     // React の再描画を待たずに重複保存を防止する。
     const saving = useRef(false);
     // 保存中はダイアログを閉じない。
-    const close = useCallback(() => {
-        if (saving.current) return;
+    const close = useCallback(() =>
+    {
+        if (saving.current)
+        {
+            return;
+        }
         onClose();
     }, [onClose]);
     const others = useMemo(() => byName(items.filter(i => i.itemId !== item.itemId)), [items, item.itemId]);
     const shown = others.filter(i => nameHas(i.itemName, q));
     const nameOf = (id: string) => items.find(i => i.itemId === id)?.itemName ?? "";
-    useEffect(() => {
+    useEffect(() =>
+    {
         search.current?.focus();
     }, []);
-    useEffect(() => {
+    useEffect(() =>
+    {
         const onKey = (e: KeyboardEvent) =>
         {
             if (e.key === "Escape")
@@ -60,14 +66,18 @@ export function LinkDialog({ item, items, prerequisites, onClose, onSave }: Prop
             }
         };
         window.addEventListener("keydown", onKey);
-        return () => {
+        return () =>
+        {
             window.removeEventListener("keydown", onKey);
         };
     }, [close]);
     /** 同じ学習項目は前・次の片方にしか入れない */
     const flip = (id: string, side: Side) =>
     {
-        if (saving.current) return;
+        if (saving.current)
+        {
+            return;
+        }
         setErr("");
         const on = (side === "before" ? before : after).includes(id);
         const drop = (xs: string[]) => xs.filter(x => x !== id);
@@ -85,7 +95,10 @@ export function LinkDialog({ item, items, prerequisites, onClose, onSave }: Prop
     /** つながりを保存する */
     const ok = async () =>
     {
-        if (saving.current) return;
+        if (saving.current)
+        {
+            return;
+        }
         saving.current = true;
         setBusy(true);
         setErr("");
@@ -111,7 +124,8 @@ export function LinkDialog({ item, items, prerequisites, onClose, onSave }: Prop
     return (
         <div
             className="ov"
-            onMouseDown={e => {
+            onMouseDown={(e) =>
+            {
                 if (e.target === e.currentTarget)
                 {
                     close();
@@ -119,14 +133,24 @@ export function LinkDialog({ item, items, prerequisites, onClose, onSave }: Prop
             }}
         >
             <div className="dlg links" role="dialog" aria-busy={busy} aria-label={`「${item.itemName}」のつながり`}>
-                <h3>「{item.itemName}」のつながり</h3>
+                <h3>
+                    「
+                    {item.itemName}
+                    」のつながり
+                </h3>
                 <p className="mute">関連図の矢印は「先に学ぶ → あとで学ぶ」の向きです。</p>
                 <div className="lkflow" aria-live="polite">
-                    <span className="lkb">前に学ぶ：{list(before)}</span>
+                    <span className="lkb">
+                        前に学ぶ：
+                        {list(before)}
+                    </span>
                     <span className="lka">→</span>
                     <b>{item.itemName}</b>
                     <span className="lka">→</span>
-                    <span className="lkn">次に学ぶ：{list(after)}</span>
+                    <span className="lkn">
+                        次に学ぶ：
+                        {list(after)}
+                    </span>
                 </div>
                 <input
                     ref={search}
@@ -208,7 +232,8 @@ function LinkRow({
                     onClick={() => onFlip("before")}
                     title={`「${name}」を「${current}」より先に学ぶ`}
                 >
-                    {b ? "✓ " : ""}前
+                    {b ? "✓ " : ""}
+                    前
                 </button>
             </span>
             <span role="cell">
@@ -219,7 +244,8 @@ function LinkRow({
                     onClick={() => onFlip("after")}
                     title={`「${name}」を「${current}」のあとに学ぶ`}
                 >
-                    {a ? "✓ " : ""}次
+                    {a ? "✓ " : ""}
+                    次
                 </button>
             </span>
         </div>

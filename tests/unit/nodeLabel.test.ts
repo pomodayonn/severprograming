@@ -3,7 +3,8 @@
 import { describe, expect, it } from "vitest";
 import { nodeLabel } from "../../src/lib/logic";
 
-describe("nodeLabel：関連図の丸の中の名前", () => {
+describe("nodeLabel：関連図の丸の中の名前", () =>
+{
     it("4文字までは1行のまま", () => expect(nodeLabel("光合成")).toEqual(["光合成"]));
     it("ちょうど4文字も1行", () => expect(nodeLabel("細胞分裂")).toEqual(["細胞分裂"]));
     it("5〜8文字は半分で2行に分ける", () => expect(nodeLabel("植物のつくり")).toEqual(["植物の", "つくり"]));
