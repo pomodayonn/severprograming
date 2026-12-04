@@ -50,18 +50,24 @@ export class ApiError extends Error {
 /** 画面に出すエラー文。ApiError 以外（仮のAIの失敗など）は AI_UNAVAILABLE の文にする */
 export const errorText = (e: unknown) => (e instanceof ApiError ? e.message : TEXT.AI_UNAVAILABLE);
 
-const byStatus = (s: number): ApiErrorCode =>
-  s === 401
-    ? "UNAUTHORIZED"
-    : s === 429
-      ? "LIMIT_EXCEEDED"
-      : s === 413
-        ? "TOO_LONG"
-        : s === 400
-          ? "BAD_REQUEST"
-          : s === 502 || s === 503
-            ? "AI_UNAVAILABLE"
-            : "SERVER";
+/** HTTP の番号からエラーの種類を決める（サーバーが code を返さなかったとき用） */
+function byStatus(s: number): ApiErrorCode {
+  switch (s) {
+    case 400:
+      return "BAD_REQUEST";
+    case 401:
+      return "UNAUTHORIZED";
+    case 413:
+      return "TOO_LONG";
+    case 429:
+      return "LIMIT_EXCEEDED";
+    case 502:
+    case 503:
+      return "AI_UNAVAILABLE";
+    default:
+      return "SERVER";
+  }
+}
 
 export async function request<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
   if (!API_URL) throw new ApiError("CONFIGURATION");
