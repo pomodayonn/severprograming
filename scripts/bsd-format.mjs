@@ -20,28 +20,34 @@ import ts from "typescript";
 const check = process.argv.includes("--check");
 const { files } = JSON.parse(readFileSync(new URL("./bsd/files.json", import.meta.url), "utf8"));
 
-/** 1. Biome で4字下げにした中身を返す（元のファイルは書きかえず、一時フォルダの写しを整形する。Biome は1回だけ呼ぶ） */
+/** 1. Biome で4字下げにした中身を返す（元のファイルは書きかえず、一時フォルダの写しを整形する。Biome は1回だけ呼ぶ）
+ *  途中で失敗しても、一時フォルダは finally でかならず消す */
 function biome4All(list)
 {
     const dir = mkdtempSync(join(tmpdir(), "bsd-"));
-    for (const f of list)
+    try
     {
-        mkdirSync(dirname(join(dir, f)), { recursive: true });
-        writeFileSync(join(dir, f), readFileSync(f, "utf8").replace(/\r\n/g, "\n"));
+        for (const f of list)
+        {
+            mkdirSync(dirname(join(dir, f)), { recursive: true });
+            writeFileSync(join(dir, f), readFileSync(f, "utf8").replace(/\r\n/g, "\n"));
+        }
+        const conf = resolve("scripts/bsd/bsd-biome.json");
+        const args = ["format", "--write", `--config-path=${conf}`, ...list];
+        // BIOME_BIN：npx を使わずに Biome を動かすとき（オフラインの確認用）
+        if (process.env.BIOME_BIN) execFileSync(process.env.BIOME_BIN, args, { cwd: dir, stdio: "pipe" });
+        else
+            execFileSync(process.platform === "win32" ? "npx.cmd" : "npx", ["--yes", "@biomejs/biome@2.3.8", ...args], {
+                cwd: dir,
+                stdio: "pipe",
+                shell: process.platform === "win32",
+            });
+        return new Map(list.map(f => [f, readFileSync(join(dir, f), "utf8")]));
     }
-    const conf = resolve("scripts/bsd/bsd-biome.json");
-    const args = ["format", "--write", `--config-path=${conf}`, ...list];
-    // BIOME_BIN：npx を使わずに Biome を動かすとき（オフラインの確認用）
-    if (process.env.BIOME_BIN) execFileSync(process.env.BIOME_BIN, args, { cwd: dir, stdio: "pipe" });
-    else
-        execFileSync(process.platform === "win32" ? "npx.cmd" : "npx", ["--yes", "@biomejs/biome@2.3.8", ...args], {
-            cwd: dir,
-            stdio: "pipe",
-            shell: process.platform === "win32",
-        });
-    const out = new Map(list.map(f => [f, readFileSync(join(dir, f), "utf8")]));
-    rmSync(dir, { recursive: true, force: true });
-    return out;
+    finally
+    {
+        rmSync(dir, { recursive: true, force: true });
+    }
 }
 
 /** 行の頭の空白（インデント） */
