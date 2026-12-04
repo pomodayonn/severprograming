@@ -56,14 +56,26 @@ function useEvent<S extends "G001" | "G002">(screen: S)
         [err, setErr] = useState("");
     const send = async <E extends EventOf<S>>(eventId: E, params?: ParamsOf<S, E>) =>
     {
-        if (busy) return;
+        if (busy)
+        {
+            return;
+        }
         setErr("");
         setBusy(true);
         const r: ControllerResult = await controller.handleRequest(screen, eventId, params);
         setBusy(false);
-        if (r.error) return setErr(r.error);
-        if (r.student) enter(r.student);
-        else if (r.next) nav({ s: r.next });
+        if (r.error)
+        {
+            return setErr(r.error);
+        }
+        if (r.student)
+        {
+            enter(r.student);
+        }
+        else if (r.next)
+        {
+            nav({ s: r.next });
+        }
     };
     return { busy, err, setErr, send };
 }
@@ -97,7 +109,8 @@ export function Login()
                 <input
                     type="email"
                     value={mail}
-                    onChange={e => {
+                    onChange={(e) =>
+                    {
                         setMail(e.target.value);
                         setErr("");
                     }}
@@ -109,7 +122,8 @@ export function Login()
                 <input
                     type="password"
                     value={pass}
-                    onChange={e => {
+                    onChange={(e) =>
+                    {
                         setPass(e.target.value);
                         setErr("");
                     }}
@@ -141,7 +155,8 @@ export function Register()
         [passConfirm, setPassConfirm] = useState("");
     const { busy, err, setErr, send } = useEvent("G002");
     const register = () => send("frastloginbutton", { mail, pass, passConfirm });
-    const clear = (f: (v: string) => void) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    const clear = (f: (v: string) => void) => (e: React.ChangeEvent<HTMLInputElement>) =>
+    {
         f(e.target.value);
         setErr("");
     };

@@ -10,30 +10,43 @@ import { LearningItem } from "../beans/LearningItem";
 import { now } from "../beans/DateTime";
 import { get, getAllBy, putTracked, deleteLearningItemTree } from "./idb";
 
-export class LearningItemDAO {
-  /** その科目の学習項目を、作った順に返す */
-  async findBySubject(subjectId: string): Promise<LearningItem[]> {
-    const rows = await getAllBy<LearningItem>("learningItems", "subjectId", subjectId);
-    return rows.map(r => new LearningItem(r)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  }
-  /** 学習項目を1つ返す（なければ null） */
-  async findById(itemId: string): Promise<LearningItem | null> {
-    const r = await get<LearningItem>("learningItems", itemId);
-    return r ? new LearningItem(r) : null;
-  }
-  /** 学習項目を追加する */
-  async insert(item: LearningItem): Promise<void> {
-    const t = now();
-    await putTracked("learningItems", new LearningItem({ ...item, createdAt: item.createdAt || t, updatedAt: t }));
-  }
-  /** 学習項目名を変える */
-  async updateName(itemId: string, name: string): Promise<void> {
-    const i = await get<LearningItem>("learningItems", itemId);
-    if (!i) return;
-    await putTracked("learningItems", new LearningItem({ ...i, itemName: name, updatedAt: now() })); // 11/23：ほかの保存と同じく beans で
-  }
-  /** 学習項目・関連行・資料本体・削除記録を同一トランザクションで処理する。 */
-  async delete(itemId: string): Promise<void> {
-    await deleteLearningItemTree(itemId);
-  }
+export class LearningItemDAO
+{
+    /** その科目の学習項目を、作った順に返す */
+    async findBySubject(subjectId: string): Promise<LearningItem[]>
+    {
+        const rows = await getAllBy<LearningItem>("learningItems", "subjectId", subjectId);
+        return rows.map(r => new LearningItem(r)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    }
+
+    /** 学習項目を1つ返す（なければ null） */
+    async findById(itemId: string): Promise<LearningItem | null>
+    {
+        const r = await get<LearningItem>("learningItems", itemId);
+        return r ? new LearningItem(r) : null;
+    }
+
+    /** 学習項目を追加する */
+    async insert(item: LearningItem): Promise<void>
+    {
+        const t = now();
+        await putTracked("learningItems", new LearningItem({ ...item, createdAt: item.createdAt || t, updatedAt: t }));
+    }
+
+    /** 学習項目名を変える */
+    async updateName(itemId: string, name: string): Promise<void>
+    {
+        const i = await get<LearningItem>("learningItems", itemId);
+        if (!i)
+        {
+            return;
+        }
+        await putTracked("learningItems", new LearningItem({ ...i, itemName: name, updatedAt: now() })); // 11/23：ほかの保存と同じく beans で
+    }
+
+    /** 学習項目・関連行・資料本体・削除記録を同一トランザクションで処理する。 */
+    async delete(itemId: string): Promise<void>
+    {
+        await deleteLearningItemTree(itemId);
+    }
 }

@@ -8,7 +8,8 @@ import type { FrameType } from "../../src/types";
 vi.mock("../../src/boundary/NeonAuthClient", () => ({
     neonAuthClient: { getAccessToken: vi.fn().mockResolvedValue("mock-token") },
 }));
-afterEach(() => {
+afterEach(() =>
+{
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
@@ -47,16 +48,20 @@ function serviceOf(...replies: string[])
         canAccept: () => true,
         send: vi.fn().mockResolvedValue(r),
     }));
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() =>
+    {});
+    vi.spyOn(console, "log").mockImplementation(() =>
+    {});
     return {
         providers,
         service: new AiService(providers, [{ name: "test", maxChars: 100000, providers: providers.map(p => p.name) }]),
     };
 }
 
-describe("AIノートまとめのサーバー側検証", () => {
-    it("正常な同種提案を結合し、AIが指定したtargetIdは使用しない", () => {
+describe("AIノートまとめのサーバー側検証", () =>
+{
+    it("正常な同種提案を結合し、AIが指定したtargetIdは使用しない", () =>
+    {
         expect(parse([{ ...summary, targetId: "wrong" }, word, { ...summary, text: "続き" }])).toEqual([
             { ft: "summary", text: "要約\n続き", targetId: "frame-1" },
             word,
@@ -66,16 +71,19 @@ describe("AIノートまとめのサーバー側検証", () => {
     it("配列でない応答を拒否する", () => expect(() => parse({})).toThrow("proposals"));
     it.each(invalidEntries.map(entry => ({ entry })))("正常な提案と混在する不正項目を全体ごと拒否する: $entry", ({
         entry,
-    }) => {
+    }) =>
+    {
         expect(() => parse([summary, entry])).toThrow("提案形式が不正");
     });
-    it("途中の不正項目を捨てて成功とせず、次のAIに切り替える", async () => {
+    it("途中の不正項目を捨てて成功とせず、次のAIに切り替える", async () =>
+    {
         const { providers, service } = serviceOf(reply([summary, invalidEntries[7]]), reply([summary, word]));
         const result = await service.send("まとめてください", r => readOrganize(r, types, frames));
         expect(result).toEqual([{ ...summary, targetId: "frame-1" }, word]);
         expect(providers.every(p => p.send.mock.calls.length === 1)).toBe(true);
     });
-    it("すべてのAIが不正な提案を返した場合、503と利用回数返却処理になる", async () => {
+    it("すべてのAIが不正な提案を返した場合、503と利用回数返却処理になる", async () =>
+    {
         const { service } = serviceOf(reply([summary, null]), reply([invalidEntries[7]]));
         const usage = {
             getRemaining: vi.fn().mockResolvedValue(20),
@@ -97,7 +105,8 @@ describe("AIノートまとめのサーバー側検証", () => {
             expect.objectContaining({ error: expect.objectContaining({ code: "AI_UNAVAILABLE" }) }),
         );
     });
-    it("継承プロパティ名を枠種類として受け付けず、予約もしない", async () => {
+    it("継承プロパティ名を枠種類として受け付けず、予約もしない", async () =>
+    {
         const { service, providers } = serviceOf(reply([summary]));
         const usage = { getRemaining: vi.fn(), reserve: vi.fn(), release: vi.fn() };
         const controller = new ApiController({ verify: vi.fn().mockResolvedValue("student-1") }, usage, service);
@@ -120,8 +129,10 @@ async function frontend(proposals: unknown)
     return ai.organize("資料", types, frames);
 }
 const targeted = { ...summary, targetId: "frame-1" };
-describe("AIノートまとめのフロント側検証", () => {
-    it("正常な提案だけをID付きで返す", async () => {
+describe("AIノートまとめのフロント側検証", () =>
+{
+    it("正常な提案だけをID付きで返す", async () =>
+    {
         expect(await frontend([targeted, word])).toEqual([
             { ...targeted, id: expect.any(String) },
             { ...word, id: expect.any(String) },
@@ -136,7 +147,8 @@ describe("AIノートまとめのフロント側検証", () => {
         { entries: [targeted, targeted] },
         { entries: [{ ...word, targetId: "frame-1" }] },
         { entries: {} },
-    ])("HTTP 200でも不正な提案は画面に渡さない: $entries", async ({ entries }) => {
+    ])("HTTP 200でも不正な提案は画面に渡さない: $entries", async ({ entries }) =>
+    {
         await expect(frontend(entries)).rejects.toMatchObject({ code: "AI_UNAVAILABLE" });
     });
 });

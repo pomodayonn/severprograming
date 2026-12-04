@@ -16,7 +16,10 @@ function apply()
 /** 起動するときに1回呼ぶ。そのあとはウィンドウの大きさが変わるたびに自動で決め直す */
 export function startUiZoom(): void
 {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined")
+    {
+        return;
+    }
     apply();
     window.addEventListener("resize", apply);
 }

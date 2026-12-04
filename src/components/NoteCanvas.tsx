@@ -55,7 +55,10 @@ function loadZoom(): number | "fit"
     try
     {
         const v = localStorage.getItem(ZOOM_KEY);
-        if (v === "fit") return v;
+        if (v === "fit")
+        {
+            return v;
+        }
         const n = Number(v);
         return n >= 0.5 && n <= 1.5 ? n : 1;
     }
@@ -141,9 +144,13 @@ export function NoteCanvas({
         setZm(v);
         saveZoom(v);
     };
-    useEffect(() => {
+    useEffect(() =>
+    {
         const el = wrap.current;
-        if (!el) return;
+        if (!el)
+        {
+            return;
+        }
         const ro = new ResizeObserver(() => setCw(el.clientWidth));
         ro.observe(el);
         setCw(el.clientWidth);
@@ -160,17 +167,25 @@ export function NoteCanvas({
 
     // 部品に渡す関数は最初に1回だけ作る（いつも最新の els / onChange を ref から読む）
     const h = useRef<Handlers | null>(null);
-    const apply = useCallback(() => {
+    const apply = useCallback(() =>
+    {
         const d = drag.current;
-        if (!d) return;
+        if (!d)
+        {
+            return;
+        }
         d.raf = 0;
         const dx = (d.cx - d.sx) / d.z,
             dy = (d.cy - d.sy) / d.z,
             r = ref.current; // 縮小して表示しているときは、マウスの動きを元の大きさに直す
         r.onChange(
             r.parts
-                .map(x => {
-                    if (x.partId !== d.id) return x;
+                .map((x) =>
+                {
+                    if (x.partId !== d.id)
+                    {
+                        return x;
+                    }
                     if (d.mode === "p1" || d.mode === "p2")
                     {
                         // 矢印の点：動かしていないほうの点はそのままで、部品の位置と大きさを作り直す
@@ -196,25 +211,37 @@ export function NoteCanvas({
                             : { ...x, width: Math.max(60, d.w + dx), height: Math.max(30, d.h + dy), updatedAt: now() },
                     );
                 })
-                .map(x => {
+                .map((x) =>
+                {
                     // いくつも選んで動かすときは、ほかの選んだ部品も同じだけ動かす
                     const g = d.group?.get(x.partId);
-                    if (!g || x.partId === d.id) return x;
+                    if (!g || x.partId === d.id)
+                    {
+                        return x;
+                    }
                     return new NotePart({ ...x, x: Math.max(0, g.x + dx), y: Math.max(0, g.y + dy), updatedAt: now() });
                 }),
         );
     }, []);
     const mv = useCallback(
-        (e: PointerEvent) => {
+        (e: PointerEvent) =>
+        {
             const d = drag.current;
-            if (!d) return;
+            if (!d)
+            {
+                return;
+            }
             d.cx = e.clientX;
             d.cy = e.clientY;
-            if (!d.raf) d.raf = requestAnimationFrame(apply);
+            if (!d.raf)
+            {
+                d.raf = requestAnimationFrame(apply);
+            }
         },
         [apply],
     );
-    const up = useCallback(() => {
+    const up = useCallback(() =>
+    {
         const d = drag.current;
         if (d?.raf)
         {
@@ -225,7 +252,10 @@ export function NoteCanvas({
         {
             const r = ref.current,
                 n = grow(r.parts, d.id, d.h);
-            if (n !== r.parts) r.onChange(n);
+            if (n !== r.parts)
+            {
+                r.onChange(n);
+            }
         } // 大きくしたら下をずらす
         drag.current = null;
         window.removeEventListener("pointermove", mv);
@@ -233,14 +263,17 @@ export function NoteCanvas({
         setTick(t => t + 1); // ドラッグが終わったら、幅と倍率を部品に合わせて直す
     }, [apply, mv]);
     if (!h.current)
+    {
         h.current = {
-            upd: (id, patch) => {
+            upd: (id, patch) =>
+            {
                 const r = ref.current,
                     old = r.parts.find(x => x.partId === id)?.height ?? 0;
                 const n = r.parts.map(x => (x.partId === id ? new NotePart({ ...x, ...patch, updatedAt: now() }) : x));
                 r.onChange(patch.height !== undefined ? grow(n, id, old) : n); // 高くなったら下の部品をずらす（単語の追加・文字があふれたとき）
             },
-            remove: id => {
+            remove: (id) =>
+            {
                 const r = ref.current;
                 r.onChange(r.parts.filter(x => x.partId !== id));
             },
@@ -251,10 +284,10 @@ export function NoteCanvas({
                             ? s.filter(x => x !== id)
                             : [...s, id]
                         : s.includes(id)
-                          ? [...s.filter(x => x !== id), id]
-                          : [id],
-                ),
-            start: (e, part, mode) => {
+                            ? [...s.filter(x => x !== id), id]
+                            : [id]),
+            start: (e, part, mode) =>
+            {
                 e.preventDefault();
                 e.stopPropagation();
                 drag.current = {
@@ -275,22 +308,26 @@ export function NoteCanvas({
                     group:
                         mode === "move" && selRef.current.length > 1 && selRef.current.includes(part.partId)
                             ? new Map(
-                                  ref.current.parts
-                                      .filter(x => selRef.current.includes(x.partId))
-                                      .map(x => [x.partId, { x: x.x, y: x.y }]),
-                              )
+                                    ref.current.parts
+                                        .filter(x => selRef.current.includes(x.partId))
+                                        .map(x => [x.partId, { x: x.x, y: x.y }]),
+                                )
                             : undefined,
                 };
                 window.addEventListener("pointermove", mv);
                 window.addEventListener("pointerup", up);
             },
         };
+    }
     useEffect(() => () => up(), [up]); // ドラッグ中に画面を離れても、イベントを残さない
 
     // 11/25：複製・貼り付け・重なり順
     const paste = (src: readonly NotePart[]) =>
     {
-        if (!src.length) return;
+        if (!src.length)
+        {
+            return;
+        }
         const r = ref.current,
             c = src.map(x => copyPart(x));
         r.onChange([...r.parts, ...c]);
@@ -318,13 +355,20 @@ export function NoteCanvas({
     const setAlign = (a: Align) =>
     {
         const p = selPart;
-        if (p) h.current!.upd(p.partId, { style: stringifyRich({ ...parseRich(p.style), align: a }, p.text.length) });
+        if (p)
+        {
+            h.current!.upd(p.partId, { style: stringifyRich({ ...parseRich(p.style), align: a }, p.text.length) });
+        }
     };
     // Ctrl＋C・Ctrl＋V：文字を書いているとき（入力欄の中）は、ふつうの文字のコピー・貼り付けにする。部品を選んでいるときだけ部品をコピーする
-    useEffect(() => {
+    useEffect(() =>
+    {
         const onKey = (e: KeyboardEvent) =>
         {
-            if (document.querySelector(".ov") || !isTop()) return;
+            if (document.querySelector(".ov") || !isTop())
+            {
+                return;
+            }
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f")
             {
                 e.preventDefault();
@@ -333,7 +377,10 @@ export function NoteCanvas({
                 return;
             } // ノートの中を検索
             const a = document.activeElement as HTMLElement | null;
-            if (a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) return;
+            if (a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable))
+            {
+                return;
+            }
             if (!e.ctrlKey && !e.metaKey)
             {
                 // 11/25 夜：Delete で選んだ部品を消す（Ctrl＋Z で戻せる）。Esc で選ぶのをやめる
@@ -342,7 +389,10 @@ export function NoteCanvas({
                     e.preventDefault();
                     removeSel();
                 }
-                else if (e.key === "Escape" && selRef.current.length) setSelIds([]);
+                else if (e.key === "Escape" && selRef.current.length)
+                {
+                    setSelIds([]);
+                }
                 return;
             }
             const k = e.key.toLowerCase();
@@ -366,7 +416,10 @@ export function NoteCanvas({
     });
 
     let H = 520;
-    for (const p of parts) H = Math.max(H, p.y + p.height + 160);
+    for (const p of parts)
+    {
+        H = Math.max(H, p.y + p.height + 160);
+    }
     return (
         <div className="cwrap">
             <div className="cover zbar">
@@ -375,18 +428,26 @@ export function NoteCanvas({
                     count={selParts.length}
                     onAdd={
                         onAdd &&
-                        ((t, f) => {
+                        ((t, f) =>
+                        {
                             const n = onAdd(t, f);
-                            if (n) setSelId(n.partId);
+                            if (n)
+                            {
+                                setSelId(n.partId);
+                            }
                         })
                     }
                     onAlign={setAlign}
                     onCopy={() => paste(selParts)}
                     onLayer={layer}
                     onRemove={removeSel}
-                    onPrint={() => {
+                    onPrint={() =>
+                    {
                         const c = wrap.current?.querySelector<HTMLElement>(".canvas");
-                        if (c) printNote(c, Math.max(W, 400), title);
+                        if (c)
+                        {
+                            printNote(c, Math.max(W, 400), title);
+                        }
                     }}
                 />
                 {over && z * W > cw + 1 && (
@@ -406,7 +467,8 @@ export function NoteCanvas({
                 ) : (
                     <button
                         className="btn sm line"
-                        onClick={() => {
+                        onClick={() =>
+                        {
                             setFinding(true);
                             setTimeout(() => findInput.current?.focus(), 0);
                         }}
@@ -449,8 +511,12 @@ export function NoteCanvas({
                     className="canvas"
                     id="note-canvas"
                     style={{ height: H, width: cw ? Math.max(W, cw / z) : undefined, zoom: z === 1 ? undefined : z }}
-                    onPointerDown={e => {
-                        if (e.target === e.currentTarget) setSelIds([]);
+                    onPointerDown={(e) =>
+                    {
+                        if (e.target === e.currentTarget)
+                        {
+                            setSelIds([]);
+                        }
                     }}
                 >
                     {/* 何もない所を押すと、選ぶのをやめる */}

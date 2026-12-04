@@ -6,13 +6,16 @@ import { isPullStale, PULL_MAX_AGE_MS } from "../../src/lib/logic";
 const base = Date.parse("2026-11-23T12:00:00.000Z");
 const ago = (ms: number) => new Date(base - ms).toISOString();
 
-describe("isPullStale：受け取り直すかどうか", () => {
-    it("まだ受け取ったことがなければ受け取る", () => {
+describe("isPullStale：受け取り直すかどうか", () =>
+{
+    it("まだ受け取ったことがなければ受け取る", () =>
+    {
         expect(isPullStale(null, base)).toBe(true);
         expect(isPullStale(undefined, base)).toBe(true);
         expect(isPullStale("", base)).toBe(true);
     });
-    it("30分以内なら受け取らない", () => {
+    it("30分以内なら受け取らない", () =>
+    {
         expect(isPullStale(ago(0), base)).toBe(false);
         expect(isPullStale(ago(29 * 60 * 1000), base)).toBe(false);
     });

@@ -8,17 +8,26 @@ import { clampPt, fromNodes, type Rich } from "../../lib/rich";
 /** ノートの中で最後に選んでいた文字の範囲（11/25）。選択肢（select）や色のボタンを押すと選択が外れるので、押す前の範囲を覚えておく */
 export let savedRange: Range | null = null;
 if (typeof document !== "undefined")
-    document.addEventListener("selectionchange", () => {
+{
+    document.addEventListener("selectionchange", () =>
+    {
         const s = document.getSelection();
-        if (!s || !s.rangeCount) return;
+        if (!s || !s.rangeCount)
+        {
+            return;
+        }
         const r = s.getRangeAt(0),
             box = (
                 r.commonAncestorContainer instanceof Element
                     ? r.commonAncestorContainer
                     : r.commonAncestorContainer.parentElement
             )?.closest(".rt-edit");
-        if (box) savedRange = r.cloneRange();
+        if (box)
+        {
+            savedRange = r.cloneRange();
+        }
     });
+}
 /** 覚えておいた範囲を選び直して、ブラウザの書式のコマンドを実行する。中身が変わると、その欄の onInput が呼ばれて保存の形になる */
 export function exec(cmd: string, value?: string)
 {
@@ -29,7 +38,10 @@ export function exec(cmd: string, value?: string)
                 ? r.commonAncestorContainer
                 : r.commonAncestorContainer.parentElement
             )?.closest(".rt-edit");
-    if (!r || !(box instanceof HTMLElement) || !box.isConnected) return false;
+    if (!r || !(box instanceof HTMLElement) || !box.isConnected)
+    {
+        return false;
+    }
     box.focus();
     const s = document.getSelection();
     s?.removeAllRanges();
@@ -42,10 +54,17 @@ export function exec(cmd: string, value?: string)
  *  いったん「7」（xxx-large）にしてから、その部分だけ pt に書きかえ、もう一度 onInput を呼ぶ */
 export function setPt(pt: number)
 {
-    if (!exec("fontSize", "7")) return;
+    if (!exec("fontSize", "7"))
+    {
+        return;
+    }
     const box = document.activeElement;
-    if (!(box instanceof HTMLElement) || !box.classList.contains("rt-edit")) return;
-    box.querySelectorAll<HTMLElement>('[style*="xxx-large"], font[size="7"]').forEach(el => {
+    if (!(box instanceof HTMLElement) || !box.classList.contains("rt-edit"))
+    {
+        return;
+    }
+    box.querySelectorAll<HTMLElement>("[style*=\"xxx-large\"], font[size=\"7\"]").forEach((el) =>
+    {
         el.removeAttribute("size");
         el.style.fontSize = `${pt}pt`;
     });
@@ -55,10 +74,16 @@ export function setPt(pt: number)
 export function currentPt(): number | null
 {
     const r = savedRange;
-    if (!r) return null;
+    if (!r)
+    {
+        return null;
+    }
     const n = r.startContainer,
         el = n instanceof Element ? n : n.parentElement;
-    if (!el || !el.closest(".rt-edit")) return null;
+    if (!el || !el.closest(".rt-edit"))
+    {
+        return null;
+    }
     return clampPt(parseFloat(getComputedStyle(el).fontSize) * 0.75) ?? null;
 }
 
@@ -94,12 +119,18 @@ export function rangeOfChars(box: HTMLElement, a: number, b: number): Range
             if (x.nodeType === 3)
             {
                 const len = x.textContent?.length ?? 0;
-                if (pos <= n + len) return [x, pos - n];
+                if (pos <= n + len)
+                {
+                    return [x, pos - n];
+                }
                 n += len;
             }
             else if (x.nodeName === "BR")
             {
-                if (pos === n) return [x.parentNode!, Array.prototype.indexOf.call(x.parentNode!.childNodes, x)];
+                if (pos === n)
+                {
+                    return [x.parentNode!, Array.prototype.indexOf.call(x.parentNode!.childNodes, x)];
+                }
                 n += 1;
             }
         }
@@ -121,7 +152,10 @@ export function editSel(fn: EditFn)
             (r.startContainer instanceof Element ? r.startContainer : r.startContainer.parentElement)?.closest(
                 ".rt-edit",
             );
-    if (el instanceof HTMLElement) editors.get(el)?.(fn);
+    if (el instanceof HTMLElement)
+    {
+        editors.get(el)?.(fn);
+    }
 }
 
 /** 部品の枠（文字の外）を押したら、書いていた欄から出る（ドラッグはフォーカスを動かさないので、Ctrl＋C が文字のコピーのままになってしまう） */
@@ -129,5 +163,7 @@ export function blurEditor(target: EventTarget)
 {
     const a = document.activeElement;
     if (a instanceof HTMLElement && a.isContentEditable && !(target instanceof Element && target.closest(".rt-edit")))
+    {
         a.blur();
+    }
 }

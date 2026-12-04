@@ -10,24 +10,26 @@
 import type { DateTime } from "./DateTime";
 import type { NotePart } from "./NotePart";
 
-export class Note {
-  /** ノートID */
-  noteId: string = "";
-  /** 学生ID */
-  studentId: string = "";
-  /** 学習項目ID */
-  itemId: string = "";
-  /** 最終保存日時（まだ保存していなければ null） */
-  lastSavedAt: DateTime | null = null;
-  /** 単語枠の用語欄の幅（%）。初期値35、範囲20〜70 */
-  wordTermRatio: number = 35;
-  /** 部品のリスト */
-  parts: NotePart[] = [];
-  /** 最終更新日時（同期で「前回より新しい行」を見分ける。Neon の updated_at） */
-  updatedAt: DateTime = "";
+export class Note
+{
+    /** ノートID */
+    noteId: string = "";
+    /** 学生ID */
+    studentId: string = "";
+    /** 学習項目ID */
+    itemId: string = "";
+    /** 最終保存日時（まだ保存していなければ null） */
+    lastSavedAt: DateTime | null = null;
+    /** 単語枠の用語欄の幅（%）。初期値35、範囲20〜70 */
+    wordTermRatio: number = 35;
+    /** 部品のリスト */
+    parts: NotePart[] = [];
+    /** 最終更新日時（同期で「前回より新しい行」を見分ける。Neon の updated_at） */
+    updatedAt: DateTime = "";
 
-  /** 渡した分だけ値を入れて作る。例：new Note({ noteId: "..." }) */
-  constructor(init?: Partial<Note>) {
-    Object.assign(this, init);
-  }
+    /** 渡した分だけ値を入れて作る。例：new Note({ noteId: "..." }) */
+    constructor(init?: Partial<Note>)
+    {
+        Object.assign(this, init);
+    }
 }

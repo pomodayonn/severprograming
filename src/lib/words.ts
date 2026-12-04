@@ -25,7 +25,10 @@ export function lineToWord(line: string): TermMeaning
 {
     const l = line.trim();
     const m = /[：:]/.exec(l) ?? /とは/.exec(l);
-    if (!m) return { term: l, meaning: "" };
+    if (!m)
+    {
+        return { term: l, meaning: "" };
+    }
     return { term: l.slice(0, m.index).trim(), meaning: l.slice(m.index + m[0].length).trim() };
 }
 

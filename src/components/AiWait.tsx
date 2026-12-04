@@ -10,7 +10,8 @@ import { Mascot } from "./Mascot";
 export function AiWait({ busy, what = "AI処理中" }: { busy: boolean; what?: string })
 {
     const [sec, setSec] = useState(0);
-    useEffect(() => {
+    useEffect(() =>
+    {
         if (!busy)
         {
             setSec(0);
@@ -20,7 +21,10 @@ export function AiWait({ busy, what = "AI処理中" }: { busy: boolean; what?: s
             t = setInterval(() => setSec(Math.floor((Date.now() - start) / 1000)), 500);
         return () => clearInterval(t);
     }, [busy]);
-    if (!busy) return null;
+    if (!busy)
+    {
+        return null;
+    }
     return (
         <div className="aiwait" role="status" aria-live="polite">
             <Mascot size={44} mood={sec >= 8 ? "sleepy" : "happy"} />
@@ -42,12 +46,14 @@ export function AiWait({ busy, what = "AI処理中" }: { busy: boolean; what?: s
 export function useOnline(): boolean
 {
     const [on, setOn] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
-    useEffect(() => {
+    useEffect(() =>
+    {
         const up = () => setOn(true),
             down = () => setOn(false);
         window.addEventListener("online", up);
         window.addEventListener("offline", down);
-        return () => {
+        return () =>
+        {
             window.removeEventListener("online", up);
             window.removeEventListener("offline", down);
         };

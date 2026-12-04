@@ -26,7 +26,10 @@ const Loading = () => (
 function Screen()
 {
     const { route, account } = useApp();
-    if (!account) return route.s === "G002" ? <Register /> : <Login />;
+    if (!account)
+    {
+        return route.s === "G002" ? <Register /> : <Login />;
+    }
     switch (route.s)
     {
         case "G004":
@@ -53,10 +56,17 @@ function Screen()
 export default function App()
 {
     const { ready, account, loaded } = useApp();
-    useEffect(() => {
-        if (account) void import("./components/Study");
+    useEffect(() =>
+    {
+        if (account)
+        {
+            void import("./components/Study");
+        }
     }, [account]); // ログインしたら、次に開く学習画面を先に読んでおく
-    if (!ready) return <Loading />; // ログイン状態の確認中
+    if (!ready)
+    {
+        return <Loading />;
+    } // ログイン状態の確認中
     return (
         <>
             <Suspense fallback={<Loading />}>{account && !loaded ? <Loading /> : <Screen />}</Suspense>

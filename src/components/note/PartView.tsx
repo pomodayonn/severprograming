@@ -40,7 +40,8 @@ export const PartView = memo(function PartView({
     sel: boolean;
     wordRatio: number;
     setWordRatio: React.Dispatch<React.SetStateAction<number>>;
-}) {
+})
+{
     const frame = p.partType === PartType.FRAME,
         text = p.partType === PartType.TEXT,
         shape = p.partType === PartType.SHAPE;
@@ -72,7 +73,10 @@ export const PartView = memo(function PartView({
 
         const width = (left?.getBoundingClientRect().width ?? 0) + (right?.getBoundingClientRect().width ?? 0);
 
-        if (width <= 0) return;
+        if (width <= 0)
+        {
+            return;
+        }
 
         wordDrag.current = {
             pointerId: e.pointerId,
@@ -88,7 +92,10 @@ export const PartView = memo(function PartView({
     const moveWordDrag = (e: React.PointerEvent<HTMLSpanElement>) =>
     {
         const drag = wordDrag.current;
-        if (!drag || drag.pointerId !== e.pointerId) return;
+        if (!drag || drag.pointerId !== e.pointerId)
+        {
+            return;
+        }
 
         const change = ((e.clientX - drag.startX) / drag.width) * 100;
         const next = Math.round(drag.ratio + change);
@@ -99,7 +106,10 @@ export const PartView = memo(function PartView({
     // ドラッグ終了
     const endWordDrag = (e: React.PointerEvent<HTMLSpanElement>) =>
     {
-        if (wordDrag.current?.pointerId !== e.pointerId) return;
+        if (wordDrag.current?.pointerId !== e.pointerId)
+        {
+            return;
+        }
 
         wordDrag.current = null;
 
@@ -113,7 +123,8 @@ export const PartView = memo(function PartView({
         <div
             data-id={p.partId}
             className={`el ${CLS[p.partType]}${sel ? " sel" : ""}`}
-            onPointerDownCapture={e => {
+            onPointerDownCapture={(e) =>
+            {
                 h.select(p.partId, e.shiftKey || e.ctrlKey || e.metaKey);
                 blurEditor(e.target);
             }}
@@ -144,7 +155,8 @@ export const PartView = memo(function PartView({
                 )}
 
                 {p.partType === PartType.ARROW &&
-                    (() => {
+                    (() =>
+                    {
                         const st = arrowStyleOf(p.text);
                         return (
                             <>
@@ -154,8 +166,7 @@ export const PartView = memo(function PartView({
                                     onChange={e =>
                                         h.upd(p.partId, {
                                             text: withArrowStyle(p.text, { w: e.target.value as keyof typeof ARROW_W }),
-                                        })
-                                    }
+                                        })}
                                     aria-label="矢印の太さ"
                                     title="矢印の太さ"
                                 >
@@ -170,8 +181,7 @@ export const PartView = memo(function PartView({
                                     className={"dashb" + (st.dash ? " on" : "")}
                                     onPointerDown={stop}
                                     onClick={() =>
-                                        h.upd(p.partId, { text: withArrowStyle(p.text, { dash: !st.dash }) })
-                                    }
+                                        h.upd(p.partId, { text: withArrowStyle(p.text, { dash: !st.dash }) })}
                                     aria-pressed={st.dash}
                                     aria-label="点線"
                                     title="点線にする・実線に戻す"
@@ -238,13 +248,13 @@ export const PartView = memo(function PartView({
                                 onPointerCancel={endWordDrag}
                                 onLostPointerCapture={endWordDrag}
                                 onDoubleClick={() => setWordRatio(35)}
-                                onKeyDown={e => {
+                                onKeyDown={(e) =>
+                                {
                                     if (e.key === "ArrowLeft" || e.key === "ArrowRight")
                                     {
                                         e.preventDefault();
                                         setWordRatio(r =>
-                                            Math.max(20, Math.min(70, r + (e.key === "ArrowRight" ? 5 : -5))),
-                                        );
+                                            Math.max(20, Math.min(70, r + (e.key === "ArrowRight" ? 5 : -5))));
                                     }
                                 }}
                             />

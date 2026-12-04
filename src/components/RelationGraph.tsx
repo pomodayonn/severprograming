@@ -29,8 +29,14 @@ function layout(items: LearningItem[], prerequisites: readonly Prerequisite[])
     {
         // 前提の段数（輪になっていても止まる）
         const cached = depth.get(id);
-        if (cached !== undefined) return cached;
-        if (seen.has(id)) return 0;
+        if (cached !== undefined)
+        {
+            return cached;
+        }
+        if (seen.has(id))
+        {
+            return 0;
+        }
         seen.add(id);
         const pre = prereqIdsOf(prerequisites, id).filter(p => byId.has(p));
         const v = pre.length ? 1 + Math.max(...pre.map(p => d(p, seen))) : 0;
@@ -46,7 +52,8 @@ function layout(items: LearningItem[], prerequisites: readonly Prerequisite[])
     }
     const pos = new Map<string, [number, number]>();
     let rows = 0;
-    cols.forEach((ids, c) => {
+    cols.forEach((ids, c) =>
+    {
         rows = Math.max(rows, ids.length);
         ids.forEach((id, r) => pos.set(id, [R + 12 + c * GX, R + 12 + r * GY]));
     });
@@ -64,7 +71,10 @@ interface Props
 function Graph({ items, prerequisites, selId, onOpen }: Props)
 {
     const g = useMemo(() => layout(items, prerequisites), [items, prerequisites]);
-    if (!items.length) return <p className="mute">学習項目がありません。「学習項目を追加」から登録してください。</p>;
+    if (!items.length)
+    {
+        return <p className="mute">学習項目がありません。「学習項目を追加」から登録してください。</p>;
+    }
     const at = (id: string) => g.pos.get(id)!;
     const has = !!selId && g.pos.has(selId);
     /** 線の種類：開いている項目に入る線（前に学ぶ項目から）・出る線（次に学ぶ項目へ）・それ以外 */
@@ -73,8 +83,7 @@ function Graph({ items, prerequisites, selId, onOpen }: Props)
     const edges = items.flatMap(i =>
         prereqIdsOf(prerequisites, i.itemId)
             .filter(p => g.pos.has(p))
-            .map(p => ({ p, i: i.itemId, k: kind(p, i.itemId) })),
-    );
+            .map(p => ({ p, i: i.itemId, k: kind(p, i.itemId) })));
     /** 開いている項目とつながっている項目（丸をうすく色付けする） */
     const near = new Set(edges.filter(e => e.k === "in" || e.k === "out").map(e => (e.k === "in" ? e.p : e.i)));
     return (
@@ -117,7 +126,8 @@ function Graph({ items, prerequisites, selId, onOpen }: Props)
                         markerEnd={`url(#arrow-${k})`}
                     />
                 ))}
-            {items.map(i => {
+            {items.map((i) =>
+            {
                 const [x, y] = at(i.itemId),
                     on = i.itemId === selId,
                     nb = near.has(i.itemId);
@@ -139,7 +149,8 @@ function Graph({ items, prerequisites, selId, onOpen }: Props)
                             strokeWidth={on ? 3.5 : 2}
                             opacity={has && !on && !nb ? 0.55 : 1}
                         />
-                        {(() => {
+                        {(() =>
+                        {
                             const ls = nodeLabel(i.itemName);
                             return ls.map((t, k) => (
                                 <text

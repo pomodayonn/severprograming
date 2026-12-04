@@ -27,26 +27,43 @@ export function FindBar({
     const hits = q.trim() ? findInParts(parts, q) : [],
         n = hits.length,
         cur = n ? hits[Math.min(i, n - 1)] : null;
-    useEffect(() => {
+    useEffect(() =>
+    {
         setI(0);
     }, [q]);
-    useEffect(() => {
+    useEffect(() =>
+    {
         // 見つけた所に印を付けて、見える所までスクロールする
         const reg = (globalThis as { CSS?: { highlights?: Map<string, unknown> } }).CSS?.highlights,
             HL = (globalThis as { Highlight?: new (...r: Range[]) => unknown }).Highlight;
         reg?.delete("note-find");
-        if (!cur) return;
+        if (!cur)
+        {
+            return;
+        }
         onPick(cur.partId);
         const el = root()?.querySelector<HTMLElement>(`[data-id="${cur.partId}"]`);
-        if (!el) return;
+        if (!el)
+        {
+            return;
+        }
         el.scrollIntoView({ block: "center", inline: "center", behavior: "smooth" });
         const target = hitTarget(el, cur);
         if (target instanceof HTMLElement && target.classList.contains("rt-edit") && reg && HL)
+        {
             reg.set("note-find", new HL(rangeOfChars(target, cur.start, cur.end)));
-        if (target instanceof HTMLInputElement) target.classList.add("found");
-        return () => {
+        }
+        if (target instanceof HTMLInputElement)
+        {
+            target.classList.add("found");
+        }
+        return () =>
+        {
             reg?.delete("note-find");
-            if (target instanceof HTMLInputElement) target.classList.remove("found");
+            if (target instanceof HTMLInputElement)
+            {
+                target.classList.remove("found");
+            }
         };
     }, [cur?.partId, cur?.field, cur?.word, cur?.start, q]);
     const step = (d: 1 | -1) => n && setI(x => (Math.min(x, n - 1) + d + n) % n);
@@ -59,7 +76,8 @@ export function FindBar({
                 placeholder="ノートの中を検索"
                 aria-label="ノートの中を検索"
                 onChange={e => setQ(e.target.value)}
-                onKeyDown={e => {
+                onKeyDown={(e) =>
+                {
                     if (e.key === "Enter")
                     {
                         e.preventDefault();
@@ -97,7 +115,10 @@ export function FindBar({
 /** 見つけた場所の入力欄（文字の欄・単語の用語・意味） */
 function hitTarget(el: HTMLElement, h: FindHit): Element | null
 {
-    if (h.field === "text") return el.querySelector(".rt-edit");
+    if (h.field === "text")
+    {
+        return el.querySelector(".rt-edit");
+    }
     const row = el.querySelectorAll(".wr")[h.word ?? 0];
     return row?.querySelectorAll("input")[h.field === "term" ? 0 : 1] ?? null;
 }

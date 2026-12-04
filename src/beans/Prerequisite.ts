@@ -8,18 +8,20 @@
 // ・見せる：画面は Controller を通して受け取る
 import type { DateTime } from "./DateTime";
 
-export class Prerequisite {
-  /** 学生ID */
-  studentId: string = "";
-  /** 学習項目ID */
-  itemId: string = "";
-  /** 前提学習項目ID */
-  prereqItemId: string = "";
-  /** 最終更新日時（同期で「前回より新しい行」を見分ける。Neon の updated_at） */
-  updatedAt: DateTime = "";
+export class Prerequisite
+{
+    /** 学生ID */
+    studentId: string = "";
+    /** 学習項目ID */
+    itemId: string = "";
+    /** 前提学習項目ID */
+    prereqItemId: string = "";
+    /** 最終更新日時（同期で「前回より新しい行」を見分ける。Neon の updated_at） */
+    updatedAt: DateTime = "";
 
-  /** 渡した分だけ値を入れて作る。例：new Prerequisite({ studentId: "..." }) */
-  constructor(init?: Partial<Prerequisite>) {
-    Object.assign(this, init);
-  }
+    /** 渡した分だけ値を入れて作る。例：new Prerequisite({ studentId: "..." }) */
+    constructor(init?: Partial<Prerequisite>)
+    {
+        Object.assign(this, init);
+    }
 }

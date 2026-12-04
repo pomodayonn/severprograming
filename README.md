@@ -13,6 +13,28 @@ npm run build    # 型チェック + 本番ビルド
 - 自分だけ値を変えたいときは `.env.example` を `.env.development.local` にコピーして書きかえる（GitHub には上がらない）
 - サーバー（`server` フォルダ）も動かしたい人は、`server/.env` の値をチームの福山に聞く
 
+## Node.js のバージョン
+- 推奨は **Node.js 24**（`.nvmrc` に書いてある。CI もこのバージョンで動く）
+- 動く範囲は `package.json` の `engines`（22.13 以上の 22 系、または 24 系）
+
+## コードの形（BSD スタイル）
+- 波かっこ `{` は次の行に置く。字下げは4字幅。`if` や `for` は1行でも `{ }` を付ける
+- JS / TS（`src`・`tests`・`server/src`・`server/scripts`・`scripts`・`vite.config.ts`）は ESLint（`eslint.config.js`）でそろえる
+- CSS は ESLint では扱えないので、js-beautify（`scripts/format-css.mjs`）でそろえる
+  - `package.json` の `overrides` は、js-beautify が中で使う glob・editorconfig を新しい版に差し替えて、`npm audit` の警告をなくすためのもの（どちらもコマンドで使う部品で、CSS の整形には使っていない）
+- `node_modules`・`dist`・`public`（外から写したファイル）は対象外
+- JSON（`package.json`・`tsconfig.json` など）は数が少なくほとんど編集しないので、チェックの対象外にしている
+
+```
+npm run format        # 全部まとめて整形する
+npm run format:check  # 整形がそろっているか確かめるだけ（CI でも実行される）
+```
+
+VS Code を使う場合
+- おすすめの拡張「ESLint」（dbaeumer.vscode-eslint）を入れると、保存したときに JS / TS が自動でそろう
+- CSS は拡張なしで、保存したときに自動でそろう（`.vscode/settings.json` に設定済み）
+- まれに、VS Code で保存した CSS が CI のチェックで ✕ になることがある（VS Code の中の js-beautify と、`npm install` で入る js-beautify のバージョンが少し違うため）。そのときは `npm run format` を1回実行する
+
 ## 画面と部品の対応
 | 画面 | ファイル |
 |---|---|

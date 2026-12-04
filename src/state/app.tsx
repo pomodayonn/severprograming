@@ -81,14 +81,18 @@ const C = createContext<Ctx | null>(null);
 export const useApp = () =>
 {
     const c = useContext(C);
-    if (!c) throw new Error("AppProvider がありません");
+    if (!c)
+    {
+        throw new Error("AppProvider がありません");
+    }
     return c;
 };
 /** 表示に必要なデータがないとき、描画が終わってから別の画面へ移す（描画中に画面を変えない） */
 export function Redirect({ to }: { to: Route })
 {
     const { nav } = useApp();
-    useEffect(() => {
+    useEffect(() =>
+    {
         nav(to);
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
     return null;
@@ -118,9 +122,13 @@ export function AppProvider({ children }: { children: ReactNode })
     wordRatioDraftRef.current = wordRatioDrafts;
     // 11/23：保存していないノートがあるときは、タブの名前に「●」を付け、タブを閉じる・再読み込みする前にブラウザが確認する
     const dirty = Object.keys(drafts).length > 0;
-    useEffect(() => {
+    useEffect(() =>
+    {
         document.title = dirty ? "● るんです。" : "るんです。";
-        if (!dirty) return;
+        if (!dirty)
+        {
+            return;
+        }
         const warn = (e: BeforeUnloadEvent) =>
         {
             e.preventDefault();
@@ -132,11 +140,15 @@ export function AppProvider({ children }: { children: ReactNode })
     const aRef = useRef(account);
     aRef.current = account;
     const rRef = useRef(route); // 遷移予約時に最新の画面を記録する。
-    const nav = useCallback((r: Route) => {
+    const nav = useCallback((r: Route) =>
+    {
         rRef.current = r;
         setRoute(r);
         const sid = aRef.current?.studentId;
-        if (sid) rememberRoute(sid, r);
+        if (sid)
+        {
+            rememberRoute(sid, r);
+        }
     }, []);
     const isCurrentView = useCallback((r: Route, a: Student | null) => rRef.current === r && aRef.current === a, []);
     const [refreshing, setRefreshing] = useState(false);
@@ -148,13 +160,20 @@ export function AppProvider({ children }: { children: ReactNode })
 
     /** 科目・テスト・資料を Manager から読み直す（Controller → G003:loadSubjects）。追加・保存などのあとに呼ぶ */
     const readLatest = useCallback(
-        async (resume: string | null = null): Promise<boolean> => {
+        async (resume: string | null = null): Promise<boolean> =>
+        {
             const a = aRef.current;
-            if (!a) return false;
+            if (!a)
+            {
+                return false;
+            }
             const n = ++seq.current;
             const r = await controller.handleRequest("G003", "loadSubjects", { studentId: a.studentId });
             // 古い成功だけでなく古い失敗通知も採用しない。同じIDでの再ログインも別の画面状態として扱う。
-            if (n !== seq.current || aRef.current !== a) return false;
+            if (n !== seq.current || aRef.current !== a)
+            {
+                return false;
+            }
             if (r.error)
             {
                 toast(r.error);
@@ -168,17 +187,22 @@ export function AppProvider({ children }: { children: ReactNode })
                 return false;
             }
             setDb(d);
-            if (resume !== null) nav(restoreRoute(resume, a.studentId, d));
+            if (resume !== null)
+            {
+                nav(restoreRoute(resume, a.studentId, d));
+            }
             setLoaded(true);
             return true;
         },
         [nav],
     );
-    const reload = useCallback(async () => {
+    const reload = useCallback(async () =>
+    {
         await readLatest();
     }, [readLatest]);
     const open = useCallback(
-        (a: Student, resume = false) => {
+        (a: Student, resume = false) =>
+        {
             const remembered = resume ? readRememberedRoute(a.studentId) : null;
             aRef.current = a;
             setAccount(a);
@@ -193,13 +217,20 @@ export function AppProvider({ children }: { children: ReactNode })
                 rRef.current = initial;
                 setRoute(initial);
             }
-            else nav({ s: "G003" });
+            else
+            {
+                nav({ s: "G003" });
+            }
             void readLatest(remembered);
         },
         [readLatest, nav],
     );
-    const close = useCallback(() => {
-        if (aRef.current) forgetRememberedRoute(aRef.current.studentId);
+    const close = useCallback(() =>
+    {
+        if (aRef.current)
+        {
+            forgetRememberedRoute(aRef.current.studentId);
+        }
         aRef.current = null;
         setAccount(null);
         setDb(EMPTY);
@@ -209,25 +240,36 @@ export function AppProvider({ children }: { children: ReactNode })
         setT({});
         nav({ s: "G001" });
     }, [nav]); // 端末のデータは消さない
-    useEffect(() => {
+    useEffect(() =>
+    {
         // 前回ログインしたまま（Google から戻ってきたときも）なら、その学生のデータを開く
         void removeOldData(); // 前の保存場所に残っているデータを消す（もう使わない）
         let live = true;
-        controller.accountManager.getCurrentStudent().then(a => {
-            if (!live) return;
-            if (a) open(a, true);
+        controller.accountManager.getCurrentStudent().then((a) =>
+        {
+            if (!live)
+            {
+                return;
+            }
+            if (a)
+            {
+                open(a, true);
+            }
             setReady(true);
         });
-        return () => {
+        return () =>
+        {
             live = false;
         };
     }, [open]);
 
     // 11/24：確認画面は1つずつ出す。開いている間に別の確認（ノートの食い違いの知らせなど）が来たら、閉じてから出す
     const dlgQueue = useRef<Promise<unknown>>(Promise.resolve());
-    const ask = useCallback((msg: string, buttons: Btn[]) => {
+    const ask = useCallback((msg: string, buttons: Btn[]) =>
+    {
         const p = dlgQueue.current.then(() => new Promise<string>(res => setDlg({ msg, buttons, res })));
-        dlgQueue.current = p.catch(() => {});
+        dlgQueue.current = p.catch(() =>
+        {});
         return p;
     }, []);
     const askName = useCallback(
@@ -236,11 +278,18 @@ export function AppProvider({ children }: { children: ReactNode })
         [],
     );
     // 11/23 バグ修正：Esc で窓を閉じる（入力欄の外にフォーカスがあっても）。確認の窓は「やめる」「キャンセル」がある時だけ、それを選んだことにする
-    useEffect(() => {
-        if (!dlg && !pop) return;
+    useEffect(() =>
+    {
+        if (!dlg && !pop)
+        {
+            return;
+        }
         const onKey = (e: KeyboardEvent) =>
         {
-            if (e.key !== "Escape") return;
+            if (e.key !== "Escape")
+            {
+                return;
+            }
             if (pop)
             {
                 e.preventDefault();
@@ -261,13 +310,17 @@ export function AppProvider({ children }: { children: ReactNode })
     }, [dlg, pop]);
     /** ノートを保存する（Controller → NoteManager）。保存できたら読み直して下書きを消し、true を返す */
     const save = useCallback(
-        async (itemId: string): Promise<NoteSaveOutcome> => {
+        async (itemId: string): Promise<NoteSaveOutcome> =>
+        {
             const dr = dRef.current[itemId];
             const ratio = wordRatioDraftRef.current[itemId];
             const owner = aRef.current;
             const sid = owner?.studentId;
 
-            if (!dr || !sid) return "failed";
+            if (!dr || !sid)
+            {
+                return "failed";
+            }
 
             const r = await controller.handleRequest("G004", "saveNote", {
                 studentId: sid,
@@ -276,7 +329,10 @@ export function AppProvider({ children }: { children: ReactNode })
                 wordTermRatio: ratio,
             });
 
-            if (aRef.current !== owner) return "failed";
+            if (aRef.current !== owner)
+            {
+                return "failed";
+            }
 
             // 端末への保存に失敗した場合は下書きを残す。
             if (r.error)
@@ -289,11 +345,18 @@ export function AppProvider({ children }: { children: ReactNode })
 
             await reload();
 
-            if (aRef.current !== owner) return "failed";
+            if (aRef.current !== owner)
+            {
+                return "failed";
+            }
 
             // 保存中に追加された下書きは消さない。
-            setDrafts(p => {
-                if (p[itemId] !== dr) return p;
+            setDrafts((p) =>
+            {
+                if (p[itemId] !== dr)
+                {
+                    return p;
+                }
 
                 const n = { ...p };
                 delete n[itemId];
@@ -302,8 +365,12 @@ export function AppProvider({ children }: { children: ReactNode })
             });
 
             // 保存できた列幅の下書きを削除する
-            setWordRatioDrafts(p => {
-                if (!(itemId in p) || p[itemId] !== ratio) return p;
+            setWordRatioDrafts((p) =>
+            {
+                if (!(itemId in p) || p[itemId] !== ratio)
+                {
+                    return p;
+                }
 
                 const n = { ...p };
                 delete n[itemId];
@@ -322,9 +389,13 @@ export function AppProvider({ children }: { children: ReactNode })
      */
     const asking = useRef(new Set<string>()); // 同じノートの確認を2重に出さない
     const resolveConflict = useCallback(
-        async (c: NoteConflict) => {
+        async (c: NoteConflict) =>
+        {
             const sid = aRef.current?.studentId;
-            if (!sid || asking.current.has(c.noteId)) return;
+            if (!sid || asking.current.has(c.noteId))
+            {
+                return;
+            }
             asking.current.add(c.noteId);
             try
             {
@@ -339,10 +410,16 @@ export function AppProvider({ children }: { children: ReactNode })
                 );
 
                 // 判断を保留した場合は競合情報を変更しない。
-                if (choice !== "mine" && choice !== "theirs") return;
+                if (choice !== "mine" && choice !== "theirs")
+                {
+                    return;
+                }
 
                 // 確認中に別のアカウントへ切り替わった場合は処理しない。
-                if (aRef.current?.studentId !== sid) return;
+                if (aRef.current?.studentId !== sid)
+                {
+                    return;
+                }
                 const r = await controller.handleRequest("G004", "resolveNoteConflict", {
                     studentId: sid,
                     itemId: c.itemId,
@@ -355,15 +432,23 @@ export function AppProvider({ children }: { children: ReactNode })
                 }
                 if (choice === "theirs")
                 {
-                    setDrafts(p => {
-                        if (!(c.itemId in p)) return p;
+                    setDrafts((p) =>
+                    {
+                        if (!(c.itemId in p))
+                        {
+                            return p;
+                        }
                         const n = { ...p };
                         delete n[c.itemId];
                         return n;
                     });
 
-                    setWordRatioDrafts(p => {
-                        if (!(c.itemId in p)) return p;
+                    setWordRatioDrafts((p) =>
+                    {
+                        if (!(c.itemId in p))
+                        {
+                            return p;
+                        }
                         const n = { ...p };
                         delete n[c.itemId];
                         return n;
@@ -371,7 +456,10 @@ export function AppProvider({ children }: { children: ReactNode })
 
                     toast("クラウドのノートを反映しました");
                 }
-                else toast("上書き保存処理が完了しました");
+                else
+                {
+                    toast("上書き保存処理が完了しました");
+                }
                 await reload();
             }
             finally
@@ -381,32 +469,48 @@ export function AppProvider({ children }: { children: ReactNode })
         },
         [ask, reload],
     );
-    useEffect(() => {
+    useEffect(() =>
+    {
         controller.setNoteConflictListener({
-            onNoteConflict: list => {
-                for (const c of list) void resolveConflict(c);
+            onNoteConflict: (list) =>
+            {
+                for (const c of list)
+                {
+                    void resolveConflict(c);
+                }
             },
         });
         return () => controller.setNoteConflictListener(null);
     }, [resolveConflict]);
     // ログインしたとき・ページを開き直したときに、まだ選んでいない食い違いがあれば出す（選ぶ前にタブを閉じたときのため）
-    useEffect(() => {
-        if (account) void controller.checkPendingNoteConflicts();
+    useEffect(() =>
+    {
+        if (account)
+        {
+            void controller.checkPendingNoteConflicts();
+        }
     }, [account]);
 
     /** 保存していないノートがあれば確認する（D04）。移ってよければ true */
-    const guard = useCallback(async () => {
+    const guard = useCallback(async () =>
+    {
         const owner = aRef.current,
             before = dRef.current;
         const ratioBefore = wordRatioDraftRef.current;
         const ids = Object.keys(before);
-        if (!ids.length) return true;
+        if (!ids.length)
+        {
+            return true;
+        }
         const v = await ask("保存していない変更があります", [
             { label: "保存して移る", value: "save", primary: true },
             { label: "保存せずに移る", value: "drop" },
             { label: "キャンセル", value: "cancel" },
         ]);
-        if (v === "cancel" || aRef.current !== owner) return false;
+        if (v === "cancel" || aRef.current !== owner)
+        {
+            return false;
+        }
         if (dRef.current !== before)
         {
             toast("確認中に下書きが変更されました。もう一度操作してください。");
@@ -433,18 +537,29 @@ export function AppProvider({ children }: { children: ReactNode })
         else
         {
             // 確認後に追加・編集された下書きは破棄しない。
-            setDrafts(p => {
+            setDrafts((p) =>
+            {
                 const next = { ...p };
-                for (const id of ids) if (next[id] === before[id]) delete next[id];
+                for (const id of ids)
+                {
+                    if (next[id] === before[id])
+                    {
+                        delete next[id];
+                    }
+                }
                 return next;
             });
 
             // 列幅の下書きも破棄する
-            setWordRatioDrafts(p => {
+            setWordRatioDrafts((p) =>
+            {
                 const next = { ...p };
                 for (const id of ids)
                 {
-                    if (next[id] === ratioBefore[id]) delete next[id];
+                    if (next[id] === ratioBefore[id])
+                    {
+                        delete next[id];
+                    }
                 }
                 return next;
             });
@@ -453,17 +568,28 @@ export function AppProvider({ children }: { children: ReactNode })
     }, [ask, save]);
     const setDraft = useCallback(
         (id: string, n: NotePart[] | null) =>
-            setDrafts(p => {
-                if (!n && !(id in p)) return p; // 変化なしなら作り直さない
+            setDrafts((p) =>
+            {
+                if (!n && !(id in p))
+                {
+                    return p;
+                } // 変化なしなら作り直さない
                 const c = { ...p };
-                if (n) c[id] = n;
-                else delete c[id];
+                if (n)
+                {
+                    c[id] = n;
+                }
+                else
+                {
+                    delete c[id];
+                }
                 return c;
             }),
         [],
     );
     // 単語枠の列幅を下書きに登録する
-    const setWordRatioDraft = useCallback((itemId: string, ratio: number, parts: NotePart[]) => {
+    const setWordRatioDraft = useCallback((itemId: string, ratio: number, parts: NotePart[]) =>
+    {
         setWordRatioDrafts(prev => ({
             ...prev,
             [itemId]: ratio,
@@ -478,10 +604,14 @@ export function AppProvider({ children }: { children: ReactNode })
     const setTmp = useCallback((p: Record<string, unknown>) => setT(t => ({ ...t, ...p })), []);
     // ログアウトは Controller → AccountManager → NeonAuthClient の順に呼ぶ
     const go = useCallback(
-        async (r: Route) => {
+        async (r: Route) =>
+        {
             const owner = aRef.current,
                 from = rRef.current;
-            if ((await guard()) && aRef.current === owner && rRef.current === from) nav(r);
+            if ((await guard()) && aRef.current === owner && rRef.current === from)
+            {
+                nav(r);
+            }
         },
         [guard, nav],
     );
@@ -491,9 +621,13 @@ export function AppProvider({ children }: { children: ReactNode })
      * 2. 「消さずにログアウト」「この端末のデータも消してログアウト」「キャンセル」を選んでもらう
      * 3. 消すときに、アカウントに送れていない変更があれば、もう一度確認してから消す
      */
-    const logout = useCallback(async () => {
+    const logout = useCallback(async () =>
+    {
         const owner = aRef.current;
-        if (!owner || !(await guard()) || aRef.current !== owner) return;
+        if (!owner || !(await guard()) || aRef.current !== owner)
+        {
+            return;
+        }
         const v = await ask(
             "ログアウトします。この端末に保存したデータも消しますか（学校のPCなど、ほかの人も使う端末なら消すのがおすすめです。資料と文字起こしはこの端末にしかないので、消すと戻せません）",
             [
@@ -502,10 +636,16 @@ export function AppProvider({ children }: { children: ReactNode })
                 { label: "キャンセル", value: "cancel" },
             ],
         );
-        if (v === "cancel" || aRef.current !== owner) return;
+        if (v === "cancel" || aRef.current !== owner)
+        {
+            return;
+        }
         const s = rRef.current.s;
         let r = await controller.handleRequest(s, "logoutButton", { clearLocal: v === "clear" });
-        if (aRef.current !== owner) return;
+        if (aRef.current !== owner)
+        {
+            return;
+        }
         if ((r.data as { unsent?: boolean } | undefined)?.unsent)
         {
             const w = await ask(
@@ -515,10 +655,16 @@ export function AppProvider({ children }: { children: ReactNode })
                     { label: "やめる", value: "cancel" },
                 ],
             );
-            if (w !== "force" || aRef.current !== owner) return;
+            if (w !== "force" || aRef.current !== owner)
+            {
+                return;
+            }
             r = await controller.handleRequest(s, "logoutButton", { clearLocal: true, force: true });
         }
-        if (aRef.current !== owner) return;
+        if (aRef.current !== owner)
+        {
+            return;
+        }
         if (r.error)
         {
             toast(r.error);
@@ -529,7 +675,10 @@ export function AppProvider({ children }: { children: ReactNode })
             toast("未送信データを保護したため消去・ログアウトを中止しました。端末のデータを残すログアウトを選べます。");
             return;
         }
-        if (v === "clear") toast("端末のデータを削除してログアウトしました");
+        if (v === "clear")
+        {
+            toast("端末のデータを削除してログアウトしました");
+        }
         close();
     }, [guard, ask, close]);
 
@@ -537,20 +686,30 @@ export function AppProvider({ children }: { children: ReactNode })
      * ヘッダーの「最新にする」（11/23）。ふだんはページを開き直しても30分は受け取り直さないので、
      * 別の端末で変えた分をすぐ見たいときに押す。保存していないノートがあれば、先に確認する（guard）
      */
-    const refresh = useCallback(async () => {
+    const refresh = useCallback(async () =>
+    {
         const owner = aRef.current;
-        if (!owner || syncBusy.current) return;
+        if (!owner || syncBusy.current)
+        {
+            return;
+        }
 
         syncBusy.current = true;
         setRefreshing(true);
 
         try
         {
-            if (!(await guard()) || aRef.current !== owner) return;
+            if (!(await guard()) || aRef.current !== owner)
+            {
+                return;
+            }
 
             const r = await controller.handleRequest(rRef.current.s, "refreshButton");
 
-            if (aRef.current !== owner) return;
+            if (aRef.current !== owner)
+            {
+                return;
+            }
             if (r.error)
             {
                 await ask(
@@ -561,7 +720,10 @@ export function AppProvider({ children }: { children: ReactNode })
             }
 
             const loaded = await readLatest();
-            if (aRef.current !== owner) return;
+            if (aRef.current !== owner)
+            {
+                return;
+            }
             toast(
                 loaded
                     ? "クラウドから更新しました"
@@ -576,21 +738,31 @@ export function AppProvider({ children }: { children: ReactNode })
     }, [guard, readLatest, ask]);
 
     /** 端末に保存済みのデータについて同期を再試行する */
-    const retrySync = useCallback(async () => {
+    const retrySync = useCallback(async () =>
+    {
         const owner = aRef.current,
             sid = owner?.studentId;
-        if (!sid || syncBusy.current) return;
+        if (!sid || syncBusy.current)
+        {
+            return;
+        }
         syncBusy.current = true;
         setRetrying(true);
         try
         {
             const sync = controller.syncManager;
             let confirmed = await sync.sendAll(sid);
-            if (aRef.current !== owner) return;
+            if (aRef.current !== owner)
+            {
+                return;
+            }
             if (!confirmed)
             {
                 const conflict = await sync.inspectRootNameConflict(sid);
-                if (aRef.current !== owner) return;
+                if (aRef.current !== owner)
+                {
+                    return;
+                }
                 if (conflict)
                 {
                     const kind = conflict.pending.store === "subjects" ? "科目" : "学習項目";
@@ -602,18 +774,33 @@ export function AppProvider({ children }: { children: ReactNode })
                             { label: "後で選ぶ", value: "cancel" },
                         ],
                     );
-                    if (aRef.current !== owner || (choice !== "mine" && choice !== "theirs")) return;
+                    if (aRef.current !== owner || (choice !== "mine" && choice !== "theirs"))
+                    {
+                        return;
+                    }
                     await sync.resolveRootNameConflict(sid, conflict, choice);
-                    if (aRef.current !== owner) return;
+                    if (aRef.current !== owner)
+                    {
+                        return;
+                    }
                     await readLatest();
-                    if (aRef.current !== owner) return;
+                    if (aRef.current !== owner)
+                    {
+                        return;
+                    }
                     confirmed = await sync.sendAll(sid);
-                    if (aRef.current !== owner) return;
+                    if (aRef.current !== owner)
+                    {
+                        return;
+                    }
                 }
                 else
                 {
                     const history = await sync.inspectTestHistoryMerge(sid);
-                    if (aRef.current !== owner) return;
+                    if (aRef.current !== owner)
+                    {
+                        return;
+                    }
                     if (history)
                     {
                         const renumber = history.renumbered.length
@@ -626,13 +813,25 @@ export function AppProvider({ children }: { children: ReactNode })
                                 { label: "後で選ぶ", value: "cancel", primary: true },
                             ],
                         );
-                        if (aRef.current !== owner || choice !== "merge") return;
+                        if (aRef.current !== owner || choice !== "merge")
+                        {
+                            return;
+                        }
                         await sync.resolveTestHistoryMerge(sid, history);
-                        if (aRef.current !== owner) return;
+                        if (aRef.current !== owner)
+                        {
+                            return;
+                        }
                         await readLatest();
-                        if (aRef.current !== owner) return;
+                        if (aRef.current !== owner)
+                        {
+                            return;
+                        }
                         confirmed = await sync.sendAll(sid);
-                        if (aRef.current !== owner) return;
+                        if (aRef.current !== owner)
+                        {
+                            return;
+                        }
                         toast(
                             confirmed
                                 ? "受験履歴を統合し同期しました"
@@ -641,7 +840,10 @@ export function AppProvider({ children }: { children: ReactNode })
                         return;
                     }
                     const testConflict = await sync.inspectTestConflict(sid);
-                    if (aRef.current !== owner) return;
+                    if (aRef.current !== owner)
+                    {
+                        return;
+                    }
                     if (testConflict)
                     {
                         const names = {
@@ -664,13 +866,25 @@ export function AppProvider({ children }: { children: ReactNode })
                                 { label: "後で選ぶ", value: "cancel", primary: true },
                             ],
                         );
-                        if (aRef.current !== owner || (choice !== "mine" && choice !== "theirs")) return;
+                        if (aRef.current !== owner || (choice !== "mine" && choice !== "theirs"))
+                        {
+                            return;
+                        }
                         await sync.resolveTestConflict(sid, testConflict, choice);
-                        if (aRef.current !== owner) return;
+                        if (aRef.current !== owner)
+                        {
+                            return;
+                        }
                         await readLatest();
-                        if (aRef.current !== owner) return;
+                        if (aRef.current !== owner)
+                        {
+                            return;
+                        }
                         confirmed = await sync.sendAll(sid);
-                        if (aRef.current !== owner) return;
+                        if (aRef.current !== owner)
+                        {
+                            return;
+                        }
                     }
                 }
             }
@@ -683,7 +897,9 @@ export function AppProvider({ children }: { children: ReactNode })
         catch (e)
         {
             if (aRef.current === owner)
+            {
                 toast(e instanceof Error ? e.message : "同期を再試行できませんでした。端末の変更は保持されています");
+            }
         }
         finally
         {
@@ -753,9 +969,15 @@ export function AppProvider({ children }: { children: ReactNode })
     );
     const submitPop = () =>
     {
-        if (!pop) return;
+        if (!pop)
+        {
+            return;
+        }
         const err = nameError(pop.val, "名前"); // 11/23：Manager の checkName と同じルール（絵文字も1文字と数える）
-        if (err) return setPop({ ...pop, err });
+        if (err)
+        {
+            return setPop({ ...pop, err });
+        }
         pop.res(pop.val.trim());
         setPop(null);
     };
@@ -766,7 +988,8 @@ export function AppProvider({ children }: { children: ReactNode })
                 <AskDialog
                     msg={dlg.msg}
                     buttons={dlg.buttons}
-                    onPick={v => {
+                    onPick={(v) =>
+                    {
                         dlg.res(v);
                         setDlg(null);
                     }}
@@ -779,7 +1002,8 @@ export function AppProvider({ children }: { children: ReactNode })
                     error={pop.err}
                     onChange={val => setPop({ ...pop, val, err: "" })}
                     onSubmit={submitPop}
-                    onCancel={() => {
+                    onCancel={() =>
+                    {
                         pop.res(null);
                         setPop(null);
                     }}

@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("../../src/boundary/NeonAuthClient", () => ({
     neonAuthClient: { getAccessToken: vi.fn().mockResolvedValue("mock-token") },
 }));
-afterEach(() => {
+afterEach(() =>
+{
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
@@ -15,13 +16,16 @@ async function setup()
     vi.stubGlobal("navigator", { onLine: true });
     return import("../../src/services/api");
 }
-describe("AI APIの応答安全性", () => {
-    it("HTTP成功時に不正JSONを有効な応答にしない", async () => {
+describe("AI APIの応答安全性", () =>
+{
+    it("HTTP成功時に不正JSONを有効な応答にしない", async () =>
+    {
         const { request } = await setup();
         vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("invalid JSON", { status: 200 })));
         await expect(request("GET", "/api/remaining")).rejects.toMatchObject({ code: "AI_UNAVAILABLE" });
     });
-    it("未知のエラーコードはHTTPステータスで判定する", async () => {
+    it("未知のエラーコードはHTTPステータスで判定する", async () =>
+    {
         const { request } = await setup();
         vi.stubGlobal(
             "fetch",
@@ -31,11 +35,13 @@ describe("AI APIの応答安全性", () => {
         );
         await expect(request("GET", "/api/remaining")).rejects.toMatchObject({ code: "LIMIT_EXCEEDED" });
     });
-    it("ヘッダー受信後も本文を待つ間はタイムアウトが有効", async () => {
+    it("ヘッダー受信後も本文を待つ間はタイムアウトが有効", async () =>
+    {
         const { request } = await setup();
         vi.useFakeTimers();
         let bodyStarted!: () => void;
-        const started = new Promise<void>(resolve => {
+        const started = new Promise<void>((resolve) =>
+        {
             bodyStarted = resolve;
         });
         vi.stubGlobal(
@@ -44,7 +50,8 @@ describe("AI APIの応答安全性", () => {
                 ok: true,
                 status: 200,
                 json: () =>
-                    new Promise((_, reject) => {
+                    new Promise((_, reject) =>
+                    {
                         init.signal!.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
                         bodyStarted();
                     }),
@@ -57,7 +64,8 @@ describe("AI APIの応答安全性", () => {
         await checked;
         expect(vi.getTimerCount()).toBe(0);
     });
-    it("正常なJSON応答は返し、タイマーも解除する", async () => {
+    it("正常なJSON応答は返し、タイマーも解除する", async () =>
+    {
         const { request } = await setup();
         vi.useFakeTimers();
         vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ remaining: 19, limit: 20 }))));

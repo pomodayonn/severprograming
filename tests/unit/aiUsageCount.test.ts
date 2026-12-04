@@ -34,8 +34,7 @@ function setup()
                     proposals: [{ ft: "summary", text: "要約結果" }],
                     questions: [{ q: "問題文", a: "模範解答" }],
                 }),
-            ),
-        ),
+            )),
     };
 
     const controller = new ApiController(tokenVerifier, usage, ai);
@@ -63,8 +62,10 @@ function setup()
     };
 }
 
-describe("AI-01・02：文章分割と文字数", () => {
-    it("絵文字1万個を1万文字として数える", () => {
+describe("AI-01・02：文章分割と文字数", () =>
+{
+    it("絵文字1万個を1万文字として数える", () =>
+    {
         const text = "😀".repeat(SEND_LIMIT);
 
         expect(lengthOf(text)).toBe(SEND_LIMIT);
@@ -74,7 +75,8 @@ describe("AI-01・02：文章分割と文字数", () => {
         expect(countCalls(text)).toBe(1);
     });
 
-    it("改行で分割数が増える場合も必要回数を正しく計算する", () => {
+    it("改行で分割数が増える場合も必要回数を正しく計算する", () =>
+    {
         expect(lengthOf(longText)).toBe(20000);
 
         const chunks = splitAiText(longText);
@@ -98,8 +100,10 @@ describe("AI-01・02：文章分割と文字数", () => {
     });
 });
 
-describe("AI-01・03：APIの利用回数管理", () => {
-    it("ノートまとめでは実際の分割数を予約する", async () => {
+describe("AI-01・03：APIの利用回数管理", () =>
+{
+    it("ノートまとめでは実際の分割数を予約する", async () =>
+    {
         const { controller, usage, ai, res, request } = setup();
 
         await controller.organize(
@@ -125,7 +129,8 @@ describe("AI-01・03：APIの利用回数管理", () => {
         );
     });
 
-    it("利用回数が不足している場合はAIを呼ばない", async () => {
+    it("利用回数が不足している場合はAIを呼ばない", async () =>
+    {
         const { controller, usage, ai, res, request } = setup();
 
         usage.reserve.mockResolvedValue(null);
@@ -148,7 +153,8 @@ describe("AI-01・03：APIの利用回数管理", () => {
         expect(usage.release).not.toHaveBeenCalled();
     });
 
-    it("文章分割数より問題数が少なければ予約前に拒否する", async () => {
+    it("文章分割数より問題数が少なければ予約前に拒否する", async () =>
+    {
         const { controller, usage, ai, res, request } = setup();
 
         await controller.makeEssayTest(
@@ -166,7 +172,8 @@ describe("AI-01・03：APIの利用回数管理", () => {
         expect(ai.send).not.toHaveBeenCalled();
     });
 
-    it("記述テストでは予約した分だけ文章をAIに送る", async () => {
+    it("記述テストでは予約した分だけ文章をAIに送る", async () =>
+    {
         const { controller, usage, ai, res, request } = setup();
 
         await controller.makeEssayTest(
@@ -193,8 +200,10 @@ describe("AI-01・03：APIの利用回数管理", () => {
         );
     });
 
-    it("AI処理に失敗した場合は予約した回数を戻す", async () => {
-        const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+    it("AI処理に失敗した場合は予約した回数を戻す", async () =>
+    {
+        const errorLog = vi.spyOn(console, "error").mockImplementation(() =>
+        {});
         try
         {
             const { controller, usage, ai, res, request } = setup();

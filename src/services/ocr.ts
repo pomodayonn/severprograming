@@ -18,8 +18,8 @@
 import type { PDFPageProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 
 export interface OcrResult {
-  text: string;
-  failedPages: number[];
+    text: string;
+    failedPages: number[];
 }
 
 /** 読む言語。日本語と英語（講義資料には英単語も多いため） */
@@ -40,84 +40,110 @@ const OCR_FILES = new URL(`${import.meta.env.BASE_URL}ocr/${__OCR_VERSION__}/`, 
  * @param onProgress 進み具合（0〜100）を受け取る関数
  */
 export async function transcribe(
-  file: File,
-  kind: "image" | "pdf",
-  onProgress: (pct: number) => void,
-): Promise<OcrResult> {
-  onProgress(0);
-  try {
-    const r = kind === "image" ? await readImage(file, onProgress) : await readPdf(file, onProgress);
-    onProgress(100);
-    return r;
-  } catch (e) {
+    file: File,
+    kind: "image" | "pdf",
+    onProgress: (pct: number) => void,
+): Promise<OcrResult>
+{
+    onProgress(0);
+    try
+    {
+        const r = kind === "image" ? await readImage(file, onProgress) : await readPdf(file, onProgress);
+        onProgress(100);
+        return r;
+    }
+    catch (e)
+    {
     // 画面には「文字起こしに失敗しました」としか出ないので、本当の原因をブラウザのコンソールに残す（原因を調べるため）
-    console.error("文字起こしに失敗しました（src/services/ocr.ts）:", e);
-    throw e;
-  }
+        console.error("文字起こしに失敗しました（src/services/ocr.ts）:", e);
+        throw e;
+    }
 }
 
 // ---------- 画像 ----------
-async function readImage(file: File, onProgress: (pct: number) => void): Promise<OcrResult> {
-  const ocr = await openOcr();
-  try {
-    ocr.onRatio = r => onProgress(Math.round(r * 100));
-    const text = tidy(await ocr.read(file));
-    // 文字が1つも見つからなくても、空の .txt は作る（「修正」で自分で入力できるように）
-    return { text, failedPages: text ? [] : [1] };
-  } finally {
-    await ocr.close().catch(() => {});
-  }
+async function readImage(file: File, onProgress: (pct: number) => void): Promise<OcrResult>
+{
+    const ocr = await openOcr();
+    try
+    {
+        ocr.onRatio = r => onProgress(Math.round(r * 100));
+        const text = tidy(await ocr.read(file));
+        // 文字が1つも見つからなくても、空の .txt は作る（「修正」で自分で入力できるように）
+        return { text, failedPages: text ? [] : [1] };
+    }
+    finally
+    {
+        await ocr.close().catch(() =>
+        {});
+    }
 }
 
 // ---------- PDF ----------
-async function readPdf(file: File, onProgress: (pct: number) => void): Promise<OcrResult> {
-  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
-  // PDF.js は重い処理を別の作業員（Web Worker）にやらせる。その作業員のファイルの場所を教える（作業員も legacy 版）
-  pdfjs.GlobalWorkerOptions.workerSrc = (await import("pdfjs-dist/legacy/build/pdf.worker.min.mjs?url")).default;
-  const files = OCR_FILES + "pdfjs/";
-  const task = pdfjs.getDocument({
-    data: new Uint8Array(await file.arrayBuffer()),
-    cMapUrl: files + "cmaps/",
-    cMapPacked: true, // 日本語の文字を正しく取り出すための表
-    standardFontDataUrl: files + "standard_fonts/",
-    wasmUrl: files + "wasm/",
-  });
-  const pdf = await task.promise;
+async function readPdf(file: File, onProgress: (pct: number) => void): Promise<OcrResult>
+{
+    const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    // PDF.js は重い処理を別の作業員（Web Worker）にやらせる。その作業員のファイルの場所を教える（作業員も legacy 版）
+    pdfjs.GlobalWorkerOptions.workerSrc = (await import("pdfjs-dist/legacy/build/pdf.worker.min.mjs?url")).default;
+    const files = OCR_FILES + "pdfjs/";
+    const task = pdfjs.getDocument({
+        data: new Uint8Array(await file.arrayBuffer()),
+        cMapUrl: files + "cmaps/",
+        cMapPacked: true, // 日本語の文字を正しく取り出すための表
+        standardFontDataUrl: files + "standard_fonts/",
+        wasmUrl: files + "wasm/",
+    });
+    const pdf = await task.promise;
 
-  const pages: string[] = [],
-    failedPages: number[] = [];
-  let ocr: Ocr | null = null; // 画像として読むページが出てきたときだけ作る（作るのに時間がかかるため）
-  try {
-    for (let n = 1; n <= pdf.numPages; n++) {
-      // 全体の進み具合 =（終わったページ数 + 今のページの進み具合）÷ 全ページ数
-      const report = (r: number) => onProgress(Math.round(((n - 1 + r) / pdf.numPages) * 100));
-      let page: PDFPageProxy | null = null,
-        text = "";
-      try {
-        page = await pdf.getPage(n);
-        text = await pageText(page);
-        if (text.replace(/\s/g, "").length < MIN_TEXT) {
-          // 文字のデータがほぼない → 画像にして読む
-          ocr ??= await openOcr();
-          ocr.onRatio = report;
-          const read = await ocr.read(await pageImage(page));
-          if (read.trim()) text = read;
+    const pages: string[] = [],
+        failedPages: number[] = [];
+    let ocr: Ocr | null = null; // 画像として読むページが出てきたときだけ作る（作るのに時間がかかるため）
+    try
+    {
+        for (let n = 1; n <= pdf.numPages; n++)
+        {
+            // 全体の進み具合 =（終わったページ数 + 今のページの進み具合）÷ 全ページ数
+            const report = (r: number) => onProgress(Math.round(((n - 1 + r) / pdf.numPages) * 100));
+            let page: PDFPageProxy | null = null,
+                text = "";
+            try
+            {
+                page = await pdf.getPage(n);
+                text = await pageText(page);
+                if (text.replace(/\s/g, "").length < MIN_TEXT)
+                {
+                    // 文字のデータがほぼない → 画像にして読む
+                    ocr ??= await openOcr();
+                    ocr.onRatio = report;
+                    const read = await ocr.read(await pageImage(page));
+                    if (read.trim())
+                    {
+                        text = read;
+                    }
+                }
+            }
+            catch
+            {
+                /* このページは読めなかった（下で failedPages に入る） */
+            }
+            text = tidy(text);
+            if (!text)
+            {
+                failedPages.push(n);
+            }
+            pages.push(`【${n}ページ】\n${text}`);
+            page?.cleanup();
+            report(1);
         }
-      } catch {
-        /* このページは読めなかった（下で failedPages に入る） */
-      }
-      text = tidy(text);
-      if (!text) failedPages.push(n);
-      pages.push(`【${n}ページ】\n${text}`);
-      page?.cleanup();
-      report(1);
     }
-  } finally {
+    finally
+    {
     // 後片づけ。ここで失敗しても、読み取った結果は返す
-    await ocr?.close().catch(() => {});
-    await task.destroy().catch(() => {}); // 開いた PDF を閉じて、メモリを空ける
-  }
-  return { text: pages.join("\n\n"), failedPages };
+        await ocr?.close().catch(() =>
+        {});
+        await task.destroy().catch(() =>
+        {}); // 開いた PDF を閉じて、メモリを空ける
+    }
+    return { text: pages.join("\n\n"), failedPages };
 }
 
 // ---------- 読み取った文字の後片づけ ----------
@@ -128,56 +154,66 @@ const JA_SPACE = new RegExp(`(?<=[${JA}])[ \\t]+(?=[${JA}])`, "gu");
 /** 部首用の文字（例：⼿）を、ふつうの漢字（例：手）に直す。PDF によっては見た目が同じ部首用の文字が入っていて、検索や AI がうまく扱えないため */
 const RADICAL = /[\u2F00-\u2FDF]/gu;
 
-function tidy(text: string): string {
-  return text
-    .replace(RADICAL, c => c.normalize("NFKC"))
-    .replace(JA_SPACE, "")
-    .trim();
+function tidy(text: string): string
+{
+    return text
+        .replace(RADICAL, c => c.normalize("NFKC"))
+        .replace(JA_SPACE, "")
+        .trim();
 }
 
 /** PDF のページに入っている文字のデータを、そのまま取り出す */
-async function pageText(page: PDFPageProxy): Promise<string> {
-  const content = await page.getTextContent();
-  // items には「文字のかたまり」が並んでいる。hasEOL は「この後で改行する」という印
-  return content.items.map(it => ("str" in it ? it.str + (it.hasEOL ? "\n" : "") : "")).join("");
+async function pageText(page: PDFPageProxy): Promise<string>
+{
+    const content = await page.getTextContent();
+    // items には「文字のかたまり」が並んでいる。hasEOL は「この後で改行する」という印
+    return content.items.map(it => ("str" in it ? it.str + (it.hasEOL ? "\n" : "") : "")).join("");
 }
 
 /** PDF のページを画像（canvas）に描く */
-async function pageImage(page: PDFPageProxy): Promise<HTMLCanvasElement> {
-  const viewport = page.getViewport({ scale: SCALE });
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.ceil(viewport.width);
-  canvas.height = Math.ceil(viewport.height);
-  await page.render({ canvas, viewport }).promise;
-  return canvas;
+async function pageImage(page: PDFPageProxy): Promise<HTMLCanvasElement>
+{
+    const viewport = page.getViewport({ scale: SCALE });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+    await page.render({ canvas, viewport }).promise;
+    return canvas;
 }
 
 // ---------- Tesseract.js（文字を読む部品）をまとめたもの ----------
 interface Ocr {
-  /** 今読んでいるものの進み具合（0〜1）を受け取る関数。読むものを変えるたびに差し替える */
-  onRatio: (r: number) => void;
-  read(image: File | HTMLCanvasElement): Promise<string>;
-  close(): Promise<void>;
+    /** 今読んでいるものの進み具合（0〜1）を受け取る関数。読むものを変えるたびに差し替える */
+    onRatio: (r: number) => void;
+    read(image: File | HTMLCanvasElement): Promise<string>;
+    close(): Promise<void>;
 }
 
-async function openOcr(): Promise<Ocr> {
-  const { createWorker } = await import("tesseract.js");
-  const ocr: Ocr = {
-    onRatio: () => {},
-    read: async image => (await worker.recognize(image)).data.text,
-    close: async () => {
-      await worker.terminate();
-    },
-  };
-  const worker = await createWorker(LANG, undefined, {
+async function openOcr(): Promise<Ocr>
+{
+    const { createWorker } = await import("tesseract.js");
+    const ocr: Ocr = {
+        onRatio: () =>
+        {},
+        read: async image => (await worker.recognize(image)).data.text,
+        close: async () =>
+        {
+            await worker.terminate();
+        },
+    };
+    const worker = await createWorker(LANG, undefined, {
     // どこからファイルを取るか（書かないと jsDelivr から取ってしまう）
-    workerPath: OCR_FILES + "tesseract/worker.min.js", // 作業員のプログラム
-    corePath: OCR_FILES + "tesseract-core", // 本体（ブラウザに合う1つを自動で選ぶ）
-    langPath: OCR_FILES + "lang", // 学習データ（jpn・eng）
-    // logger は Tesseract.js が「今ここまで進んだ」と知らせてくる窓口。文字を読んでいる最中の進み具合だけ使う
-    logger: m => {
-      if (m.status === "recognizing text") ocr.onRatio(m.progress);
-    },
-  });
-  return ocr;
+        workerPath: OCR_FILES + "tesseract/worker.min.js", // 作業員のプログラム
+        corePath: OCR_FILES + "tesseract-core", // 本体（ブラウザに合う1つを自動で選ぶ）
+        langPath: OCR_FILES + "lang", // 学習データ（jpn・eng）
+        // logger は Tesseract.js が「今ここまで進んだ」と知らせてくる窓口。文字を読んでいる最中の進み具合だけ使う
+        logger: (m) =>
+        {
+            if (m.status === "recognizing text")
+            {
+                ocr.onRatio(m.progress);
+            }
+        },
+    });
+    return ocr;
 }

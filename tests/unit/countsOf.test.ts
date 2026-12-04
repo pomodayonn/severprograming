@@ -19,7 +19,8 @@ const tests = [
 ];
 const materials = [new Material({ itemId: "i2" }), new Material({ itemId: "i3" })];
 
-describe("countsOf：科目の中身の数", () => {
+describe("countsOf：科目の中身の数", () =>
+{
     it("その科目の学習項目・テスト・資料を数える", () =>
         expect(countsOf("bio", items, tests, materials)).toEqual({ items: 2, tests: 3, materials: 1 }));
     it("ほかの科目のものは数えない", () =>

@@ -9,7 +9,8 @@ vi.mock("../../src/boundary/NeonAuthClient", () => ({
     },
 }));
 
-afterEach(() => {
+afterEach(() =>
+{
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     vi.resetModules();
@@ -26,8 +27,10 @@ async function setup(production: boolean, apiUrl = "")
     return import("../../src/services/ai");
 }
 
-describe("AI-07：本番環境での仮AI動作防止", () => {
-    it("本番環境でAPI未設定ならノートまとめを拒否する", async () => {
+describe("AI-07：本番環境での仮AI動作防止", () =>
+{
+    it("本番環境でAPI未設定ならノートまとめを拒否する", async () =>
+    {
         const ai = await setup(true);
 
         await expect(ai.organize("テスト用文章", ["summary"], [])).rejects.toMatchObject({
@@ -35,7 +38,8 @@ describe("AI-07：本番環境での仮AI動作防止", () => {
         });
     });
 
-    it("本番環境でAPI未設定なら記述テスト生成を拒否する", async () => {
+    it("本番環境でAPI未設定なら記述テスト生成を拒否する", async () =>
+    {
         const ai = await setup(true);
 
         await expect(ai.makeEssay("テスト用文章", 5)).rejects.toMatchObject({
@@ -43,7 +47,8 @@ describe("AI-07：本番環境での仮AI動作防止", () => {
         });
     });
 
-    it("本番環境でAPI未設定なら解説生成を拒否する", async () => {
+    it("本番環境でAPI未設定なら解説生成を拒否する", async () =>
+    {
         const ai = await setup(true);
 
         await expect(
@@ -56,7 +61,8 @@ describe("AI-07：本番環境での仮AI動作防止", () => {
         });
     });
 
-    it("本番環境でAPI未設定なら問題再生成を拒否する", async () => {
+    it("本番環境でAPI未設定なら問題再生成を拒否する", async () =>
+    {
         const ai = await setup(true);
 
         await expect(
@@ -69,7 +75,8 @@ describe("AI-07：本番環境での仮AI動作防止", () => {
         });
     });
 
-    it("開発環境ではAPI未設定時も仮AIを利用できる", async () => {
+    it("開発環境ではAPI未設定時も仮AIを利用できる", async () =>
+    {
         const ai = await setup(false);
 
         const result = await ai.explain({
@@ -80,7 +87,8 @@ describe("AI-07：本番環境での仮AI動作防止", () => {
         expect(result).toContain("模範解答");
     });
 
-    it("本番環境でAPI設定済みならサーバーを利用する", async () => {
+    it("本番環境でAPI設定済みならサーバーを利用する", async () =>
+    {
         const fetchMock = vi.fn().mockResolvedValue(
             new Response(
                 JSON.stringify({
@@ -111,7 +119,8 @@ describe("AI-07：本番環境での仮AI動作防止", () => {
         );
     });
 
-    it("本番環境でAPI未設定なら端末の利用回数を更新しない", async () => {
+    it("本番環境でAPI未設定なら端末の利用回数を更新しない", async () =>
+    {
         const storage = {
             getItem: vi.fn(),
             setItem: vi.fn(),
@@ -127,8 +136,10 @@ describe("AI-07：本番環境での仮AI動作防止", () => {
     });
 });
 
-describe("AI-05：タイムアウト時のエラー通知", () => {
-    it("利用回数が減っていないと断言しない", async () => {
+describe("AI-05：タイムアウト時のエラー通知", () =>
+{
+    it("利用回数が減っていないと断言しない", async () =>
+    {
         const { ApiError } = await import("../../src/services/api");
 
         const error = new ApiError("TIMEOUT");

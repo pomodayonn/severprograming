@@ -3,7 +3,8 @@
 import { describe, expect, it } from "vitest";
 import { continueList, listOf, spliceRich, toggleList } from "../../src/lib/rich";
 
-describe("spliceRich：文字を入れたり消したりすると、書式もいっしょにずれる", () => {
+describe("spliceRich：文字を入れたり消したりすると、書式もいっしょにずれる", () =>
+{
     it("前に入れると、後ろの書式がずれる", () =>
         expect(spliceRich("光合成", [{ s: 0, e: 3, b: true }], 0, 0, "・ ")).toEqual({
             text: "・ 光合成",
@@ -16,7 +17,8 @@ describe("spliceRich：文字を入れたり消したりすると、書式もい
         }));
 });
 
-describe("toggleList：箇条書き・番号の付け外し", () => {
+describe("toggleList：箇条書き・番号の付け外し", () =>
+{
     it("選んだ行に「・ 」を付ける", () =>
         expect(toggleList("気孔\n葉緑体\nデンプン", [], 0, 5, "ul").text).toBe("・ 気孔\n・ 葉緑体\nデンプン"));
     it("番号は 1. 2. と順に付ける", () =>
@@ -29,14 +31,16 @@ describe("toggleList：箇条書き・番号の付け外し", () => {
         expect(toggleList("気孔\n葉緑体", [], 4, 4, "ul").text).toBe("気孔\n・ 葉緑体"));
     it("付けたあと、同じ行を選び直す範囲を返す", () =>
         expect(toggleList("気孔\n葉緑体", [], 0, 6, "ul").sel).toEqual([0, 10]));
-    it("印の行の見分け", () => {
+    it("印の行の見分け", () =>
+    {
         expect(listOf("・ あ")).toBe("ul");
         expect(listOf("12. あ")).toBe("ol");
         expect(listOf("あ")).toBeNull();
     });
 });
 
-describe("continueList：箇条書きの行で Enter", () => {
+describe("continueList：箇条書きの行で Enter", () =>
+{
     it("次の行にも「・ 」が付く", () =>
         expect(continueList("・ 気孔", [], 4)).toEqual({ text: "・ 気孔\n・ ", runs: [], caret: 7 }));
     it("番号は次の数になる", () => expect(continueList("1. 気孔", [], 5)?.text).toBe("1. 気孔\n2. "));

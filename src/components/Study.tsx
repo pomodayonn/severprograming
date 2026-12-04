@@ -84,24 +84,33 @@ export function Study()
         [linking, setLinking] = useState(false);
     const sid = account?.studentId ?? "";
     // 11/23：Ctrl＋S（Mac は ⌘＋S）でノートを保存する。ブラウザの「ページを保存」は出さない
-    const saveKey = useRef<() => void>(() => {});
+    const saveKey = useRef<() => void>(() =>
+    {});
     // 11/23：ノートの「元に戻す」（Ctrl＋Z）・「やり直す」（Ctrl＋Y か Ctrl＋Shift＋Z）。履歴は学習項目ごとに持つ（lib/history.ts）
     const hist = useRef<Record<string, History<NotePart[]>>>({}),
         [, setTick] = useState(0);
-    const undoKey = useRef<(back: boolean) => void>(() => {});
+    const undoKey = useRef<(back: boolean) => void>(() =>
+    {});
     const fullKey = useRef(false);
     fullKey.current = full;
-    useEffect(() => {
+    useEffect(() =>
+    {
         const onKey = (e: KeyboardEvent) =>
         {
             // 確認の窓（「保存していない変更があります」など）が出ている間は、うしろのノートを変えない（11/23 バグ修正）
-            if (document.querySelector(".ov")) return;
+            if (document.querySelector(".ov"))
+            {
+                return;
+            }
             if (e.key === "Escape" && fullKey.current)
             {
                 setFull(false);
                 return;
             } // Esc で全画面を閉じる
-            if (!(e.ctrlKey || e.metaKey)) return;
+            if (!(e.ctrlKey || e.metaKey))
+            {
+                return;
+            }
             const k = e.key.toLowerCase();
             if (k === "s")
             {
@@ -109,17 +118,26 @@ export function Study()
                 saveKey.current();
                 return;
             }
-            if (k !== "z" && k !== "y") return;
+            if (k !== "z" && k !== "y")
+            {
+                return;
+            }
             // ノートの外の入力欄（名前の入力など）では、ブラウザのふつうの「元に戻す」にまかせる
             const el = document.activeElement as HTMLElement | null;
-            if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && !el.closest("#note-canvas")) return;
+            if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && !el.closest("#note-canvas"))
+            {
+                return;
+            }
             e.preventDefault();
             undoKey.current(k === "z" && !e.shiftKey);
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
     }, []);
-    if (!subject || !account) return <Redirect to={{ s: "G003" }} />;
+    if (!subject || !account)
+    {
+        return <Redirect to={{ s: "G003" }} />;
+    }
     const item: LearningItem | undefined = its.find(i => i.itemId === route.itemId) ?? its[0];
     // ノートの部品：下書き（まだ保存していない変更）があれば下書き、なければ保存してあるノート
     const parts: NotePart[] | null = item ? (drafts[item.itemId] ?? [...partsOf(notes, item.itemId)]) : null;
@@ -128,12 +146,18 @@ export function Study()
     const wordRatio = item ? (wordRatioDrafts[item.itemId] ?? savedWordRatio) : 35;
 
     // 列幅の変更を下書きに反映する
-    const setWordRatio: React.Dispatch<React.SetStateAction<number>> = value =>
+    const setWordRatio: React.Dispatch<React.SetStateAction<number>> = (value) =>
     {
-        if (!item || !parts) return;
+        if (!item || !parts)
+        {
+            return;
+        }
 
         const next = typeof value === "function" ? value(wordRatio) : value;
-        if (next === wordRatio) return;
+        if (next === wordRatio)
+        {
+            return;
+        }
 
         setWordRatioDraft(item.itemId, next, parts);
     };
@@ -141,17 +165,26 @@ export function Study()
     const h = item ? (hist.current[item.itemId] ?? emptyHistory<NotePart[]>()) : null;
     const setParts = (ps: NotePart[]) =>
     {
-        if (!item || !parts) return;
+        if (!item || !parts)
+        {
+            return;
+        }
         hist.current[item.itemId] = record(hist.current[item.itemId] ?? emptyHistory<NotePart[]>(), parts, Date.now());
         setDraft(item.itemId, ps);
     };
     /** back が true なら元に戻す、false ならやり直す */
     const step = (back: boolean) =>
     {
-        if (!item || !parts || !h) return;
+        if (!item || !parts || !h)
+        {
+            return;
+        }
         const cur = hist.current[item.itemId] ?? h,
             r = back ? undo(cur, parts) : redo(cur, parts);
-        if (!r) return toast(back ? "元に戻せる変更がありません" : "やり直す変更はありません");
+        if (!r)
+        {
+            return toast(back ? "元に戻せる変更がありません" : "やり直す変更はありません");
+        }
         hist.current[item.itemId] = r.h;
         setDraft(item.itemId, r.value);
         setTick(t => t + 1);
@@ -160,7 +193,10 @@ export function Study()
     /** 部品を置く（11/25 夕：ボタンはノートの上の並び（NoteCanvas の InsertBar）に移した）。置いた部品を返す */
     const addPart = (type: PartType, f?: FrameType) =>
     {
-        if (!parts) return;
+        if (!parts)
+        {
+            return;
+        }
         const n = newPart(type, bottomY(parts), f);
         setParts([...parts, n]);
         return n;
@@ -169,24 +205,39 @@ export function Study()
     const addItem = async () =>
     {
         const n = await askName("学習項目の追加");
-        if (!n) return;
+        if (!n)
+        {
+            return;
+        }
         const r = await controller.handleRequest("G004", "addItem", {
             studentId: sid,
             subjectId: subject.subjectId,
             name: n,
         });
-        if (r.error) return toast(r.error);
+        if (r.error)
+        {
+            return toast(r.error);
+        }
         const b = r.data as LearningItem;
         await reload();
         nav({ s: "G004", subjectId: subject.subjectId, itemId: b.itemId });
     };
     const rename = async () =>
     {
-        if (!item) return;
+        if (!item)
+        {
+            return;
+        }
         const n = await askName("学習項目名の編集", item.itemName);
-        if (!n) return;
+        if (!n)
+        {
+            return;
+        }
         const r = await controller.handleRequest("G004", "renameItem", { itemId: item.itemId, name: n });
-        if (r.error) return toast(r.error);
+        if (r.error)
+        {
+            return toast(r.error);
+        }
         await reload();
     };
     const del = async () =>
@@ -198,9 +249,14 @@ export function Study()
                 { label: "キャンセル", value: "no" },
             ])) !== "ok"
         )
+        {
             return;
+        }
         const r = await controller.handleRequest("G004", "deleteItem", { itemId: item.itemId });
-        if (r.error) return toast(r.error);
+        if (r.error)
+        {
+            return toast(r.error);
+        }
         setDraft(item.itemId, null); // 資料（ストレージ）は LearningItemManager.deleteItem が一緒に消す
         await reload();
         nav({ s: "G004", subjectId: subject.subjectId });
@@ -220,7 +276,10 @@ export function Study()
             nextIds: after,
         });
 
-        if (r.error) return r.error;
+        if (r.error)
+        {
+            return r.error;
+        }
 
         await reload();
         setLinking(false);
@@ -230,7 +289,10 @@ export function Study()
     // 資料の追加：1つずつ Controller（G004:uploadMaterial）で保存し、画像・PDF なら続けて文字起こし（G004:transcribe）
     const upload = async (files: FileList | null) =>
     {
-        if (!files || !item) return;
+        if (!files || !item)
+        {
+            return;
+        }
         setMsg("");
         // 11/25 夕：同じ名前の資料がもうあるときは、追加する前に聞く（同じ画像を何回も入れてしまうのを防ぐ）
         const names = new Set(mats.map(m => m.fileName));
@@ -243,7 +305,9 @@ export function Study()
                     { label: "キャンセル", value: "no" },
                 ])) !== "ok"
             )
+            {
                 continue;
+            }
             names.add(f.name);
             const u = await controller.handleRequest("G004", "uploadMaterial", { itemId: item.itemId }, { file: f });
             if (u.error)
@@ -262,14 +326,19 @@ export function Study()
                     { materialId: m.materialId },
                     { listener: { onProgress: setProg } },
                 );
-                if (t.error) setMsg(t.error);
+                if (t.error)
+                {
+                    setMsg(t.error);
+                }
                 else
                 {
                     const { failedPages } = t.data as TranscribeResult;
                     if (failedPages.length)
+                    {
                         setMsg(
                             `読み取れなかったページ：${failedPages.join("、")}。「修正」から文字起こしを編集できます。`,
                         );
+                    }
                 }
                 setProg(null);
             }
@@ -295,7 +364,8 @@ export function Study()
             toast("端末に保存しました。クラウドへの同期は未確認です。");
         }
     };
-    saveKey.current = () => {
+    saveKey.current = () =>
+    {
         void doSave();
     };
     const openMat = (id: string) =>
@@ -389,7 +459,8 @@ export function Study()
                                     multiple
                                     accept="image/*,application/pdf,text/plain,.txt"
                                     disabled={!item}
-                                    onChange={e => {
+                                    onChange={(e) =>
+                                    {
                                         upload(e.target.files);
                                         e.target.value = "";
                                     }}
@@ -413,7 +484,7 @@ export function Study()
                                     <span className="sp" />
                                     <b>{item.itemName}</b>
                                     <span className="mute">
-                                        　{drafts[item.itemId] ? "未保存の変更あり" : "保存済み"}
+                                        {drafts[item.itemId] ? "未保存の変更あり" : "保存済み"}
                                     </span>
                                 </Tabs>
                             </div>
@@ -444,12 +515,10 @@ export function Study()
                                         subjectId: subject.subjectId,
                                         itemId: item.itemId,
                                         purpose: "summary",
-                                    })
-                                }
+                                    })}
                                 onTests={() => go({ s: "G011", subjectId: subject.subjectId, itemId: item.itemId })}
                                 onCreateTest={() =>
-                                    go({ s: "G008", subjectId: subject.subjectId, itemId: item.itemId })
-                                }
+                                    go({ s: "G008", subjectId: subject.subjectId, itemId: item.itemId })}
                             />
                         </>
                     ) : (

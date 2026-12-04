@@ -19,49 +19,59 @@ import type { SendContentManager } from "./SendContentManager";
 
 /** NoteManager のうち、AiSummaryManager が使う部分 */
 export interface SuggestionApplier {
-  /** 保存せずに、提案を入れたノートを返す */
-  mergeSuggestions(note: Note, suggestions: Suggestion[]): Note;
+    /** 保存せずに、提案を入れたノートを返す */
+    mergeSuggestions(note: Note, suggestions: Suggestion[]): Note;
 }
 
-export class AiSummaryManager {
-  constructor(
-    private readonly sendContentManager: SendContentManager,
-    private readonly noteManager: SuggestionApplier,
-  ) {}
+export class AiSummaryManager
+{
+    constructor(
+        private readonly sendContentManager: SendContentManager,
+        private readonly noteManager: SuggestionApplier,
+    )
+    {}
 
-  /**
+    /**
    * AIに送り、枠の種類ごとに振り分けた提案のリストを受け取る。
    * 1万文字を超えるときは SendContentManager の split() で分けて送る。同じ種類の既存の枠があれば、その枠の書き換えとして提案される
    */
-  async summarize(content: SendContent, note: Note, frameTypes: FrameType[]): Promise<Suggestion[]> {
-    const frames = note.parts
-      .filter(p => p.partType === PartType.FRAME)
-      .map(p => ({ id: p.partId, ft: (p.frameType ?? undefined) as FrameType | undefined }));
-    const all: Suggestion[] = [];
-    for (const chunk of this.sendContentManager.split(content)) {
-      const proposals = await organize(chunk, frameTypes, frames);
-      for (const p of proposals) {
-        const text = p.ft === "word" ? wordsToText(p.words ?? []) : p.text;
-        const same = all.find(s => s.frameType === p.ft && s.targetPartId === (p.targetId ?? null));
-        if (same)
-          same.content = `${same.content}\n${text}`; // 分けて送ったときは、同じ枠への提案を1つにまとめる
-        else
-          all.push(
-            new Suggestion({ targetPartId: p.targetId ?? null, frameType: p.ft, content: text, approved: true }),
-          );
-      }
+    async summarize(content: SendContent, note: Note, frameTypes: FrameType[]): Promise<Suggestion[]>
+    {
+        const frames = note.parts
+            .filter(p => p.partType === PartType.FRAME)
+            .map(p => ({ id: p.partId, ft: (p.frameType ?? undefined) as FrameType | undefined }));
+        const all: Suggestion[] = [];
+        for (const chunk of this.sendContentManager.split(content))
+        {
+            const proposals = await organize(chunk, frameTypes, frames);
+            for (const p of proposals)
+            {
+                const text = p.ft === "word" ? wordsToText(p.words ?? []) : p.text;
+                const same = all.find(s => s.frameType === p.ft && s.targetPartId === (p.targetId ?? null));
+                if (same)
+                {
+                    same.content = `${same.content}\n${text}`;
+                } // 分けて送ったときは、同じ枠への提案を1つにまとめる
+                else
+                {
+                    all.push(
+                        new Suggestion({ targetPartId: p.targetId ?? null, frameType: p.ft, content: text, approved: true }),
+                    );
+                }
+            }
+        }
+        return all;
     }
-    return all;
-  }
 
-  /**
+    /**
    * 承認した提案だけを入れたノートを返す（保存はしない）。G007 の「承認」で使う。
    * 画面ではこれを下書きにして、学習画面の「保存」を押したときに本当に保存する（勝手に保存しないため）
    */
-  mergeApproved(note: Note, suggestions: Suggestion[]): Note {
-    return this.noteManager.mergeSuggestions(
-      note,
-      suggestions.filter(s => s.approved),
-    );
-  }
+    mergeApproved(note: Note, suggestions: Suggestion[]): Note
+    {
+        return this.noteManager.mergeSuggestions(
+            note,
+            suggestions.filter(s => s.approved),
+        );
+    }
 }

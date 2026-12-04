@@ -28,31 +28,49 @@ export function SubjectList()
     const add = async () =>
     {
         const n = await askName("科目の追加");
-        if (!n) return;
+        if (!n)
+        {
+            return;
+        }
         const r = await controller.handleRequest("G003", "addSubject", { studentId: sid, name: n });
-        if (r.error) return toast(r.error);
+        if (r.error)
+        {
+            return toast(r.error);
+        }
         const s = r.data as Subject;
         await reload();
         nav({ s: "G003", subjectId: s.subjectId });
     };
     const edit = async () =>
     {
-        if (!cur) return;
+        if (!cur)
+        {
+            return;
+        }
         const n = await askName("科目名の編集", cur.subjectName);
-        if (!n) return;
+        if (!n)
+        {
+            return;
+        }
         const r = await controller.handleRequest("G003", "renameSubject", {
             studentId: sid,
             subjectId: cur.subjectId,
             name: n,
         });
-        if (r.error) return toast(r.error);
+        if (r.error)
+        {
+            return toast(r.error);
+        }
         await reload();
     };
     /** 科目を消す。ids が1つなら「理科」、2つ以上なら「選んだ 3 件の科目」と聞く */
     const del = async (ids: string[]) =>
     {
         const targets = subjects.filter(s => ids.includes(s.subjectId));
-        if (!targets.length || busy) return;
+        if (!targets.length || busy)
+        {
+            return;
+        }
         const c = targets
             .map(s => countsOf(s.subjectId, items, tests, materials))
             .reduce((a, b) => ({
@@ -73,7 +91,9 @@ export function SubjectList()
                 { label: "キャンセル", value: "no" },
             ])) !== "ok"
         )
+        {
             return;
+        }
         setBusy(true);
         let done = 0;
         for (const s of targets)
@@ -89,8 +109,14 @@ export function SubjectList()
         setBusy(false);
         setChecked([]);
         await reload(); // 資料（ストレージ）も SubjectManager → LearningItemManager.deleteItem が一緒に消す
-        if (cur && ids.includes(cur.subjectId)) nav({ s: "G003" });
-        if (done) toast(done === 1 ? "科目を削除しました" : `${done} 件の科目を削除しました`);
+        if (cur && ids.includes(cur.subjectId))
+        {
+            nav({ s: "G003" });
+        }
+        if (done)
+        {
+            toast(done === 1 ? "科目を削除しました" : `${done} 件の科目を削除しました`);
+        }
     };
     const toggle = (id: string) => setChecked(c => (c.includes(id) ? c.filter(x => x !== id) : [...c, id]));
     const allOn = subjects.length > 0 && subjects.every(s => checked.includes(s.subjectId));
@@ -99,7 +125,7 @@ export function SubjectList()
             cls="subjects-page"
             heading="科目一覧"
             right={<div />}
-            center={
+            center={(
                 <div className="panel subject-panel">
                     <div className="row subject-heading">
                         <h2>科目一覧</h2>
@@ -131,8 +157,7 @@ export function SubjectList()
                                 <button
                                     className="btn pri lg"
                                     onClick={() =>
-                                        go({ s: "G004", subjectId: cur.subjectId, itemId: curItems[0]?.itemId })
-                                    }
+                                        go({ s: "G004", subjectId: cur.subjectId, itemId: curItems[0]?.itemId })}
                                 >
                                     この科目を開く
                                 </button>
@@ -168,7 +193,8 @@ export function SubjectList()
                                         : `選んだ科目を削除${checked.length ? `（${checked.length} 件）` : ""}`}
                                 </button>
                             </div>
-                            {subjects.map(s => {
+                            {subjects.map((s) =>
+                            {
                                 const c = countsOf(s.subjectId, items, tests, materials);
                                 return (
                                     <div
@@ -198,8 +224,7 @@ export function SubjectList()
                                                     s: "G004",
                                                     subjectId: s.subjectId,
                                                     itemId: itemsOf(items, s.subjectId)[0]?.itemId,
-                                                })
-                                            }
+                                                })}
                                             aria-label={`${s.subjectName} を開く`}
                                         >
                                             開く
@@ -218,7 +243,7 @@ export function SubjectList()
                         </div>
                     )}
                 </div>
-            }
+            )}
         />
     );
 }

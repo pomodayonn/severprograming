@@ -54,8 +54,14 @@ export const NAME_MAX = 50;
 export function nameError(name: string, label: string): string | null
 {
     const n = name.trim();
-    if (!n) return `${label}を入力してください`;
-    if ([...n].length > NAME_MAX) return `${label}は${NAME_MAX}文字までです`;
+    if (!n)
+    {
+        return `${label}を入力してください`;
+    }
+    if ([...n].length > NAME_MAX)
+    {
+        return `${label}は${NAME_MAX}文字までです`;
+    }
     return null;
 }
 /** 問題数を5〜20問にそろえる（数でなければ10問） */
@@ -98,21 +104,30 @@ export const calls = (text: string): number => splitAiText(text).length;
 export const chunkText = (t: string, size = 1200) =>
 {
     const out: string[] = [];
-    for (let i = 0; i < t.length; i += size) out.push(t.slice(i, i + size));
+    for (let i = 0; i < t.length; i += size)
+    {
+        out.push(t.slice(i, i + size));
+    }
     return out.length ? out : [""];
 };
 export function txtName(base: string, existing: string[])
 {
     let n = `${base}.txt`,
         k = 2;
-    while (existing.includes(n)) n = `${base}(${k++}).txt`;
+    while (existing.includes(n))
+    {
+        n = `${base}(${k++}).txt`;
+    }
     return n;
 }
 /** 「元の文字→直した文字」の指示を読む（「->」でもよい）。形が違えば null */
 export function parseReplace(ins: string): { from: string; to: string } | null
 {
     const [a, ...b] = ins.split(/→|->/);
-    if (!a.trim() || !b.length) return null;
+    if (!a.trim() || !b.length)
+    {
+        return null;
+    }
     return { from: a.trim(), to: b.join("→").trim() };
 }
 /** parseReplace で読んだ指示どおりに、文字をすべて置き換える */
@@ -155,7 +170,10 @@ export const bottomY = (parts: readonly NotePart[]) => parts.reduce((m, p) => Ma
 export function nodeLabel(name: string): string[]
 {
     const c = [...name];
-    if (c.length <= 4) return [name];
+    if (c.length <= 4)
+    {
+        return [name];
+    }
     // 11/26：5〜8文字は、2行の長さがそろうように半分で分ける（「勾配降下」「法」ではなく「勾配降」「下法」）
     if (c.length <= 8)
     {
@@ -174,7 +192,10 @@ export const ymd = (t: string) =>
 export function canvasWidth(parts: readonly { x: number; width: number }[]): number
 {
     let w = 0;
-    for (const p of parts) w = Math.max(w, p.x + p.width);
+    for (const p of parts)
+    {
+        w = Math.max(w, p.x + p.width);
+    }
     return w + 24;
 }
 /** アカウントから受け取ったデータを、受け取り直さずに使う長さ（30分）。11/23 */
@@ -185,9 +206,15 @@ export const PULL_MAX_AGE_MS = 30 * 60 * 1000;
  */
 export function isPullStale(lastPulledAt: string | null | undefined, nowMs: number, maxAge = PULL_MAX_AGE_MS): boolean
 {
-    if (!lastPulledAt) return true;
+    if (!lastPulledAt)
+    {
+        return true;
+    }
     const t = Date.parse(lastPulledAt);
-    if (Number.isNaN(t) || t > nowMs) return true;
+    if (Number.isNaN(t) || t > nowMs)
+    {
+        return true;
+    }
     return nowMs - t >= maxAge;
 }
 /** ノートの拡大・縮小の段階（11/25）。「−」「＋」で1段ずつ動く */
@@ -195,7 +222,10 @@ const ZOOMS = [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5] as const;
 /** 今の倍率 z から、dir（+1 で大きく、-1 で小さく）に1段動かした倍率。「全体を表示」などで段階の間にいても、近い次の段へ進む */
 export function stepZoom(z: number, dir: 1 | -1): number
 {
-    if (dir > 0) return ZOOMS.find(v => v > z + 0.001) ?? ZOOMS[ZOOMS.length - 1];
+    if (dir > 0)
+    {
+        return ZOOMS.find(v => v > z + 0.001) ?? ZOOMS[ZOOMS.length - 1];
+    }
     return [...ZOOMS].reverse().find(v => v < z - 0.001) ?? ZOOMS[0];
 }
 /** 左右の欄の幅（11/25）。ドラッグで変えられるのは 180〜480px */
@@ -220,10 +250,22 @@ export function paneWidths(screenWidth: number): { lw: number; rw: number }
  */
 export function uiScale(width: number, height: number): number
 {
-    if (width <= 900) return 1;
-    if (width >= 2300 && height >= 1200) return 1.3;
-    if (width >= 1800 && height >= 880) return 1.15;
-    if (width < 1200 || height < 700) return 0.9;
+    if (width <= 900)
+    {
+        return 1;
+    }
+    if (width >= 2300 && height >= 1200)
+    {
+        return 1.3;
+    }
+    if (width >= 1800 && height >= 880)
+    {
+        return 1.15;
+    }
+    if (width < 1200 || height < 700)
+    {
+        return 0.9;
+    }
     return 1;
 }
 /** 部品の複製（11/25）：IDを新しくして、右下に24pxずらす。単語枠の単語も、新しいIDで複製する */
@@ -243,7 +285,10 @@ export function copyPart(p: NotePart, dx = 24, dy = 24): NotePart
 export function moveLayer(parts: readonly NotePart[], partId: string, to: "front" | "back"): NotePart[]
 {
     const p = parts.find(x => x.partId === partId);
-    if (!p) return [...parts];
+    if (!p)
+    {
+        return [...parts];
+    }
     const rest = parts.filter(x => x.partId !== partId);
     return to === "front" ? [...rest, p] : [p, ...rest];
 }
@@ -264,7 +309,10 @@ interface ArrowPts
 export function arrowPoints(p: { width: number; height: number; text: string }): ArrowPts
 {
     const m = p.text.match(/^arrow:(-?[\d.]+),(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)(;.*)?$/);
-    if (m) return { x1: Number(m[1]), y1: Number(m[2]), x2: Number(m[3]), y2: Number(m[4]) };
+    if (m)
+    {
+        return { x1: Number(m[1]), y1: Number(m[2]), x2: Number(m[3]), y2: Number(m[4]) };
+    }
     const y = ARROW_TOP + (p.height - ARROW_TOP) / 2;
     return { x1: 4, y1: y, x2: p.width - 2, y2: y };
 }
@@ -324,26 +372,48 @@ export interface FindHit
 export function findInParts(parts: readonly NotePart[], q: string): FindHit[]
 {
     const k = fold(q.trim());
-    if (!k) return [];
+    if (!k)
+    {
+        return [];
+    }
     const all = (t: string) =>
     {
         const f = fold(t),
             out: number[] = [];
-        for (let i = f.indexOf(k); i >= 0; i = f.indexOf(k, i + 1)) out.push(i);
+        for (let i = f.indexOf(k); i >= 0; i = f.indexOf(k, i + 1))
+        {
+            out.push(i);
+        }
         return out;
     };
     const hits: FindHit[] = [];
     for (const p of [...parts].sort((a, b) => a.y - b.y || a.x - b.x))
     {
-        if (p.partType === PartType.SHAPE || p.partType === PartType.ARROW) continue;
+        if (p.partType === PartType.SHAPE || p.partType === PartType.ARROW)
+        {
+            continue;
+        }
         if (p.frameType === "word")
-            p.words.forEach((w, i) => {
+        {
+            p.words.forEach((w, i) =>
+            {
                 for (const s of all(w.term))
+                {
                     hits.push({ partId: p.partId, field: "term", word: i, start: s, end: s + k.length });
+                }
                 for (const s of all(w.meaning))
+                {
                     hits.push({ partId: p.partId, field: "meaning", word: i, start: s, end: s + k.length });
+                }
             });
-        else for (const s of all(p.text)) hits.push({ partId: p.partId, field: "text", start: s, end: s + k.length });
+        }
+        else
+        {
+            for (const s of all(p.text))
+            {
+                hits.push({ partId: p.partId, field: "text", start: s, end: s + k.length });
+            }
+        }
     }
     return hits;
 }
@@ -389,15 +459,26 @@ export function hasCycle(links: readonly Link[]): boolean
 {
     const next = new Map<string, string[]>();
     for (const l of links)
+    {
         (next.get(l.prereqItemId) ?? next.set(l.prereqItemId, []).get(l.prereqItemId)!).push(l.itemId);
+    }
     const state = new Map<string, 1 | 2>(); // 1：たどっている途中、2：調べ終わった
     const go = (id: string): boolean =>
     {
         const s = state.get(id);
-        if (s === 1) return true;
-        if (s === 2) return false;
+        if (s === 1)
+        {
+            return true;
+        }
+        if (s === 2)
+        {
+            return false;
+        }
         state.set(id, 1);
-        if ((next.get(id) ?? []).some(go)) return true;
+        if ((next.get(id) ?? []).some(go))
+        {
+            return true;
+        }
         state.set(id, 2);
         return false;
     };
@@ -418,7 +499,10 @@ export function planLinks(
     const cur = list.filter(touch),
         keep = list.filter(l => !touch(l));
     const want: Link[] = [...new Set(before)].map(b => ({ itemId: id, prereqItemId: b }));
-    if (after) want.push(...[...new Set(after)].map(a => ({ itemId: a, prereqItemId: id })));
+    if (after)
+    {
+        want.push(...[...new Set(after)].map(a => ({ itemId: a, prereqItemId: id })));
+    }
     return {
         add: want.filter(w => !cur.some(c => sameLink(c, w))),
         remove: cur.filter(c => !want.some(w => sameLink(c, w))),

@@ -10,8 +10,8 @@ export function isMacLike(platform?: string): boolean
         (typeof navigator === "undefined"
             ? ""
             : (navigator as { userAgentData?: { platform?: string } }).userAgentData?.platform ||
-              navigator.platform ||
-              navigator.userAgent);
+                navigator.platform ||
+                navigator.userAgent);
     return /Mac|iPhone|iPad|iPod/i.test(p);
 }
 /** Ctrl（Mac は ⌘）と組み合わせるキーの名前。例：mod("S") → 「Ctrl＋S」か「⌘S」 */
