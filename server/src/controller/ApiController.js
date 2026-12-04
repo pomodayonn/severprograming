@@ -35,10 +35,35 @@ export function sendError(res, status, code, message) {
   res.status(status).json({ error: message ? { code, message } : { code } });
 }
 
+/**
+ * HTTP のエラーとして返す例外の親。status（HTTP の番号）と code（フロントが読む種類）を持つ
+ * （message は開発者向け。画面には出さない）
+ */
+class HttpError extends Error {
+  constructor(status, code, message) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
 /** 送られた形がおかしいときに投げる（400） */
-class BadRequest extends Error {}
+class BadRequest extends HttpError {
+  constructor(message) {
+    super(400, "BAD_REQUEST", message);
+  }
+}
 /** 長すぎるときに投げる（413） */
-class TooLong extends Error {}
+class TooLong extends HttpError {
+  constructor(message) {
+    super(413, "TOO_LONG", message);
+  }
+}
+/** 今日の残りの回数が足りないときに投げる（429） */
+class LimitExceeded extends HttpError {
+  constructor(message) {
+    super(429, "LIMIT_EXCEEDED", message);
+  }
+}
 
 const isText = v => typeof v === "string" && v.trim().length > 0;
 
@@ -87,9 +112,7 @@ export class ApiController {
       if (calls > DAILY_LIMIT) throw new TooLong(`1日の上限（${DAILY_LIMIT}回）を超える長さです`);
       // 先に予約する（残りの確認と足し算を DB の1文でやるので、同時に来ても上限を超えない）
       const reservation = await this.aiUsageManager.reserve(studentId, calls);
-      if (!reservation) {
-        return sendError(res, 429, "LIMIT_EXCEEDED", `${calls}回分が必要ですが、今日の残りが足りません`);
-      }
+      if (!reservation) throw new LimitExceeded(`${calls}回分が必要ですが、今日の残りが足りません`);
       let result;
       try {
         result = await run();
@@ -102,8 +125,7 @@ export class ApiController {
       }
       res.json({ ...result, remaining: reservation.remaining, limit: DAILY_LIMIT });
     } catch (e) {
-      if (e instanceof BadRequest) return sendError(res, 400, "BAD_REQUEST", e.message);
-      if (e instanceof TooLong) return sendError(res, 413, "TOO_LONG", e.message);
+      if (e instanceof HttpError) return sendError(res, e.status, e.code, e.message);
       if (e instanceof AiUnavailableError) return sendError(res, 503, "AI_UNAVAILABLE", e.message);
       console.error("[API] 思いがけないエラー:", e);
       sendError(res, 500, "SERVER");

@@ -3,6 +3,12 @@
 // APIが未設定の場合、開発環境のみ仮AIを使用できる。
 // 本番環境でAPIが未設定の場合は設定エラーとする。
 
+// 【エラーの出し方】
+// ・サーバーとのやり取りの失敗は、services/api.ts の ApiError（決まった文）にする。
+//   サーバーから来た message や、AIの返事の中身は画面に出さない
+// ・ノートまとめ（organize）の返事は、このファイルの readServerProposals で確かめ、だめなら ApiError("AI_UNAVAILABLE") にする
+// ・記述テスト・解説・問題の作り直しの返事は、TestManager で確かめる（だめなら TestError の文を出す）
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { aiRemainingText, createAiRemainingReader, type AiRemainingState } from "../lib/aiRemaining";
 import type { FrameType } from "../types";
