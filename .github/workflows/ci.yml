@@ -50,7 +50,7 @@ jobs:
         run: npm ci
         working-directory: server
 
-      - name: Code format check (Biome)
+      - name: Code format check (ESLint)
         run: npm run format:check
 
       - name: TypeScript type check
