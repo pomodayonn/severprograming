@@ -17,10 +17,10 @@ import { hasCycle, planLinks } from "../lib/logic";
 import { AppError, checkName, newId, pushQuietly, type ChangePusher } from "./common";
 
 /** 画面に出す文を持ったエラー */
-export class ItemError extends AppError {}
+class ItemError extends AppError {}
 
 /** 関連図を描くためのデータ */
-export interface RelationMap {
+interface RelationMap {
   items: LearningItem[];
   prerequisites: Prerequisite[];
 }

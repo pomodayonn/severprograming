@@ -25,7 +25,7 @@ export interface NoteSyncer extends ChangePusher {
 }
 
 /** ノートの端末保存結果とクラウド同期の確認結果 */
-export interface NoteSaveResult {
+interface NoteSaveResult {
   note: Note;
   syncConfirmed: boolean;
 }
