@@ -8,13 +8,15 @@ let cur = 1;
 /** 今の表示の倍率（1 ＝ 拡大・縮小なし） */
 export const ui = (): number => cur;
 
-function apply() {
-  cur = uiScale(window.innerWidth, window.innerHeight);
-  document.documentElement.style.setProperty("--ui", String(cur));
+function apply()
+{
+    cur = uiScale(window.innerWidth, window.innerHeight);
+    document.documentElement.style.setProperty("--ui", String(cur));
 }
 /** 起動するときに1回呼ぶ。そのあとはウィンドウの大きさが変わるたびに自動で決め直す */
-export function startUiZoom(): void {
-  if (typeof window === "undefined") return;
-  apply();
-  window.addEventListener("resize", apply);
+export function startUiZoom(): void
+{
+    if (typeof window === "undefined") return;
+    apply();
+    window.addEventListener("resize", apply);
 }

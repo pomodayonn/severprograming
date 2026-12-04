@@ -16,48 +16,51 @@ const TestResult = lazy(() => import("./components/TestResult").then(m => ({ def
 const TestList = lazy(() => import("./components/TestList").then(m => ({ default: m.TestList })));
 
 const Loading = () => (
-  <div className="app">
-    <div className="authwrap">
-      <p className="mute">読み込み中…</p>
+    <div className="app">
+        <div className="authwrap">
+            <p className="mute">読み込み中…</p>
+        </div>
     </div>
-  </div>
 );
 
-function Screen() {
-  const { route, account } = useApp();
-  if (!account) return route.s === "G002" ? <Register /> : <Login />;
-  switch (route.s) {
-    case "G004":
-      return <Study key={route.subjectId + (route.itemId ?? "")} />;
-    case "G005":
-      return <MaterialView />;
-    case "G006":
-      return <TranscriptEdit />;
-    case "G007":
-      return <AiSend key={JSON.stringify([account.studentId, route.subjectId, route.itemId, route.purpose])} />;
-    case "G008":
-      return <TestCreate key={JSON.stringify([account.studentId, route.subjectId, route.itemId])} />;
-    case "G009":
-      return <TestAnswer key={`${route.testId}-${route.mode}`} />;
-    case "G010":
-      return <TestResult key={JSON.stringify([account.studentId, route.testId, route.mode])} />;
-    case "G011":
-      return <TestList />;
-    default:
-      return <SubjectList />; // G001〜G003
-  }
+function Screen()
+{
+    const { route, account } = useApp();
+    if (!account) return route.s === "G002" ? <Register /> : <Login />;
+    switch (route.s)
+    {
+        case "G004":
+            return <Study key={route.subjectId + (route.itemId ?? "")} />;
+        case "G005":
+            return <MaterialView />;
+        case "G006":
+            return <TranscriptEdit />;
+        case "G007":
+            return <AiSend key={JSON.stringify([account.studentId, route.subjectId, route.itemId, route.purpose])} />;
+        case "G008":
+            return <TestCreate key={JSON.stringify([account.studentId, route.subjectId, route.itemId])} />;
+        case "G009":
+            return <TestAnswer key={`${route.testId}-${route.mode}`} />;
+        case "G010":
+            return <TestResult key={JSON.stringify([account.studentId, route.testId, route.mode])} />;
+        case "G011":
+            return <TestList />;
+        default:
+            return <SubjectList />; // G001〜G003
+    }
 }
 
-export default function App() {
-  const { ready, account, loaded } = useApp();
-  useEffect(() => {
-    if (account) void import("./components/Study");
-  }, [account]); // ログインしたら、次に開く学習画面を先に読んでおく
-  if (!ready) return <Loading />; // ログイン状態の確認中
-  return (
-    <>
-      <Suspense fallback={<Loading />}>{account && !loaded ? <Loading /> : <Screen />}</Suspense>
-      <Toast />
-    </>
-  );
+export default function App()
+{
+    const { ready, account, loaded } = useApp();
+    useEffect(() => {
+        if (account) void import("./components/Study");
+    }, [account]); // ログインしたら、次に開く学習画面を先に読んでおく
+    if (!ready) return <Loading />; // ログイン状態の確認中
+    return (
+        <>
+            <Suspense fallback={<Loading />}>{account && !loaded ? <Loading /> : <Screen />}</Suspense>
+            <Toast />
+        </>
+    );
 }

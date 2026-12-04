@@ -8,10 +8,10 @@ const parts = ["a", "b", "c", "d"].map(id => new NotePart({ partId: id }));
 const ids = (ps: NotePart[]) => ps.map(p => p.partId).join("");
 
 describe("moveLayers：まとめて前面へ・背面へ", () => {
-  it("前面へ：選んだ部品を最後に（順番はそのまま）", () =>
-    expect(ids(moveLayers(parts, ["c", "a"], "front"))).toBe("bdac"));
-  it("背面へ：選んだ部品を最初に（順番はそのまま）", () =>
-    expect(ids(moveLayers(parts, ["d", "b"], "back"))).toBe("bdac"));
-  it("1つだけでも使える", () => expect(ids(moveLayers(parts, ["a"], "front"))).toBe("bcda"));
-  it("何も選んでいなければ変えない", () => expect(ids(moveLayers(parts, [], "front"))).toBe("abcd"));
+    it("前面へ：選んだ部品を最後に（順番はそのまま）", () =>
+        expect(ids(moveLayers(parts, ["c", "a"], "front"))).toBe("bdac"));
+    it("背面へ：選んだ部品を最初に（順番はそのまま）", () =>
+        expect(ids(moveLayers(parts, ["d", "b"], "back"))).toBe("bdac"));
+    it("1つだけでも使える", () => expect(ids(moveLayers(parts, ["a"], "front"))).toBe("bcda"));
+    it("何も選んでいなければ変えない", () => expect(ids(moveLayers(parts, [], "front"))).toBe("abcd"));
 });
