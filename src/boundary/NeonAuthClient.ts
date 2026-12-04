@@ -14,15 +14,15 @@ import { Student } from "../beans/Student";
 import { now } from "../beans/DateTime";
 
 /** Neon Auth からの結果。失敗したときは画面に出す文を error に入れる */
-export type AuthResult = { ok: true; student: Student } | { ok: false; error: string };
+type AuthResult = { ok: true; student: Student } | { ok: false; error: string };
 /** 同一の認証応答から取得した同期用の認証情報 */
-export type SyncSession = {
+type SyncSession = {
   studentId: string;
   token: string;
 };
 /** 未接続の原子的同期用。認証応答に世代IDがなければ利用不可。JWTを世代IDにしない。 */
 export type AtomicSyncSession = SyncSession & { sessionId: string };
-export type TransitionSession = { student: Student; sessionId: string | null };
+type TransitionSession = { student: Student; sessionId: string | null };
 
 const MSG = {
   wrong: "メールアドレスまたはパスワードが違います", // どちらが違うかは示さない

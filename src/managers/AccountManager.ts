@@ -18,7 +18,7 @@ import { withSyncExclusive } from "../lib/syncExclusive";
 export class AccountError extends AppError {}
 
 /** SyncManager のうち AccountManager が使う部分（ログインで受け取る・ログアウトの前に送る） */
-export interface PullOnLogin {
+interface PullOnLogin {
   readonly enabled: boolean;
   pullAll(expectedStudentId?: string): Promise<void>;
   pullIfStale(): Promise<void>;
@@ -27,7 +27,7 @@ export interface PullOnLogin {
 }
 
 /** logout() の結果。done＝ログアウトした、unsent＝アカウントに送れていない変更があるので、消さずに止めた */
-export type LogoutResult = "done" | "unsent";
+type LogoutResult = "done" | "unsent";
 
 const nfkc = (s: string) => s.normalize("NFKC").trim(); // 全角英数で打っても同じ文字として扱う
 const emailOk = (v: string) => v.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);

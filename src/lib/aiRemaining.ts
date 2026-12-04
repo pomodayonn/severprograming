@@ -1,5 +1,5 @@
 /** サーバーが返す利用回数は、正常な整数の組だけ採用する。 */
-export interface AiRemaining {
+interface AiRemaining {
   remaining: number;
   limit: number;
 }

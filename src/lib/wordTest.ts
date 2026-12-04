@@ -2,7 +2,7 @@ import type { Word } from "../beans/Word";
 import { TestType } from "../enums/TestType";
 import { norm, shuffle } from "./logic";
 
-export type WordQuestion = { questionText: string; modelAnswer: string };
+type WordQuestion = { questionText: string; modelAnswer: string };
 
 /** 採点に使える単語だけを選ぶ。元のノート・単語は変更しない。 */
 export function wordQuestions(
