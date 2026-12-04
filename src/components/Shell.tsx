@@ -30,8 +30,7 @@ export function Header({ plain = false }: { plain?: boolean })
                 <Mascot size={30} />
             </span>
             <b>
-                るんです
-                <span className="pd">。</span>
+                るんです<span className="pd">。</span>
             </b>
         </>
     );
@@ -163,9 +162,7 @@ export function Tree({ heading, extra }: { heading: string; extra?: (itemId: str
                             }
                         }}
                     >
-                        {isOpen(s.subjectId) ? "▼" : "▶"}
-                        {" "}
-                        <Hit text={s.subjectName} q={q} />
+                        {isOpen(s.subjectId) ? "▼" : "▶"} <Hit text={s.subjectName} q={q} />
                     </div>
                     {isOpen(s.subjectId) &&
                         (found?.get(s.subjectId) ?? itemsOf(items, s.subjectId)).map((i) =>
@@ -187,13 +184,7 @@ export function Tree({ heading, extra }: { heading: string; extra?: (itemId: str
                         })}
                 </div>
             ))}
-            {found && !shown.length && (
-                <p className="mute">
-                    「
-                    {q.trim()}
-                    」に合う科目・学習項目はありません
-                </p>
-            )}
+            {found && !shown.length && <p className="mute">「{q.trim()}」に合う科目・学習項目はありません</p>}
             {!loaded && <p className="mute loading">読み込み中…</p>}
             {loaded && !subjects.length && <p className="mute">科目がまだありません</p>}
         </>

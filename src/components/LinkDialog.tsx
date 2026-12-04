@@ -133,24 +133,14 @@ export function LinkDialog({ item, items, prerequisites, onClose, onSave }: Prop
             }}
         >
             <div className="dlg links" role="dialog" aria-busy={busy} aria-label={`「${item.itemName}」のつながり`}>
-                <h3>
-                    「
-                    {item.itemName}
-                    」のつながり
-                </h3>
+                <h3>「{item.itemName}」のつながり</h3>
                 <p className="mute">関連図の矢印は「先に学ぶ → あとで学ぶ」の向きです。</p>
                 <div className="lkflow" aria-live="polite">
-                    <span className="lkb">
-                        前に学ぶ：
-                        {list(before)}
-                    </span>
+                    <span className="lkb">前に学ぶ：{list(before)}</span>
                     <span className="lka">→</span>
                     <b>{item.itemName}</b>
                     <span className="lka">→</span>
-                    <span className="lkn">
-                        次に学ぶ：
-                        {list(after)}
-                    </span>
+                    <span className="lkn">次に学ぶ：{list(after)}</span>
                 </div>
                 <input
                     ref={search}
@@ -232,8 +222,7 @@ function LinkRow({
                     onClick={() => onFlip("before")}
                     title={`「${name}」を「${current}」より先に学ぶ`}
                 >
-                    {b ? "✓ " : ""}
-                    前
+                    {b ? "✓ " : ""}前
                 </button>
             </span>
             <span role="cell">
@@ -244,8 +233,7 @@ function LinkRow({
                     onClick={() => onFlip("after")}
                     title={`「${name}」を「${current}」のあとに学ぶ`}
                 >
-                    {a ? "✓ " : ""}
-                    次
+                    {a ? "✓ " : ""}次
                 </button>
             </span>
         </div>

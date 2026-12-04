@@ -416,12 +416,7 @@ export function FormatBar({
                     {k === "ul" ? "・≡" : "1."}
                 </button>
             ))}
-            {count > 1 && (
-                <span className="fcount">
-                    {count}
-                    個を選択中
-                </span>
-            )}
+            {count > 1 && <span className="fcount">{count}個を選択中</span>}
             <Menu label="⋯" title="そのほかの操作" cls="more">
                 {close => (
                     <>
@@ -431,10 +426,7 @@ export function FormatBar({
                             close,
                             { disabled: !canText, title: "選択した文字の書式を解除" },
                         )}
-                        <span className="fhead">
-                            選んでいる部品
-                            {count > 1 ? `（${count}個）` : ""}
-                        </span>
+                        <span className="fhead">選んでいる部品{count > 1 ? `（${count}個）` : ""}</span>
                         {item("複製", onCopy, close, {
                             disabled: !count,
                             title: `${mod("C")} → ${mod("V")} でもできます`,

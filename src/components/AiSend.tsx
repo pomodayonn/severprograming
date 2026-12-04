@@ -441,9 +441,7 @@ export function AiSend()
                                                 onChange={e =>
                                                     setPick(e.target.checked ? [...pick, i] : pick.filter(x => x !== i))}
                                             />
-                                            <b>{frameName(p)}</b>
-                                            {" "}
-                                            {cur ? "（既存の枠を更新）" : "（新しい枠）"}
+                                            <b>{frameName(p)}</b>　{cur ? "（既存の枠を更新）" : "（新しい枠）"}
                                         </label>
                                         <div className={cur ? "two" : ""}>
                                             {cur && (
@@ -493,9 +491,7 @@ export function AiSend()
                     )}
                     <AiWait busy={busy && waiting} what="AIでノートを整理中" />
                     <div className="mute" style={{ marginTop: 8 }}>
-                        本日のAI利用：
-                        {label}
-                        {" "}
+                        本日のAI利用：{label}{" "}
                         {status === "error" && (
                             <button className="btn sm line" disabled={busy} onClick={() => void refresh()}>
                                 再取得

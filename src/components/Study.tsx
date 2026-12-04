@@ -404,9 +404,7 @@ export function Study()
                     </div>
                 ))}
                 <div className="ind click" onClick={() => go({ s: "G011", subjectId: subject.subjectId, itemId: id })}>
-                    テスト（
-                    {tests.filter(t => t.itemId === id).length}
-                    ）
+                    テスト（{tests.filter(t => t.itemId === id).length}）
                 </div>
             </>
         ) : null;
@@ -420,19 +418,13 @@ export function Study()
                         <Tree heading="科目一覧" extra={extra} />
                         {prog !== null && (
                             <div className="mute" style={{ margin: "6px 0" }}>
-                                文字起こし中…
-                                {" "}
-                                {prog}
-                                %
+                                文字起こし中… {prog}%
                             </div>
                         )}
                         {msg && <div className="err">{msg}</div>}
                         {/* 11/17：操作ボタンを「学習項目」「資料」のまとまりに分け、大きく押しやすくした */}
                         <div className="sec">
-                            <div className="sh">
-                                学習項目
-                                {item && <b>{item.itemName}</b>}
-                            </div>
+                            <div className="sh">学習項目{item && <b>{item.itemName}</b>}</div>
                             <button className="btn pri wide" onClick={addItem}>
                                 ＋ 学習項目を追加
                             </button>

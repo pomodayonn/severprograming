@@ -152,12 +152,7 @@ export function SubjectList()
                     {cur && (
                         <div className="box">
                             <h3>{cur.subjectName}</h3>
-                            <p className="mute">
-                                学習項目
-                                {curItems.length}
-                                {" "}
-                                件
-                            </p>
+                            <p className="mute">学習項目 {curItems.length} 件</p>
                             <div className="row">
                                 <button
                                     className="btn pri lg"
@@ -219,15 +214,7 @@ export function SubjectList()
                                             {s.subjectName}
                                         </button>
                                         <small className="mute subject-counts">
-                                            学習項目
-                                            {" "}
-                                            {c.items}
-                                            ・テスト
-                                            {" "}
-                                            {c.tests}
-                                            ・資料
-                                            {" "}
-                                            {c.materials}
+                                            学習項目 {c.items}・テスト {c.tests}・資料 {c.materials}
                                         </small>
                                         <span className="sp" />
                                         <button

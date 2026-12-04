@@ -354,8 +354,7 @@ export function TestResult()
                                     disabled={busy || !canAnswer}
                                     onChange={() => open("answer")}
                                 />
-                                自分の解答
-                                {att ? `（第${att.attemptNo}回）` : ""}
+                                自分の解答{att ? `（第${att.attemptNo}回）` : ""}
                             </label>
                             <label className="ck">
                                 <input
@@ -434,12 +433,7 @@ export function TestResult()
                         <h2 style={{ margin: 0 }}>結果</h2>
                         {okCount !== null && (
                             <b>
-                                {okCount}
-                                {" "}
-                                /
-                                {qs.length}
-                                {" "}
-                                問正解
+                                {okCount} / {qs.length} 問正解
                             </b>
                         )}
                         {okCount !== null && qs.length > 0 && (
@@ -474,11 +468,7 @@ export function TestResult()
                             >
                                 {atts.map(a => (
                                     <option key={a.attemptId} value={a.attemptId}>
-                                        第
-                                        {a.attemptNo}
-                                        回（
-                                        {fmt(a.takenAt)}
-                                        ）
+                                        第{a.attemptNo}回（{fmt(a.takenAt)}）
                                     </option>
                                 ))}
                             </select>
@@ -514,10 +504,7 @@ export function TestResult()
                                     }}
                                     aria-label={`第${i + 1}問${r === true ? "（正解）" : r === false ? "（不正解）" : ""}`}
                                 >
-                                    第
-                                    {i + 1}
-                                    問
-                                    {r === true ? " ○" : r === false ? " ×" : ""}
+                                    第{i + 1}問{r === true ? " ○" : r === false ? " ×" : ""}
                                 </button>
                             );
                         })}
@@ -566,9 +553,7 @@ export function TestResult()
                                     </>
                                 )}
                                 <div className="mute">
-                                    本日のAI利用：
-                                    {label}
-                                    {" "}
+                                    本日のAI利用：{label}{" "}
                                     {status === "error" && (
                                         <button className="btn sm line" disabled={busy} onClick={() => void refresh()}>
                                             再取得

@@ -164,13 +164,9 @@ export function TestCreate()
                 <>
                     <div className="vbox" style={{ minHeight: 360 }}>
                         <h3>
-                            模擬テストを作る
-                            {"　"}
+                            模擬テストを作る{"　"}
                             <span className="mute">
-                                {subject.subjectName}
-                                {" "}
-                                ／
-                                {item.itemName}
+                                {subject.subjectName} ／ {item.itemName}
                             </span>
                         </h3>
                         <div className="two">
@@ -244,12 +240,9 @@ export function TestCreate()
                                 />
                                 {essay && (
                                     <div className="mute">
-                                        送信内容：
-                                        {send ? `${lengthOf(send).toLocaleString()}文字` : "未設定"}
+                                        送信内容：{send ? `${lengthOf(send).toLocaleString()}文字` : "未設定"}
                                         <br />
-                                        本日のAI利用：
-                                        {label}
-                                        {" "}
+                                        本日のAI利用：{label}{" "}
                                         {status === "error" && (
                                             <button
                                                 className="btn sm line"

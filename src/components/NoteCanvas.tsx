@@ -487,8 +487,7 @@ export function NoteCanvas({
                     −
                 </button>
                 <button className="link zval" onClick={() => changeZoom(1)} title="100% に戻す">
-                    {Math.round(z * 100)}
-                    %
+                    {Math.round(z * 100)}%
                 </button>
                 <button
                     className="btn sm line"

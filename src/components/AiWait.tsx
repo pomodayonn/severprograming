@@ -29,15 +29,7 @@ export function AiWait({ busy, what = "AI処理中" }: { busy: boolean; what?: s
         <div className="aiwait" role="status" aria-live="polite">
             <Mascot size={44} mood={sec >= 8 ? "sleepy" : "happy"} />
             <div>
-                <b>
-                    {what}
-                    …
-                </b>
-                {" "}
-                <span className="mute">
-                    {sec}
-                    秒
-                </span>
+                <b>{what}…</b> <span className="mute">{sec}秒</span>
                 {sec >= 8 && <div className="mute">応答に時間がかかっています。サーバーが起動中の場合があります。</div>}
                 {sec >= 45 && (
                     <div className="mute">

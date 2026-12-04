@@ -252,11 +252,7 @@ export function TestAnswer()
                                     }
                                 }}
                             >
-                                <i />
-                                第
-                                {i + 1}
-                                問
-                                {ans[i].trim() ? "　✓" : ""}
+                                <i />第{i + 1}問{ans[i].trim() ? "　✓" : ""}
                             </div>
                         ))}
                     </div>
@@ -270,19 +266,10 @@ export function TestAnswer()
                 <>
                     <div className="mute">
                         {KIND[test.testType]}
-                        {retry ? "（解き直し・新しい受験履歴に保存）" : ""}
-　問
-                        {idx + 1}
-                        {" "}
-                        /
-                        {qs.length}
+                        {retry ? "（解き直し・新しい受験履歴に保存）" : ""}　問 {idx + 1} / {qs.length}
                     </div>
                     <div className="vbox" style={{ marginTop: 6 }}>
-                        <h3>
-                            第
-                            {idx + 1}
-                            問
-                        </h3>
+                        <h3>第{idx + 1}問</h3>
                         <div style={{ fontSize: 17 }}>{qs[idx].questionText}</div>
                         {!kb && choices.length > 0 && (
                             <div className="choices">
@@ -293,8 +280,7 @@ export function TestAnswer()
                                         disabled={busy}
                                         onClick={() => set(c)}
                                     >
-                                        選択肢
-                                        {i + 1}
+                                        選択肢{i + 1}
                                         <br />
                                         <small>{c}</small>
                                     </button>
@@ -332,8 +318,7 @@ export function TestAnswer()
                                     ? mod("Enter")
                                     : "Enter"
                                 : `${choices.length > 1 ? `1〜${choices.length}` : "1"} キーで選んで Enter`}
-                            で
-                            {last ? "提出" : "次の問題へ"}
+                            で{last ? "提出" : "次の問題へ"}
                         </div>
                     </div>
                     <div className="bar2">

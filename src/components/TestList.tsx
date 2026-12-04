@@ -126,11 +126,7 @@ export function TestList()
                                     />
                                     すべて選択
                                 </label>
-                                <span className="mute">
-                                    {rows.length}
-                                    {" "}
-                                    件
-                                </span>
+                                <span className="mute">{rows.length} 件</span>
                                 <span className="sp" />
                                 <label className="mute" htmlFor="tsort">
                                     並び順
@@ -172,9 +168,7 @@ export function TestList()
                                 />
                                 <div className="tname">
                                     <span>
-                                        {i.itemName}
-                                        -
-                                        {ymd(t.createdAt)}
+                                        {i.itemName}-{ymd(t.createdAt)}
                                     </span>
                                     {(() =>
                                     {
@@ -195,11 +189,7 @@ export function TestList()
                                                 className={"tscore" + (sc.ok === sc.total ? " full" : "")}
                                                 title={`第${sc.attemptNo}回の結果`}
                                             >
-                                                前回
-                                                {" "}
-                                                {sc.ok}
-                                                /
-                                                {sc.total}
+                                                前回 {sc.ok}/{sc.total}
                                             </span>
                                         )
                                     );
