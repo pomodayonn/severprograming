@@ -7,16 +7,18 @@
 // ・学生ID（studentId）は、すべての科目やノートに付けて「誰のデータか」を表す。Neon の RLS はこの ID で「自分の行だけ」に絞る
 import type { DateTime } from "./DateTime";
 
-export class Student {
-  /** 学生ID */
-  studentId: string = "";
-  /** メールアドレス */
-  mail: string = "";
-  /** 登録日時 */
-  registeredAt: DateTime = "";
+export class Student
+{
+    /** 学生ID */
+    studentId: string = "";
+    /** メールアドレス */
+    mail: string = "";
+    /** 登録日時 */
+    registeredAt: DateTime = "";
 
-  /** 渡した分だけ値を入れて作る。例：new Student({ studentId: "..." }) */
-  constructor(init?: Partial<Student>) {
-    Object.assign(this, init);
-  }
+    /** 渡した分だけ値を入れて作る。例：new Student({ studentId: "..." }) */
+    constructor(init?: Partial<Student>)
+    {
+        Object.assign(this, init);
+    }
 }

@@ -9,9 +9,11 @@ export function Toast()
 {
     const [m, setM] = useState("");
     const [show, setShow] = useState(false);
-    useEffect(() => {
+    useEffect(() =>
+    {
         let t = 0;
-        emit = x => {
+        emit = (x) =>
+        {
             setM(x);
             setShow(true);
             clearTimeout(t);

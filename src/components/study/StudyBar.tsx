@@ -62,9 +62,8 @@ export function StudyBar({
                         mats.length === 0
                             ? toast("資料がまだありません")
                             : mats.length === 1
-                              ? onOpenMat(mats[0].materialId)
-                              : setMenu(!menu)
-                    }
+                                ? onOpenMat(mats[0].materialId)
+                                : setMenu(!menu)}
                 >
                     資料
                 </button>

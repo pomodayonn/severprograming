@@ -7,7 +7,8 @@
 export function printNote(canvas: HTMLElement, width: number, title: string)
 {
     const css = Array.from(document.styleSheets)
-        .map(s => {
+        .map((s) =>
+        {
             try
             {
                 return Array.from(s.cssRules)
@@ -37,23 +38,37 @@ h1.ptitle{font:700 15px "Zen Maru Gothic",sans-serif;margin:0 0 6px}
     const f = document.createElement("iframe");
     f.setAttribute("aria-hidden", "true");
     f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
-    f.onload = () => {
+    f.onload = () =>
+    {
         const w = f.contentWindow;
-        if (!w) return;
+        if (!w)
+        {
+            return;
+        }
         // 印刷が終わったら iframe を消して、キーボードの操作（Esc・Ctrl＋Z など）がアプリに戻るようにする（11/25 夜 バグ修正）
         const prev = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         let gone = false;
         const done = () =>
         {
-            if (gone) return;
+            if (gone)
+            {
+                return;
+            }
             gone = true;
             f.remove();
-            if (prev?.isConnected) prev.focus();
-            else window.focus();
+            if (prev?.isConnected)
+            {
+                prev.focus();
+            }
+            else
+            {
+                window.focus();
+            }
         };
         w.addEventListener("afterprint", () => setTimeout(done, 300));
         // 文字（Web フォント）を読み終わってから印刷する。print() は印刷の画面を閉じるまで待つので、そのあとでも片づける
-        void (w.document.fonts?.ready ?? Promise.resolve()).then(() => {
+        void (w.document.fonts?.ready ?? Promise.resolve()).then(() =>
+        {
             w.focus();
             w.print();
             setTimeout(done, 1000);

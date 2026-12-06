@@ -42,11 +42,17 @@ type RouteData = Pick<StudentData, "subjects" | "items" | "tests" | "materials">
 export function restoreRoute(raw: string | null, sid: string, data: RouteData): Route
 {
     const home: Route = { s: "G003" };
-    if (!raw || !sid) return home;
+    if (!raw || !sid)
+    {
+        return home;
+    }
     try
     {
         const value: unknown = JSON.parse(raw);
-        if (!value || typeof value !== "object" || Array.isArray(value)) return home;
+        if (!value || typeof value !== "object" || Array.isArray(value))
+        {
+            return home;
+        }
         const r = value as Record<string, unknown>;
         const subject = data.subjects.find(s => s.studentId === sid && s.subjectId === r.subjectId);
         const item =
@@ -57,8 +63,14 @@ export function restoreRoute(raw: string | null, sid: string, data: RouteData): 
         const material =
             item &&
             data.materials.find(m => m.studentId === sid && m.itemId === item.itemId && m.materialId === r.materialId);
-        if (r.s === "G003") return subject ? { s: "G003", subjectId: subject.subjectId } : home;
-        if (!subject) return home;
+        if (r.s === "G003")
+        {
+            return subject ? { s: "G003", subjectId: subject.subjectId } : home;
+        }
+        if (!subject)
+        {
+            return home;
+        }
         const base = { subjectId: subject.subjectId, ...(item ? { itemId: item.itemId } : {}) };
         const study: Route = { s: "G004", ...base };
         switch (r.s)

@@ -49,7 +49,10 @@ export const answerOf = (attempt: Attempt | undefined, questionId: string): Answ
 /** いちばん新しい受験の点数（11/23）。採点のある「意味→用語」で、1回以上解いたときだけ。それ以外は null */
 export function lastScore(test: Test): { ok: number; total: number; attemptNo: number } | null
 {
-    if (test.testType !== TestType.MEANING_TO_TERM || !test.attempts.length) return null;
+    if (test.testType !== TestType.MEANING_TO_TERM || !test.attempts.length)
+    {
+        return null;
+    }
     const all = attemptsOf(test),
         last = all[all.length - 1];
     return historyScore(test, last);
@@ -69,13 +72,19 @@ export function searchTree(
     q: string,
 ): Map<string, LearningItem[]> | null
 {
-    if (!q.trim()) return null;
+    if (!q.trim())
+    {
+        return null;
+    }
     const out = new Map<string, LearningItem[]>();
     for (const s of subjects)
     {
         const its = itemsOf(items, s.subjectId);
         const hit = nameHas(s.subjectName, q) ? its : its.filter(i => nameHas(i.itemName, q));
-        if (hit.length || nameHas(s.subjectName, q)) out.set(s.subjectId, hit);
+        if (hit.length || nameHas(s.subjectName, q))
+        {
+            out.set(s.subjectId, hit);
+        }
     }
     return out;
 }

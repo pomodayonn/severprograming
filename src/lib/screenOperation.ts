@@ -7,27 +7,33 @@ export function createOperationGate()
     let current: symbol | null = null;
     return {
         activate()
-    {
+        {
             mounted = true;
         },
         deactivate()
-    {
+        {
             mounted = false;
             current = null;
         },
         begin(): symbol | null
-    {
-            if (!mounted || current !== null) return null;
+        {
+            if (!mounted || current !== null)
+            {
+                return null;
+            }
             current = Symbol("screen-operation");
             return current;
         },
         active(token: symbol)
-    {
+        {
             return mounted && current === token;
         },
         finish(token: symbol)
-    {
-            if (!mounted || current !== token) return false;
+        {
+            if (!mounted || current !== token)
+            {
+                return false;
+            }
             current = null;
             return true;
         },
@@ -39,26 +45,36 @@ export function useScreenOperation(isCurrentView: () => boolean)
 {
     const gate = useRef(createOperationGate()).current;
     const [busy, setBusy] = useState(false);
-    useLayoutEffect(() => {
+    useLayoutEffect(() =>
+    {
         gate.activate();
         return () => gate.deactivate();
     }, [gate]);
     return {
         busy,
         begin()
-    {
-            if (!isCurrentView()) return null;
+        {
+            if (!isCurrentView())
+            {
+                return null;
+            }
             const token = gate.begin();
-            if (token !== null) setBusy(true);
+            if (token !== null)
+            {
+                setBusy(true);
+            }
             return token;
         },
         active(token: symbol)
-    {
+        {
             return gate.active(token) && isCurrentView();
         },
         finish(token: symbol)
-    {
-            if (gate.finish(token)) setBusy(false);
+        {
+            if (gate.finish(token))
+            {
+                setBusy(false);
+            }
         },
     };
 }

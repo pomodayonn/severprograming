@@ -15,16 +15,16 @@ export function birdInner(mood: Mood): string
         mood === "cheer"
             ? line("M33 53q5-7 10 0M57 53q5-7 10 0")
             : mood === "sleepy"
-              ? line("M33 52q5 5 10 0M57 52q5 5 10 0")
-              : `<circle cx="38" cy="52" r="3.6" fill="${K}"/><circle cx="62" cy="52" r="3.6" fill="${K}"/><circle cx="39.2" cy="50.8" r="1.1" fill="#fff"/><circle cx="63.2" cy="50.8" r="1.1" fill="#fff"/>`;
+                ? line("M33 52q5 5 10 0M57 52q5 5 10 0")
+                : `<circle cx="38" cy="52" r="3.6" fill="${K}"/><circle cx="62" cy="52" r="3.6" fill="${K}"/><circle cx="39.2" cy="50.8" r="1.1" fill="#fff"/><circle cx="63.2" cy="50.8" r="1.1" fill="#fff"/>`;
     const extra =
         mood === "worried"
             ? line("M31 43l10 4M69 43l-10 4") + `<path d="M80 34q5 7 0 11q-5-4 0-11z" fill="#8ec9e8"/>`
             : mood === "sleepy"
-              ? `<text x="76" y="34" font-size="13" font-weight="700" fill="#7a7690">z</text>`
-              : mood === "cheer"
-                ? `<path d="M12 26l6 4M21 12l4 6M50 6v7" stroke="${O}" stroke-width="3" stroke-linecap="round"/>`
-                : "";
+                ? `<text x="76" y="34" font-size="13" font-weight="700" fill="#7a7690">z</text>`
+                : mood === "cheer"
+                    ? `<path d="M12 26l6 4M21 12l4 6M50 6v7" stroke="${O}" stroke-width="3" stroke-linecap="round"/>`
+                    : "";
     return (
         `<path d="M82 66q14-2 15-12q-2 14-15 18z" fill="${W}" stroke="${K}" stroke-width="3" stroke-linejoin="round"/>` +
         `<ellipse cx="41" cy="90" rx="6" ry="3.5" fill="${O}"/><ellipse cx="59" cy="90" rx="6" ry="3.5" fill="${O}"/>` +

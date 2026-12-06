@@ -20,7 +20,8 @@ import { toast } from "./toast";
 export function useMaterialContent(screen: "G004" | "G005" | "G006" | "G007", materialId: string | undefined)
 {
     const [v, setV] = useState<{ url?: string; text?: string; missing?: boolean } | null>(null);
-    useEffect(() => {
+    useEffect(() =>
+    {
         let url = "";
         let live = true;
         setV(null);
@@ -29,30 +30,56 @@ export function useMaterialContent(screen: "G004" | "G005" | "G006" | "G007", ma
             setV({ missing: true });
             return;
         }
-        controller.handleRequest(screen, "getContent", { materialId }).then(r => {
-            if (!live) return;
+        controller.handleRequest(screen, "getContent", { materialId }).then((r) =>
+        {
+            if (!live)
+            {
+                return;
+            }
             const b = r.data as Blob | string | null | undefined;
-            if (r.error || b == null) setV({ missing: true });
-            else if (typeof b === "string") setV({ text: b });
+            if (r.error || b == null)
+            {
+                setV({ missing: true });
+            }
+            else if (typeof b === "string")
+            {
+                setV({ text: b });
+            }
             else
             {
                 url = URL.createObjectURL(b);
                 setV({ url });
             }
         });
-        return () => {
+        return () =>
+        {
             live = false;
-            if (url) URL.revokeObjectURL(url);
+            if (url)
+            {
+                URL.revokeObjectURL(url);
+            }
         };
     }, [screen, materialId]);
     return v;
 }
 export function Viewer({ type, v }: { type: string; v: ReturnType<typeof useMaterialContent> })
 {
-    if (!v) return <p className="mute">読み込み中…</p>;
-    if (v.missing) return <p className="mute">資料は追加した端末にのみ保存されます。この端末では表示できません。</p>;
-    if (v.text !== undefined) return <pre className="txt">{v.text}</pre>;
-    if (type === "pdf") return <iframe title="PDF" src={v.url} className="pdf" />;
+    if (!v)
+    {
+        return <p className="mute">読み込み中…</p>;
+    }
+    if (v.missing)
+    {
+        return <p className="mute">資料は追加した端末にのみ保存されます。この端末では表示できません。</p>;
+    }
+    if (v.text !== undefined)
+    {
+        return <pre className="txt">{v.text}</pre>;
+    }
+    if (type === "pdf")
+    {
+        return <iframe title="PDF" src={v.url} className="pdf" />;
+    }
     return <img src={v.url} alt="資料" style={{ maxWidth: "100%" }} />;
 }
 /** G005 のタブ（値と、画面に出す名前）。学習画面の「ノート／資料と並べる」と同じ形 */
@@ -81,18 +108,20 @@ export function MaterialView()
         [sideId, setSideId] = useState<string | null>(null);
     const back = () => go({ s: "G004", subjectId: route.subjectId, itemId: route.itemId });
     if (!m || !account)
+    {
         return (
             <Shell
-                center={
+                center={(
                     <>
                         <p>資料がありません。</p>
                         <button className="btn" onClick={back}>
                             戻る
                         </button>
                     </>
-                }
+                )}
             />
         );
+    }
     const del = async () =>
     {
         const tx = materials.filter(x => x.sourceMaterialId === m.materialId);
@@ -107,7 +136,10 @@ export function MaterialView()
                     { label: "キャンセル", value: "no" },
                 ],
             );
-            if (r === "no") return;
+            if (r === "no")
+            {
+                return;
+            }
             both = r === "both";
         }
         else if (
@@ -116,12 +148,17 @@ export function MaterialView()
                 { label: "キャンセル", value: "no" },
             ])) !== "ok"
         )
+        {
             return;
+        }
         const r = await controller.handleRequest("G005", "deleteMaterial", {
             materialId: m.materialId,
             withTranscript: both,
         });
-        if (r.error) return toast(r.error);
+        if (r.error)
+        {
+            return toast(r.error);
+        }
         await reload();
         toast("資料を削除しました");
         back();
@@ -135,7 +172,7 @@ export function MaterialView()
     );
     return (
         <Shell
-            center={
+            center={(
                 <>
                     {/* 11/24：上のタブはスクロールしても上に残す（.ctop。学習画面と同じ） */}
                     <div className="ctop">
@@ -191,7 +228,7 @@ export function MaterialView()
                         </button>
                     </div>
                 </>
-            }
+            )}
         />
     );
 }
@@ -205,18 +242,31 @@ export function TranscriptEdit()
     const [text, setText] = useState<string | null>(null),
         [ins, setIns] = useState(""),
         [msg, setMsg] = useState("");
-    useEffect(() => {
-        if (cur?.text !== undefined) setText(cur.text);
+    useEffect(() =>
+    {
+        if (cur?.text !== undefined)
+        {
+            setText(cur.text);
+        }
     }, [cur]);
-    if (!m || !account) return null;
+    if (!m || !account)
+    {
+        return null;
+    }
     const back = () => nav({ ...route, s: "G005" });
     const apply = () =>
     {
         // 修正指示「元→先」で、文字起こしの文字をまとめて置き換える
         const r = parseReplace(ins);
-        if (!r) return setMsg("「置換前→置換後」の形式で入力してください");
+        if (!r)
+        {
+            return setMsg("「置換前→置換後」の形式で入力してください");
+        }
         const n = (text ?? "").split(r.from).length - 1;
-        if (!n) return setMsg("その文字は見つかりませんでした");
+        if (!n)
+        {
+            return setMsg("その文字は見つかりませんでした");
+        }
         setText(replaceText(text ?? "", r));
         setMsg(`${n}か所を置換しました`);
         setIns("");
@@ -225,7 +275,7 @@ export function TranscriptEdit()
     return (
         <Shell
             cls="tedit"
-            center={
+            center={(
                 <>
                     <div className="row">
                         <span className="sp" />
@@ -248,18 +298,22 @@ export function TranscriptEdit()
                         </div>
                     </div>
                 </>
-            }
-            right={
+            )}
+            right={(
                 <>
                     <div className="row" style={{ justifyContent: "space-between" }}>
                         <button
                             className="btn pri"
-                            onClick={async () => {
+                            onClick={async () =>
+                            {
                                 const r = await controller.handleRequest("G006", "correctTranscript", {
                                     materialId: m.materialId,
                                     text: text ?? "",
                                 });
-                                if (r.error) return toast(r.error);
+                                if (r.error)
+                                {
+                                    return toast(r.error);
+                                }
                                 toast("保存しました");
                                 back();
                             }}
@@ -276,14 +330,15 @@ export function TranscriptEdit()
                         className="inp"
                         placeholder="文字を一括置換（例：兀→元）"
                         value={ins}
-                        onChange={e => {
+                        onChange={(e) =>
+                        {
                             setIns(e.target.value);
                             setMsg("");
                         }}
                         onKeyDown={e => e.key === "Enter" && apply()}
                     />
                 </>
-            }
+            )}
         />
     );
 }

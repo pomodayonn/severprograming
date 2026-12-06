@@ -37,14 +37,20 @@ export function TestCreate()
     const operation = useScreenOperation(() => isCurrentView(route, account));
     const { busy } = operation;
     const { remaining, status, label, refresh } = useAiRemaining();
-    if (!subject || !item) return <Redirect to={{ s: "G003" }} />;
+    if (!subject || !item)
+    {
+        return <Redirect to={{ s: "G003" }} />;
+    }
     const frames = partsOf(notes, item.itemId).filter(p => p.partType === PartType.FRAME),
         send = tmp.sendItemId === item.itemId && typeof tmp.send === "string" ? tmp.send : "";
     const essay = kind === TestType.ESSAY;
     const make = async () =>
     {
         const token = operation.begin();
-        if (token === null) return;
+        if (token === null)
+        {
+            return;
+        }
         let aiRequested = false;
         try
         {
@@ -52,11 +58,16 @@ export function TestCreate()
             const n = clampQuestionCount(count);
             let t: Test;
             let shortage = 0;
-            if (!account?.studentId) return setMsg("ログイン状態を確認してください。");
+            if (!account?.studentId)
+            {
+                return setMsg("ログイン状態を確認してください。");
+            }
             if (kind !== TestType.ESSAY)
             {
                 if (scope === "pick" && !picks.length)
+                {
                     return setMsg("出題できる単語がありません。ノートの単語枠に用語と意味を入力してください。");
+                }
                 const r = await controller.handleRequest("G008", "createWordTest", {
                     studentId: account.studentId,
                     itemId: item.itemId,
@@ -64,19 +75,37 @@ export function TestCreate()
                     count: n,
                     partIds: scope === "pick" ? picks : undefined,
                 });
-                if (!operation.active(token)) return;
-                if (r.error) return setMsg(r.error);
+                if (!operation.active(token))
+                {
+                    return;
+                }
+                if (r.error)
+                {
+                    return setMsg(r.error);
+                }
                 const d = r.data as { test: Test; shortage: number };
                 t = d.test;
                 shortage = d.shortage;
             }
             else
             {
-                if (!send.trim()) return setMsg("「送信内容を編集」から出題に使う内容を選択してください。");
-                if (!online) return setMsg("オフラインです。記述テストの作成にはAIへの接続が必要です。");
+                if (!send.trim())
+                {
+                    return setMsg("「送信内容を編集」から出題に使う内容を選択してください。");
+                }
+                if (!online)
+                {
+                    return setMsg("オフラインです。記述テストの作成にはAIへの接続が必要です。");
+                }
                 const c = calls(send);
-                if (c > n) return setMsg("送信内容が多すぎます。問題数を増やすか、送信内容を減らしてください。");
-                if (remaining !== null && c > remaining) return setMsg(`AIの利用回数が足りません（必要：${c}回）`);
+                if (c > n)
+                {
+                    return setMsg("送信内容が多すぎます。問題数を増やすか、送信内容を減らしてください。");
+                }
+                if (remaining !== null && c > remaining)
+                {
+                    return setMsg(`AIの利用回数が足りません（必要：${c}回）`);
+                }
                 aiRequested = true;
                 const r = await controller.handleRequest("G008", "createEssayTest", {
                     studentId: account.studentId,
@@ -84,15 +113,29 @@ export function TestCreate()
                     text: send,
                     count: n,
                 });
-                if (!r.error) addLocalUsage(c);
-                if (!operation.active(token)) return;
-                if (r.error) return setMsg(r.error);
+                if (!r.error)
+                {
+                    addLocalUsage(c);
+                }
+                if (!operation.active(token))
+                {
+                    return;
+                }
+                if (r.error)
+                {
+                    return setMsg(r.error);
+                }
                 t = r.data as Test;
             }
             await reload();
-            if (!operation.active(token)) return;
+            if (!operation.active(token))
+            {
+                return;
+            }
             if (shortage > 0)
+            {
                 toast(`重複・正解が一意でない単語を除き、出題できる${t.questions.length}問を出題します。`);
+            }
             setTmp({
                 g8: undefined,
                 ...(kind === TestType.ESSAY ? { send: "", sendCalls: 1, sendItemId: undefined } : {}),
@@ -102,17 +145,22 @@ export function TestCreate()
         catch
         {
             if (operation.active(token))
+            {
                 setMsg("作成結果を確認できませんでした。テスト一覧を確認してから再試行してください。");
+            }
         }
         finally
         {
-            if (aiRequested && operation.active(token)) void refresh();
+            if (aiRequested && operation.active(token))
+            {
+                void refresh();
+            }
             operation.finish(token);
         }
     };
     return (
         <Shell
-            center={
+            center={(
                 <>
                     <div className="vbox" style={{ minHeight: 360 }}>
                         <h3>
@@ -155,8 +203,7 @@ export function TestCreate()
                                                             x.target.checked
                                                                 ? [...picks, p.partId]
                                                                 : picks.filter(id => id !== p.partId),
-                                                        )
-                                                    }
+                                                        )}
                                                 />
                                                 {p.frameType === "word"
                                                     ? `単語枠　${p.words[0]?.term ?? ""}`
@@ -224,7 +271,8 @@ export function TestCreate()
                             <button
                                 className="btn line"
                                 disabled={busy || !essay}
-                                onClick={() => {
+                                onClick={() =>
+                                {
                                     setTmp({
                                         g8: { itemId: item.itemId, scope, picks, kind, count } satisfies G8Choice,
                                     });
@@ -248,7 +296,7 @@ export function TestCreate()
                         </button>
                     </div>
                 </>
-            }
+            )}
         />
     );
 }

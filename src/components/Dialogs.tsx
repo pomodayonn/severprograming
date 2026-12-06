@@ -60,8 +60,12 @@ export function NameDialog({
                     className="inp"
                     value={value}
                     onChange={e => onChange(e.target.value)}
-                    onKeyDown={e => {
-                        if (e.key === "Enter") onSubmit();
+                    onKeyDown={(e) =>
+                    {
+                        if (e.key === "Enter")
+                        {
+                            onSubmit();
+                        }
                     }}
                     placeholder="50文字まで"
                 />

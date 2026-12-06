@@ -40,17 +40,23 @@ export function LinkDialog({ item, items, prerequisites, onClose, onSave }: Prop
     // React の再描画を待たずに重複保存を防止する。
     const saving = useRef(false);
     // 保存中はダイアログを閉じない。
-    const close = useCallback(() => {
-        if (saving.current) return;
+    const close = useCallback(() =>
+    {
+        if (saving.current)
+        {
+            return;
+        }
         onClose();
     }, [onClose]);
     const others = useMemo(() => byName(items.filter(i => i.itemId !== item.itemId)), [items, item.itemId]);
     const shown = others.filter(i => nameHas(i.itemName, q));
     const nameOf = (id: string) => items.find(i => i.itemId === id)?.itemName ?? "";
-    useEffect(() => {
+    useEffect(() =>
+    {
         search.current?.focus();
     }, []);
-    useEffect(() => {
+    useEffect(() =>
+    {
         const onKey = (e: KeyboardEvent) =>
         {
             if (e.key === "Escape")
@@ -60,14 +66,18 @@ export function LinkDialog({ item, items, prerequisites, onClose, onSave }: Prop
             }
         };
         window.addEventListener("keydown", onKey);
-        return () => {
+        return () =>
+        {
             window.removeEventListener("keydown", onKey);
         };
     }, [close]);
     /** 同じ学習項目は前・次の片方にしか入れない */
     const flip = (id: string, side: Side) =>
     {
-        if (saving.current) return;
+        if (saving.current)
+        {
+            return;
+        }
         setErr("");
         const on = (side === "before" ? before : after).includes(id);
         const drop = (xs: string[]) => xs.filter(x => x !== id);
@@ -85,7 +95,10 @@ export function LinkDialog({ item, items, prerequisites, onClose, onSave }: Prop
     /** つながりを保存する */
     const ok = async () =>
     {
-        if (saving.current) return;
+        if (saving.current)
+        {
+            return;
+        }
         saving.current = true;
         setBusy(true);
         setErr("");
@@ -111,7 +124,8 @@ export function LinkDialog({ item, items, prerequisites, onClose, onSave }: Prop
     return (
         <div
             className="ov"
-            onMouseDown={e => {
+            onMouseDown={(e) =>
+            {
                 if (e.target === e.currentTarget)
                 {
                     close();

@@ -12,23 +12,31 @@ import { now } from "../beans/DateTime";
 import { getAllBy, putTracked, deleteSyncedLeaf, editPrerequisites, type PrerequisiteEdit } from "./idb";
 import type { LearningItem } from "../beans/LearningItem";
 
-export class PrerequisiteDAO {
-  /** 前提関係をトランザクション内で一括変更する */
-  async editLinks(plan: PrerequisiteEdit): Promise<void> {
-    await editPrerequisites(plan);
-  }
-  /** その科目の前提項目をすべて返す（関連図を描くのに使う） */
-  async findBySubject(subjectId: string): Promise<Prerequisite[]> {
-    const items = await getAllBy<LearningItem>("learningItems", "subjectId", subjectId);
-    const lists = await Promise.all(items.map(i => getAllBy<Prerequisite>("prerequisites", "itemId", i.itemId)));
-    return lists.flat().map(r => new Prerequisite(r));
-  }
-  /** 前提項目を追加する */
-  async insert(p: Prerequisite): Promise<void> {
-    await putTracked("prerequisites", new Prerequisite({ ...p, updatedAt: now() }));
-  }
-  /** 前提項目を外す */
-  async delete(itemId: string, prereqItemId: string): Promise<void> {
-    await deleteSyncedLeaf("prerequisites", [itemId, prereqItemId]);
-  }
+export class PrerequisiteDAO
+{
+    /** 前提関係をトランザクション内で一括変更する */
+    async editLinks(plan: PrerequisiteEdit): Promise<void>
+    {
+        await editPrerequisites(plan);
+    }
+
+    /** その科目の前提項目をすべて返す（関連図を描くのに使う） */
+    async findBySubject(subjectId: string): Promise<Prerequisite[]>
+    {
+        const items = await getAllBy<LearningItem>("learningItems", "subjectId", subjectId);
+        const lists = await Promise.all(items.map(i => getAllBy<Prerequisite>("prerequisites", "itemId", i.itemId)));
+        return lists.flat().map(r => new Prerequisite(r));
+    }
+
+    /** 前提項目を追加する */
+    async insert(p: Prerequisite): Promise<void>
+    {
+        await putTracked("prerequisites", new Prerequisite({ ...p, updatedAt: now() }));
+    }
+
+    /** 前提項目を外す */
+    async delete(itemId: string, prereqItemId: string): Promise<void>
+    {
+        await deleteSyncedLeaf("prerequisites", [itemId, prereqItemId]);
+    }
 }

@@ -8,26 +8,28 @@
 // 資料は端末だけに保存し、Neon には送らない（大きいファイルを送らないため）
 import type { DateTime } from "./DateTime";
 
-export class Material {
-  /** 資料ID */
-  materialId: string = "";
-  /** 資料の所有者である学生ID（端末内のデータ管理に使用） */
-  studentId: string = "";
-  /** 学習項目ID */
-  itemId: string = "";
-  /** ファイル名 */
-  fileName: string = "";
-  /** ファイル種類（image・pdf・text・transcript） */
-  fileType: string = "";
-  /** ファイルサイズ（バイト） */
-  fileSize: number = 0;
-  /** 文字起こし元資料ID（.txt がどの資料から作られたか。元の資料なら null） */
-  sourceMaterialId: string | null = null;
-  /** 追加日時 */
-  addedAt: DateTime = "";
+export class Material
+{
+    /** 資料ID */
+    materialId: string = "";
+    /** 資料の所有者である学生ID（端末内のデータ管理に使用） */
+    studentId: string = "";
+    /** 学習項目ID */
+    itemId: string = "";
+    /** ファイル名 */
+    fileName: string = "";
+    /** ファイル種類（image・pdf・text・transcript） */
+    fileType: string = "";
+    /** ファイルサイズ（バイト） */
+    fileSize: number = 0;
+    /** 文字起こし元資料ID（.txt がどの資料から作られたか。元の資料なら null） */
+    sourceMaterialId: string | null = null;
+    /** 追加日時 */
+    addedAt: DateTime = "";
 
-  /** 渡した分だけ値を入れて作る。例：new Material({ materialId: "..." }) */
-  constructor(init?: Partial<Material>) {
-    Object.assign(this, init);
-  }
+    /** 渡した分だけ値を入れて作る。例：new Material({ materialId: "..." }) */
+    constructor(init?: Partial<Material>)
+    {
+        Object.assign(this, init);
+    }
 }

@@ -29,7 +29,8 @@ function PtBox({ disabled }: { disabled: boolean })
 {
     const [v, setV] = useState(""),
         editing = useRef(false);
-    useEffect(() => {
+    useEffect(() =>
+    {
         const on = () =>
         {
             if (!editing.current)
@@ -61,21 +62,27 @@ function PtBox({ disabled }: { disabled: boolean })
                 value={v}
                 placeholder="大きさ"
                 aria-label="文字の大きさ（ポイント）"
-                onFocus={() => {
+                onFocus={() =>
+                {
                     editing.current = true;
                 }}
-                onBlur={() => {
+                onBlur={() =>
+                {
                     editing.current = false;
                 }}
-                onChange={e => {
+                onChange={(e) =>
+                {
                     setV(e.target.value);
                     if (
                         (e.nativeEvent as InputEvent).inputType === "insertReplacementText" ||
                         PT_SIZES.some(n => String(n) === e.target.value && !(e.nativeEvent as InputEvent).inputType)
                     )
+                    {
                         apply(e.target.value);
+                    }
                 }}
-                onKeyDown={e => {
+                onKeyDown={(e) =>
+                {
                     if (e.key === "Enter")
                     {
                         e.preventDefault();
@@ -115,9 +122,13 @@ function Menu({
         box = useRef<HTMLSpanElement>(null),
         pop = useRef<HTMLSpanElement>(null);
     // 開いたメニューが真ん中の欄の右からはみ出すときは、ボタンの右はしにそろえて開く
-    useLayoutEffect(() => {
+    useLayoutEffect(() =>
+    {
         const el = pop.current;
-        if (!open || !el) return;
+        if (!open || !el)
+        {
+            return;
+        }
         el.style.left = "";
         el.style.right = "";
         const edge = (el.closest(".ct, .fs")?.getBoundingClientRect().right ?? window.innerWidth) - 8; // 真ん中の欄（全画面なら画面）の右はし
@@ -127,19 +138,30 @@ function Menu({
             el.style.right = "0";
         }
     }, [open]);
-    useEffect(() => {
-        if (!open) return;
+    useEffect(() =>
+    {
+        if (!open)
+        {
+            return;
+        }
         const off = (e: PointerEvent) =>
         {
-            if (!box.current?.contains(e.target as Node)) setOpen(false);
+            if (!box.current?.contains(e.target as Node))
+            {
+                setOpen(false);
+            }
         };
         const esc = (e: KeyboardEvent) =>
         {
-            if (e.key === "Escape") setOpen(false);
+            if (e.key === "Escape")
+            {
+                setOpen(false);
+            }
         };
         document.addEventListener("pointerdown", off);
         document.addEventListener("keydown", esc);
-        return () => {
+        return () =>
+        {
             document.removeEventListener("pointerdown", off);
             document.removeEventListener("keydown", esc);
         };
@@ -214,7 +236,8 @@ export function FormatBar({
             className={"fb " + cls}
             disabled={!canText}
             onMouseDown={keep}
-            onClick={() => {
+            onClick={() =>
+            {
                 exec(cmd, v);
                 after?.();
             }}
@@ -236,7 +259,8 @@ export function FormatBar({
             role="menuitem"
             disabled={opt.disabled}
             onMouseDown={keep}
-            onClick={() => {
+            onClick={() =>
+            {
                 close();
                 onClick();
             }}
@@ -257,7 +281,8 @@ export function FormatBar({
                                     key={k}
                                     className="fitem"
                                     role="menuitem"
-                                    onClick={() => {
+                                    onClick={() =>
+                                    {
                                         close();
                                         onAdd(PartType.FRAME, k);
                                     }}
@@ -283,7 +308,8 @@ export function FormatBar({
                 className="fsel"
                 disabled={!canText}
                 value=""
-                onChange={e => {
+                onChange={(e) =>
+                {
                     exec("fontName", FONTS[e.target.value as FontKey].css);
                     e.target.value = "";
                 }}
@@ -337,7 +363,8 @@ export function FormatBar({
                         <button
                             className="fb sw mk none"
                             onMouseDown={keep}
-                            onClick={() => {
+                            onClick={() =>
+                            {
                                 editSel((_t, r, a, b) => ({ rich: { ...r, runs: clearFmt(r.runs, a, b, ["bg"]) } }));
                                 close();
                             }}
@@ -357,7 +384,8 @@ export function FormatBar({
                                 key={a}
                                 className={"fb" + (align === a ? " on" : "")}
                                 onMouseDown={keep}
-                                onClick={() => {
+                                onClick={() =>
+                                {
                                     onAlign(a);
                                     close();
                                 }}
@@ -377,11 +405,11 @@ export function FormatBar({
                     disabled={!canText}
                     onMouseDown={keep}
                     onClick={() =>
-                        editSel((t, r, a, b) => {
+                        editSel((t, r, a, b) =>
+                        {
                             const x = toggleList(t, r.runs, a, b, k);
                             return { text: x.text, rich: { ...r, runs: x.runs }, sel: x.sel };
-                        })
-                    }
+                        })}
                     title={k === "ul" ? "箇条書き（・）を付ける・外す" : "番号（1. 2. …）を付ける・外す"}
                     aria-label={k === "ul" ? "箇条書き" : "番号付きリスト"}
                 >

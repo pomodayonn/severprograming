@@ -12,9 +12,9 @@
 
 /** 文字の種類（画面の選択肢の名前と、CSS の font-family） */
 export const FONTS = {
-    sans: { n: "ゴシック", css: '"Zen Maru Gothic","Hiragino Sans","Yu Gothic",sans-serif' },
-    serif: { n: "明朝", css: '"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif' },
-    mono: { n: "等幅", css: 'ui-monospace,"Cascadia Mono",Consolas,monospace' },
+    sans: { n: "ゴシック", css: "\"Zen Maru Gothic\",\"Hiragino Sans\",\"Yu Gothic\",sans-serif" },
+    serif: { n: "明朝", css: "\"Hiragino Mincho ProN\",\"Yu Mincho\",\"Noto Serif JP\",serif" },
+    mono: { n: "等幅", css: "ui-monospace,\"Cascadia Mono\",Consolas,monospace" },
 } as const;
 export type FontKey = keyof typeof FONTS;
 /** 文字の大きさの選択肢（ポイント。Word と同じ並び）。この間の数（6〜96pt、0.5pt きざみ）なら、手で打ってもよい */
@@ -27,7 +27,10 @@ const OLD_PX: Record<string, number> = { s: 12, m: 15, l: 20, xl: 26 };
 export function clampPt(v: unknown): number | undefined
 {
     const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
-    if (!Number.isFinite(n)) return undefined;
+    if (!Number.isFinite(n))
+    {
+        return undefined;
+    }
     return Math.min(PT_MAX, Math.max(PT_MIN, Math.round(n * 2) / 2));
 }
 export type Align = "left" | "center" | "right";
@@ -60,14 +63,35 @@ const isFont = (v: unknown): v is FontKey => typeof v === "string" && v in FONTS
 function cleanFmt(f: Partial<Record<keyof Fmt, unknown>>): Fmt
 {
     const o: Fmt = {};
-    if (f.b === true) o.b = true;
-    if (f.i === true) o.i = true;
-    if (f.u === true) o.u = true;
-    if (typeof f.c === "string" && HEX.test(f.c)) o.c = f.c.toLowerCase();
-    if (typeof f.bg === "string" && HEX.test(f.bg)) o.bg = f.bg.toLowerCase();
-    if (isFont(f.f) && f.f !== "sans") o.f = f.f; // ゴシックはふつうの文字なので書かない
+    if (f.b === true)
+    {
+        o.b = true;
+    }
+    if (f.i === true)
+    {
+        o.i = true;
+    }
+    if (f.u === true)
+    {
+        o.u = true;
+    }
+    if (typeof f.c === "string" && HEX.test(f.c))
+    {
+        o.c = f.c.toLowerCase();
+    }
+    if (typeof f.bg === "string" && HEX.test(f.bg))
+    {
+        o.bg = f.bg.toLowerCase();
+    }
+    if (isFont(f.f) && f.f !== "sans")
+    {
+        o.f = f.f;
+    } // ゴシックはふつうの文字なので書かない
     const z = typeof f.z === "string" && f.z in OLD_PX ? clampPt(OLD_PX[f.z] * 0.75) : clampPt(f.z); // 前の「小〜特大」は pt に直す
-    if (z !== undefined) o.z = z;
+    if (z !== undefined)
+    {
+        o.z = z;
+    }
     return o;
 }
 const same = (a: Fmt, b: Fmt) =>
@@ -84,10 +108,19 @@ export function normalize(runs: readonly Run[], length: number): Run[]
     for (const r of sorted)
     {
         const s = Math.max(r.s, out.length ? out[out.length - 1].e : 0); // 前と重なっていたら、前を優先する
-        if (r.e <= s || empty(r)) continue;
+        if (r.e <= s || empty(r))
+        {
+            continue;
+        }
         const last = out[out.length - 1];
-        if (last && last.e === s && same(last, r)) last.e = r.e;
-        else out.push({ ...r, s });
+        if (last && last.e === s && same(last, r))
+        {
+            last.e = r.e;
+        }
+        else
+        {
+            out.push({ ...r, s });
+        }
     }
     return out;
 }
@@ -98,7 +131,10 @@ export function normalize(runs: readonly Run[], length: number): Run[]
  */
 export function clearFmt(runs: readonly Run[], a: number, b: number, keys?: readonly (keyof Fmt)[]): Run[]
 {
-    if (b <= a) return [...runs];
+    if (b <= a)
+    {
+        return [...runs];
+    }
     const out: Run[] = [];
     for (const r of runs)
     {
@@ -107,14 +143,23 @@ export function clearFmt(runs: readonly Run[], a: number, b: number, keys?: read
             out.push(r);
             continue;
         } // 消す範囲の外
-        if (r.s < a) out.push({ ...r, e: a }); // 範囲の前の部分はそのまま
+        if (r.s < a)
+        {
+            out.push({ ...r, e: a });
+        } // 範囲の前の部分はそのまま
         const mid: Run = { ...r, s: Math.max(r.s, a), e: Math.min(r.e, b) };
         if (keys)
         {
-            for (const k of keys) delete mid[k];
+            for (const k of keys)
+            {
+                delete mid[k];
+            }
             out.push(mid);
         } // 決めた書式だけ消す
-        if (r.e > b) out.push({ ...r, s: b }); // 範囲の後の部分はそのまま
+        if (r.e > b)
+        {
+            out.push({ ...r, s: b });
+        } // 範囲の後の部分はそのまま
     }
     return normalize(out, Infinity);
 }
@@ -122,7 +167,10 @@ export function clearFmt(runs: readonly Run[], a: number, b: number, keys?: read
 /** 保存されている JSON を読む。読めなければ書式なし */
 export function parseRich(json: string | null | undefined, length = Infinity): Rich
 {
-    if (!json) return { runs: [] };
+    if (!json)
+    {
+        return { runs: [] };
+    }
     try
     {
         const v = JSON.parse(json) as { align?: unknown; runs?: unknown };
@@ -141,7 +189,10 @@ export function parseRich(json: string | null | undefined, length = Infinity): R
 export function stringifyRich(r: Rich, length: number): string
 {
     const runs = normalize(r.runs, length);
-    if (!runs.length && (!r.align || r.align === "left")) return "";
+    if (!runs.length && (!r.align || r.align === "left"))
+    {
+        return "";
+    }
     return JSON.stringify({ ...(r.align && r.align !== "left" ? { align: r.align } : {}), runs });
 }
 
@@ -150,13 +201,34 @@ const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 function fmtCss(f: Fmt): string
 {
     const css: string[] = [];
-    if (f.b) css.push("font-weight:700");
-    if (f.i) css.push("font-style:italic");
-    if (f.u) css.push("text-decoration:underline");
-    if (f.c) css.push(`color:${f.c}`);
-    if (f.bg) css.push(`background-color:${f.bg}`);
-    if (f.f) css.push(`font-family:${FONTS[f.f].css.replace(/"/g, "'")}`);
-    if (f.z) css.push(`font-size:${f.z}pt`);
+    if (f.b)
+    {
+        css.push("font-weight:700");
+    }
+    if (f.i)
+    {
+        css.push("font-style:italic");
+    }
+    if (f.u)
+    {
+        css.push("text-decoration:underline");
+    }
+    if (f.c)
+    {
+        css.push(`color:${f.c}`);
+    }
+    if (f.bg)
+    {
+        css.push(`background-color:${f.bg}`);
+    }
+    if (f.f)
+    {
+        css.push(`font-family:${FONTS[f.f].css.replace(/"/g, "'")}`);
+    }
+    if (f.z)
+    {
+        css.push(`font-size:${f.z}pt`);
+    }
     return css.join(";");
 }
 /** text と書式から HTML を作る。書式のある所は <span style="…">、改行は <br>（読み戻すときは style を読む） */
@@ -200,14 +272,21 @@ export interface NodeLike
 /** "rgb(1, 2, 3)" や "#abc" を "#rrggbb" にする。読めなければ undefined */
 export function toHex(v: string | undefined | null): string | undefined
 {
-    if (!v) return undefined;
+    if (!v)
+    {
+        return undefined;
+    }
     const m = v.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)$/i);
     if (m)
     {
-        if (m[4] !== undefined && Number(m[4]) === 0) return undefined;
+        if (m[4] !== undefined && Number(m[4]) === 0)
+        {
+            return undefined;
+        }
         return "#" + [m[1], m[2], m[3]].map(x => Number(x).toString(16).padStart(2, "0")).join("");
     }
     if (/^#[0-9a-f]{3}$/i.test(v))
+    {
         return (
             "#" +
             [...v.slice(1)]
@@ -215,18 +294,22 @@ export function toHex(v: string | undefined | null): string | undefined
                 .join("")
                 .toLowerCase()
         );
+    }
     return HEX.test(v) ? v.toLowerCase() : undefined;
 }
 /** CSS の font-size（"12pt"・"20px"・"x-large"、<font size="5"> の数字）を pt にする */
 export function toSize(v: string | undefined | null): number | undefined
 {
-    if (!v) return undefined;
+    if (!v)
+    {
+        return undefined;
+    }
     const k: Record<string, number> = {
         "xx-small": 7,
         "x-small": 7.5,
-        small: 10,
-        medium: 12,
-        large: 13.5,
+        "small": 10,
+        "medium": 12,
+        "large": 13.5,
         "x-large": 18,
         "xx-large": 24,
         "xxx-large": 36,
@@ -238,19 +321,37 @@ export function toSize(v: string | undefined | null): number | undefined
         "6": 24,
         "7": 36,
     };
-    if (k[v] !== undefined) return k[v];
+    if (k[v] !== undefined)
+    {
+        return k[v];
+    }
     const m = v.match(/^([\d.]+)(pt|px)$/);
-    if (!m) return undefined;
+    if (!m)
+    {
+        return undefined;
+    }
     return clampPt(m[2] === "pt" ? Number(m[1]) : Number(m[1]) * 0.75);
 }
 /** CSS の font-family から文字の種類を見分ける */
 function toFont(v: string | undefined | null): FontKey | undefined
 {
-    if (!v) return undefined;
+    if (!v)
+    {
+        return undefined;
+    }
     const f = v.toLowerCase();
-    if (/mincho|明朝|serif/.test(f) && !/sans-serif/.test(f)) return "serif";
-    if (/mono|consolas|courier/.test(f)) return "mono";
-    if (/gothic|ゴシック|sans/.test(f)) return "sans";
+    if (/mincho|明朝|serif/.test(f) && !/sans-serif/.test(f))
+    {
+        return "serif";
+    }
+    if (/mono|consolas|courier/.test(f))
+    {
+        return "mono";
+    }
+    if (/gothic|ゴシック|sans/.test(f))
+    {
+        return "sans";
+    }
     return undefined;
 }
 const BLOCK = /^(DIV|P|LI|H[1-6])$/;
@@ -280,34 +381,60 @@ export function fromNodes(root: NodeLike, opt: { keepLastBr?: boolean } = {}): {
                 if (t)
                 {
                     flush();
-                    if (!empty(f)) runs.push({ ...f, s: text.length, e: text.length + t.length });
+                    if (!empty(f))
+                    {
+                        runs.push({ ...f, s: text.length, e: text.length + t.length });
+                    }
                     text += t;
                 }
                 continue;
             }
-            if (ch.nodeType !== 1) continue;
+            if (ch.nodeType !== 1)
+            {
+                continue;
+            }
             const name = ch.nodeName.toUpperCase();
             if (name === "BR")
             {
                 // <div><br></div> は「空の1行」。改行は <div> のところで入れたので、<br> は数えない
                 if (BLOCK.test(node.nodeName.toUpperCase()) && node.childNodes.length === 1 && !node.textContent)
+                {
                     continue;
+                }
                 flush();
                 text += "\n";
                 continue;
             }
             const g: Fmt = { ...f };
-            if (name === "B" || name === "STRONG") g.b = true;
-            if (name === "I" || name === "EM") g.i = true;
-            if (name === "U") g.u = true;
+            if (name === "B" || name === "STRONG")
+            {
+                g.b = true;
+            }
+            if (name === "I" || name === "EM")
+            {
+                g.i = true;
+            }
+            if (name === "U")
+            {
+                g.u = true;
+            }
             if (name === "FONT")
             {
                 const c = toHex(ch.getAttribute?.("color"));
-                if (c) g.c = c;
+                if (c)
+                {
+                    g.c = c;
+                }
                 const z = toSize(ch.getAttribute?.("size"));
-                if (z) g.z = z;
+                if (z)
+                {
+                    g.z = z;
+                }
                 const fo = toFont(ch.getAttribute?.("face"));
-                if (fo) g.f = fo;
+                if (fo)
+                {
+                    g.f = fo;
+                }
             }
             const st = ch.style;
             if (st)
@@ -315,30 +442,62 @@ export function fromNodes(root: NodeLike, opt: { keepLastBr?: boolean } = {}): {
                 if (st.fontWeight)
                 {
                     const w = st.fontWeight;
-                    if (w === "bold" || Number(w) >= 600) g.b = true;
-                    else if (w === "normal" || Number(w) < 600) delete g.b;
+                    if (w === "bold" || Number(w) >= 600)
+                    {
+                        g.b = true;
+                    }
+                    else if (w === "normal" || Number(w) < 600)
+                    {
+                        delete g.b;
+                    }
                 }
                 if (st.fontStyle)
                 {
-                    if (st.fontStyle === "italic") g.i = true;
-                    else if (st.fontStyle === "normal") delete g.i;
+                    if (st.fontStyle === "italic")
+                    {
+                        g.i = true;
+                    }
+                    else if (st.fontStyle === "normal")
+                    {
+                        delete g.i;
+                    }
                 }
                 const deco = st.textDecorationLine || st.textDecoration;
                 if (deco)
                 {
-                    if (deco.includes("underline")) g.u = true;
-                    else if (deco === "none") delete g.u;
+                    if (deco.includes("underline"))
+                    {
+                        g.u = true;
+                    }
+                    else if (deco === "none")
+                    {
+                        delete g.u;
+                    }
                 }
                 const c = toHex(st.color);
-                if (c) g.c = c;
+                if (c)
+                {
+                    g.c = c;
+                }
                 const bg = toHex(st.backgroundColor);
-                if (bg) g.bg = bg;
+                if (bg)
+                {
+                    g.bg = bg;
+                }
                 else if (st.backgroundColor && /^(transparent|initial|rgba\(.*,\s*0\))$/.test(st.backgroundColor))
-                    delete g.bg; // マーカーなし（11/25 夕）
+                {
+                    delete g.bg;
+                } // マーカーなし（11/25 夕）
                 const fo = toFont(st.fontFamily);
-                if (fo) g.f = fo;
+                if (fo)
+                {
+                    g.f = fo;
+                }
                 const z = toSize(st.fontSize);
-                if (z) g.z = z;
+                if (z)
+                {
+                    g.z = z;
+                }
             }
             // <div> や <p> は1行。前に文字があって改行で終わっていなければ、改行を入れてから中に入る
             const block = BLOCK.test(name);
@@ -349,10 +508,16 @@ export function fromNodes(root: NodeLike, opt: { keepLastBr?: boolean } = {}): {
                     text += "\n";
                     pending = false;
                 }
-                else flush();
+                else
+                {
+                    flush();
+                }
             }
             walk(ch, cleanFmt(g));
-            if (block) pending = true;
+            if (block)
+            {
+                pending = true;
+            }
         }
     };
     walk(root, {});
@@ -360,7 +525,9 @@ export function fromNodes(root: NodeLike, opt: { keepLastBr?: boolean } = {}): {
     const kids = Array.from(root.childNodes),
         last = kids[kids.length - 1];
     if (!opt.keepLastBr && last && last.nodeType === 1 && last.nodeName.toUpperCase() === "BR" && text.endsWith("\n"))
+    {
         text = text.slice(0, -1);
+    }
     return { text, runs: normalize(runs, text.length) };
 }
 
@@ -400,8 +567,14 @@ export function spliceRich(
             out.push({ ...r, s: r.s + d, e: r.e + d });
             continue;
         } // 後ろはずらす
-        if (r.s < pos) out.push({ ...r, e: pos }); // 消す所の前の部分
-        if (r.e > end) out.push({ ...r, s: pos + ins.length, e: r.e + d }); // 消す所の後の部分
+        if (r.s < pos)
+        {
+            out.push({ ...r, e: pos });
+        } // 消す所の前の部分
+        if (r.e > end)
+        {
+            out.push({ ...r, s: pos + ins.length, e: r.e + d });
+        } // 消す所の後の部分
     }
     const t = text.slice(0, pos) + ins + text.slice(end);
     return { text: t, runs: normalize(out, t.length) };
@@ -410,7 +583,13 @@ export function spliceRich(
 const lineStarts = (text: string) =>
 {
     const a = [0];
-    for (let i = 0; i < text.length; i++) if (text[i] === "\n") a.push(i + 1);
+    for (let i = 0; i < text.length; i++)
+    {
+        if (text[i] === "\n")
+        {
+            a.push(i + 1);
+        }
+    }
     return a;
 };
 
@@ -465,8 +644,14 @@ export function continueList(
         le = text.indexOf("\n", pos) < 0 ? text.length : text.indexOf("\n", pos);
     const line = text.slice(ls, le),
         m = line.match(LIST);
-    if (!m) return null;
-    if (pos - ls < m[1].length) return null; // 印の途中なら、ふつうの改行
+    if (!m)
+    {
+        return null;
+    }
+    if (pos - ls < m[1].length)
+    {
+        return null;
+    } // 印の途中なら、ふつうの改行
     if (line.length === m[1].length)
     {
         const r = spliceRich(text, runs, ls, m[1].length, "");

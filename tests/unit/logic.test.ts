@@ -14,7 +14,8 @@ import {
 import { NotePart } from "../../src/beans/NotePart";
 import { PartType } from "../../src/enums/PartType";
 
-describe("parseReplace：「元→先」の指示を読む", () => {
+describe("parseReplace：「元→先」の指示を読む", () =>
+{
     it("「→」で分ける", () => expect(parseReplace("光合性→光合成")).toEqual({ from: "光合性", to: "光合成" }));
     it("「->」でも分ける", () => expect(parseReplace("teh -> the")).toEqual({ from: "teh", to: "the" }));
     it("前後の空白は消す", () => expect(parseReplace("  あ  →  い  ")).toEqual({ from: "あ", to: "い" }));
@@ -23,7 +24,8 @@ describe("parseReplace：「元→先」の指示を読む", () => {
     it("先が空なら「消す」指示になる", () => expect(parseReplace("えーと→")).toEqual({ from: "えーと", to: "" }));
 });
 
-describe("replaceText：指示どおりに置き換える", () => {
+describe("replaceText：指示どおりに置き換える", () =>
+{
     it("すべての場所を置き換える", () =>
         expect(replaceText("光合性と光合性", { from: "光合性", to: "光合成" })).toBe("光合成と光合成"));
     it("見つからなければそのまま", () => expect(replaceText("気孔", { from: "葉", to: "根" })).toBe("気孔"));
@@ -31,13 +33,15 @@ describe("replaceText：指示どおりに置き換える", () => {
         expect(replaceText("a.b.c", { from: ".", to: "-" })).toBe("a-b-c"));
 });
 
-describe("txtName：テキストのファイル名がかぶらないようにする", () => {
+describe("txtName：テキストのファイル名がかぶらないようにする", () =>
+{
     it("かぶらなければそのまま", () => expect(txtName("資料", [])).toBe("資料.txt"));
     it("かぶったら (2) を付ける", () => expect(txtName("資料", ["資料.txt"])).toBe("資料(2).txt"));
     it("(2) もかぶったら (3)", () => expect(txtName("資料", ["資料.txt", "資料(2).txt"])).toBe("資料(3).txt"));
 });
 
-describe("clampQuestionCount：問題数を5〜20問にそろえる", () => {
+describe("clampQuestionCount：問題数を5〜20問にそろえる", () =>
+{
     it("5〜20はそのまま", () => expect(clampQuestionCount(12)).toBe(12));
     it("少なすぎれば5問", () => expect(clampQuestionCount(1)).toBe(5));
     it("多すぎれば20問", () => expect(clampQuestionCount(99)).toBe(20));
@@ -45,21 +49,25 @@ describe("clampQuestionCount：問題数を5〜20問にそろえる", () => {
     it("数でなければ10問", () => expect(clampQuestionCount(NaN)).toBe(10));
 });
 
-describe("chunkText：長い文を決まった長さで分ける", () => {
+describe("chunkText：長い文を決まった長さで分ける", () =>
+{
     it("空なら空の1つ", () => expect(chunkText("")).toEqual([""]));
     it("ちょうどの長さなら1つ", () => expect(chunkText("あ".repeat(1200))).toHaveLength(1));
     it("1文字でも超えたら2つ", () => expect(chunkText("あ".repeat(1201)).map(s => s.length)).toEqual([1200, 1]));
     it("長さは変えられる", () => expect(chunkText("abcdefg", 3)).toEqual(["abc", "def", "g"]));
 });
 
-describe("isCorrect：単語テストの正解の判定", () => {
+describe("isCorrect：単語テストの正解の判定", () =>
+{
     it("全角と半角は同じとみなす", () => expect(isCorrect("ＤＮＡ", "DNA")).toBe(true));
     it("空の答えは不正解", () => expect(isCorrect("   ", "")).toBe(false));
     it("一部だけ合っていても不正解", () => expect(isCorrect("光合", "光合成")).toBe(false));
 });
 
-describe("newPart・bottomY：ノートに置く新しい部品", () => {
-    it("単語枠は単語の行を1つ持って作られる", () => {
+describe("newPart・bottomY：ノートに置く新しい部品", () =>
+{
+    it("単語枠は単語の行を1つ持って作られる", () =>
+    {
         const p = newPart(PartType.FRAME, 0, "word");
         expect(p.words).toHaveLength(1);
         expect(p.words[0].partId).toBe(p.partId);
@@ -72,7 +80,8 @@ describe("newPart・bottomY：ノートに置く新しい部品", () => {
     it("作るたびに別のIDになる", () =>
         expect(newPart(PartType.TEXT, 0).partId === newPart(PartType.TEXT, 0).partId).toBe(false));
     it("部品がなければ上から36pxの所", () => expect(bottomY([])).toBe(36));
-    it("いちばん下の部品より36px下", () => {
+    it("いちばん下の部品より36px下", () =>
+    {
         const parts = [
             new NotePart({ y: 0, height: 100 }),
             new NotePart({ y: 300, height: 50 }),

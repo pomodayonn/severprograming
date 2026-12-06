@@ -91,7 +91,10 @@ function Hit({ text, q }: { text: string; q: string })
 {
     const k = q.trim() ? norm(text).indexOf(norm(q)) : -1;
     // norm で長さが変わる文字（全角英数など）は位置がずれるので、長さが同じときだけ印を付ける
-    if (k < 0 || norm(text).length !== text.length) return <>{text}</>;
+    if (k < 0 || norm(text).length !== text.length)
+    {
+        return <>{text}</>;
+    }
     const n = norm(q).length;
     return (
         <span>
@@ -150,15 +153,20 @@ export function Tree({ heading, extra }: { heading: string; extra?: (itemId: str
                 <div key={s.subjectId}>
                     <div
                         className={"ts" + (route.s === "G003" && route.subjectId === s.subjectId ? " on" : "")}
-                        onClick={() => {
+                        onClick={() =>
+                        {
                             setOpen({ ...open, [s.subjectId]: !isOpen(s.subjectId) });
-                            if (route.s === "G003") go({ s: "G003", subjectId: s.subjectId });
+                            if (route.s === "G003")
+                            {
+                                go({ s: "G003", subjectId: s.subjectId });
+                            }
                         }}
                     >
                         {isOpen(s.subjectId) ? "▼" : "▶"} <Hit text={s.subjectName} q={q} />
                     </div>
                     {isOpen(s.subjectId) &&
-                        (found?.get(s.subjectId) ?? itemsOf(items, s.subjectId)).map(i => {
+                        (found?.get(s.subjectId) ?? itemsOf(items, s.subjectId)).map((i) =>
+                        {
                             const cur =
                                 route.s !== "G003" && route.itemId === i.itemId && route.subjectId === s.subjectId;
                             return (
@@ -244,18 +252,23 @@ export function Cols({ cls = "", children }: { cls?: string; children: ReactNode
     const [pn, setPn] = useState<Panes>(loadPanes),
         drag = useRef<{ side: "l" | "r"; sx: number; w: number } | null>(null);
     const set = (p: Partial<Panes>) =>
-        setPn(o => {
+        setPn((o) =>
+        {
             const n = { ...o, ...p };
             savePanes(n);
             return n;
         });
-    const start = (side: "l" | "r") => (e: RPointerEvent) => {
+    const start = (side: "l" | "r") => (e: RPointerEvent) =>
+    {
         e.preventDefault();
         drag.current = { side, sx: e.clientX, w: side === "l" ? pn.lw : pn.rw };
         const mv = (ev: PointerEvent) =>
         {
             const d = drag.current;
-            if (!d) return;
+            if (!d)
+            {
+                return;
+            }
             const w = clampPane(d.w + ((d.side === "l" ? 1 : -1) * (ev.clientX - d.sx)) / ui()); // 12/2：画面全体を拡大・縮小しているときは、マウスの動きを CSS の px に直す
             setPn(o => ({ ...o, [d.side === "l" ? "lw" : "rw"]: w }));
         };
@@ -264,7 +277,8 @@ export function Cols({ cls = "", children }: { cls?: string; children: ReactNode
             drag.current = null;
             window.removeEventListener("pointermove", mv);
             window.removeEventListener("pointerup", up);
-            setPn(o => {
+            setPn((o) =>
+            {
                 savePanes(o);
                 return o;
             });

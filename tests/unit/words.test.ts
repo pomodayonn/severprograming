@@ -3,7 +3,8 @@
 import { describe, expect, it } from "vitest";
 import { lineToWord, textToWords, wordsToText } from "../../src/lib/words";
 
-describe("lineToWord：1行を用語と意味に分ける", () => {
+describe("lineToWord：1行を用語と意味に分ける", () =>
+{
     it("全角の「：」で分ける", () =>
         expect(lineToWord("葉緑体：光合成をする粒")).toEqual({ term: "葉緑体", meaning: "光合成をする粒" }));
     it("半角の「:」でも分ける", () =>
@@ -15,9 +16,11 @@ describe("lineToWord：1行を用語と意味に分ける", () => {
     it("区切りがなければ用語だけ", () => expect(lineToWord("気孔")).toEqual({ term: "気孔", meaning: "" }));
 });
 
-describe("textToWords・wordsToText：行き来しても変わらない", () => {
+describe("textToWords・wordsToText：行き来しても変わらない", () =>
+{
     it("空の行は飛ばす", () => expect(textToWords("葉緑体：粒\n\n気孔：すきま\n")).toHaveLength(2));
-    it("リスト → 文字 → リストで元に戻る", () => {
+    it("リスト → 文字 → リストで元に戻る", () =>
+    {
         const words = [
             { term: "葉緑体", meaning: "光合成：をする粒" },
             { term: "集合時刻", meaning: "12:30" },
