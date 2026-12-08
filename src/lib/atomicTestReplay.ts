@@ -12,6 +12,7 @@ import { decodeAtomicSnapshot } from "./atomicSnapshot";
 import { collectAtomicTestBaselines, selectAtomicTestBaseline, sameAtomicTestBaseline } from "./atomicTestBaseline";
 import { validateAtomicTestUpdate } from "./atomicTestUpdate";
 import { assertAtomicOperationReplayWindow } from "./atomicOperationLifetime";
+import { TEST_ROW_ID_KEYS } from "./rowUtil";
 
 export interface AtomicTestReplayTransport {
     // 観測済みの認証失効を通信・端末確定へ伝える。実アダプターでは必須。
@@ -225,11 +226,10 @@ export function createOrReplayAtomicTestExclusive(
         // 不正・欠落・通信失敗を不存在に変換しない。
         collectAtomicTestBaselines(sid, snapshot.raw, snapshot.tests);
         const tables = decodeAtomicSnapshot(snapshot.raw, sid);
-        const ids = { test: "test_id", question: "question_id", attempt: "attempt_id", answer: "answer_id" } as const;
         for (const table of atomicTestTables)
         {
-            const occupied = new Set(tables[table].map(r => r[ids[table]]));
-            if (desired.tables[table].some(r => occupied.has(r[ids[table]])))
+            const occupied = new Set(tables[table].map(r => r[TEST_ROW_ID_KEYS[table]]));
+            if (desired.tables[table].some(r => occupied.has(r[TEST_ROW_ID_KEYS[table]])))
             {
                 return fail();
             }
@@ -321,13 +321,12 @@ export function updateOrReplayAtomicTestExclusive(
             return fail();
         }
         const tables = decodeAtomicSnapshot(snapshot.raw, sid);
-        const ids = { test: "test_id", question: "question_id", attempt: "attempt_id", answer: "answer_id" } as const;
         for (const table of atomicTestTables)
         {
-            const existing = new Set(actual.tables[table].map(r => r[ids[table]]));
-            const occupied = new Set(tables[table].map(r => r[ids[table]]));
+            const existing = new Set(actual.tables[table].map(r => r[TEST_ROW_ID_KEYS[table]]));
+            const occupied = new Set(tables[table].map(r => r[TEST_ROW_ID_KEYS[table]]));
             // 既存行の再利用は基準の一致と更新契約で検査済み。追加行のID衝突を拒否する。
-            if (update.desired.tables[table].some(r => !existing.has(r[ids[table]]) && occupied.has(r[ids[table]])))
+            if (update.desired.tables[table].some(r => !existing.has(r[TEST_ROW_ID_KEYS[table]]) && occupied.has(r[TEST_ROW_ID_KEYS[table]])))
             {
                 return fail();
             }
