@@ -8,7 +8,12 @@
 // 3. Controller → AccountManager → NeonAuthClient → Neon Auth の順に進む
 // 4. 成功：enter(学生) で科目一覧（G003）へ／失敗：r.error の文を赤字で出す
 // 「Google でログイン」は Google のページに移動し、ログインすると戻ってくる（戻ったら app.tsx が気づく）
-import { useState } from "react";
+// 12/15：「パスワードを忘れた方」を追加。G001 の中で表示を切り替える（新しい画面 ID は作らない）
+//   ログイン →「パスワードを忘れた方」→ メール入力（G001:forgotPassword）→「メールを送りました」
+//   メールのリンクを開く → Neon Auth が確かめて、このページに ?token=… を付けて戻す →「新しいパスワード」（G001:resetPassword）
+//   → 変更できたらログインの表示に戻る。リンクが無効・期限切れなら ?error=INVALID_TOKEN で戻り、メール入力からやり直す
+//   token は読んだらすぐ URL から消す（履歴や画面共有に残さないため）
+import { useEffect, useState } from "react";
 import { Mascot } from "./Mascot";
 import { useApp } from "../state/app";
 import { controller, type ControllerResult, type EventOf, type ParamsOf } from "../controller/Controller";
@@ -54,11 +59,12 @@ function useEvent<S extends "G001" | "G002">(screen: S)
     const { enter, nav } = useApp();
     const [busy, setBusy] = useState(false),
         [err, setErr] = useState("");
-    const send = async <E extends EventOf<S>>(eventId: E, params?: ParamsOf<S, E>) =>
+    /** 成功したら true、エラーなら false（画面を移らない操作で、成功したかを知るため） */
+    const send = async <E extends EventOf<S>>(eventId: E, params?: ParamsOf<S, E>): Promise<boolean> =>
     {
         if (busy)
         {
-            return;
+            return false;
         }
         setErr("");
         setBusy(true);
@@ -66,7 +72,8 @@ function useEvent<S extends "G001" | "G002">(screen: S)
         setBusy(false);
         if (r.error)
         {
-            return setErr(r.error);
+            setErr(r.error);
+            return false;
         }
         if (r.student)
         {
@@ -76,6 +83,7 @@ function useEvent<S extends "G001" | "G002">(screen: S)
         {
             nav({ s: r.next });
         }
+        return true;
     };
     return { busy, err, setErr, send };
 }
@@ -96,14 +104,53 @@ function GoogleButton({ busy, onClick }: { busy: boolean; onClick: () => void })
     );
 }
 
+/** G001 の中の表示。ログイン／メール入力（送信済みを含む）／新しいパスワード */
+type LoginView = "login" | "forgot" | "reset";
+
+/** メールのリンクから戻ってきたかを URL で見る。?token=… は新しいパスワード、?error=INVALID_TOKEN は無効・期限切れのリンク */
+function readResetLink(): { token: string; bad: boolean }
+{
+    const q = new URLSearchParams(window.location.search);
+    return { token: q.get("token") ?? "", bad: q.get("error") === "INVALID_TOKEN" };
+}
+
 export function Login()
 {
     const [mail, setMail] = useState(""),
         [pass, setPass] = useState("");
     const { busy, err, setErr, send } = useEvent("G001");
+    const [link] = useState(readResetLink);
+    const [view, setView] = useState<LoginView>(link.token ? "reset" : link.bad ? "forgot" : "login"),
+        [notice, setNotice] = useState("");
+    useEffect(() =>
+    {
+        if (link.token || link.bad)
+        {
+            window.history.replaceState(null, "", window.location.pathname); // token を URL から消す
+        }
+    }, [link]);
     const login = () => send("login", { mail, pass });
+    if (view === "forgot")
+    {
+        return <ForgotForm firstMail={mail} badLink={link.bad} onBack={() => setView("login")} />;
+    }
+    if (view === "reset")
+    {
+        return (
+            <ResetForm
+                token={link.token}
+                onDone={() =>
+                {
+                    setNotice("パスワードを変更しました。新しいパスワードでログインしてください");
+                    setView("login");
+                }}
+                onBack={() => setView("login")}
+            />
+        );
+    }
     return (
         <Card title="ログイン">
+            {notice && <p className="notice">{notice}</p>}
             <label>
                 メールアドレス
                 <input
@@ -131,6 +178,19 @@ export function Login()
                     autoComplete="current-password"
                 />
             </label>
+            <div className="forgot">
+                <button
+                    className="link"
+                    disabled={busy}
+                    onClick={() =>
+                    {
+                        setErr("");
+                        setView("forgot");
+                    }}
+                >
+                    パスワードを忘れた方
+                </button>
+            </div>
             {err && <div className="err">{err}</div>}
             <div className="row c">
                 <button className="btn pri lg wide" disabled={busy} onClick={login}>
@@ -144,6 +204,120 @@ export function Login()
                 </button>
             </div>
             <GoogleButton busy={busy} onClick={() => send("googleLogin")} />
+        </Card>
+    );
+}
+
+/** パスワードを忘れた方：メールアドレスを入れて再設定メールを送る。送ったら「メールを送りました」にする */
+function ForgotForm({ firstMail, badLink, onBack }: { firstMail: string; badLink: boolean; onBack: () => void })
+{
+    const [mail, setMail] = useState(firstMail),
+        [sent, setSent] = useState(false),
+        [linkErr, setLinkErr] = useState(badLink);
+    const { busy, err, setErr, send } = useEvent("G001");
+    const request = async () =>
+    {
+        if (await send("forgotPassword", { mail }))
+        {
+            setSent(true);
+        }
+    };
+    const back = (
+        <div className="row c">
+            <button className="link" onClick={onBack}>
+                ← ログインへ戻る
+            </button>
+        </div>
+    );
+    if (sent)
+    {
+        // 登録されていないメールでも同じ表示にする（登録済みかどうかを他人に知られないため）
+        return (
+            <Card title="メールを送りました">
+                <p className="notice">
+                    {mail} が登録されていれば、パスワード再設定のメールが届きます。メールのリンクを15分以内に開いてください。
+                </p>
+                <p className="mute hint">届かないときは、迷惑メールのフォルダも確かめてください。</p>
+                {back}
+            </Card>
+        );
+    }
+    return (
+        <Card title="パスワードの再設定">
+            {linkErr && <div className="err">再設定のリンクが無効か、期限（15分）が切れています。もう一度メールを送ってください</div>}
+            <p className="mute">登録したメールアドレスに、パスワードを再設定するためのリンクを送ります。</p>
+            <label>
+                メールアドレス
+                <input
+                    type="email"
+                    value={mail}
+                    onChange={(e) =>
+                    {
+                        setMail(e.target.value);
+                        setErr("");
+                        setLinkErr(false);
+                    }}
+                    onKeyDown={e => e.key === "Enter" && request()}
+                    autoComplete="email"
+                />
+            </label>
+            {err && <div className="err">{err}</div>}
+            <div className="row c">
+                <button className="btn pri lg wide" disabled={busy} onClick={request}>
+                    {busy ? "送信中…" : "再設定メールを送る"}
+                </button>
+            </div>
+            {back}
+        </Card>
+    );
+}
+
+/** メールのリンクから開いたとき：新しいパスワードを 2 回入れて変更する */
+function ResetForm({ token, onDone, onBack }: { token: string; onDone: () => void; onBack: () => void })
+{
+    const [pass, setPass] = useState(""),
+        [passConfirm, setPassConfirm] = useState("");
+    const { busy, err, setErr, send } = useEvent("G001");
+    const reset = async () =>
+    {
+        if (await send("resetPassword", { token, pass, passConfirm }))
+        {
+            onDone();
+        }
+    };
+    const clear = (f: (v: string) => void) => (e: React.ChangeEvent<HTMLInputElement>) =>
+    {
+        f(e.target.value);
+        setErr("");
+    };
+    return (
+        <Card title="新しいパスワード">
+            <label>
+                新しいパスワード
+                <input type="password" value={pass} onChange={clear(setPass)} autoComplete="new-password" />
+            </label>
+            <label>
+                新しいパスワード（確認）
+                <input
+                    type="password"
+                    value={passConfirm}
+                    onChange={clear(setPassConfirm)}
+                    onKeyDown={e => e.key === "Enter" && reset()}
+                    autoComplete="new-password"
+                />
+            </label>
+            <p className="mute hint">8〜16文字の英数字（英字・数字の両方が必要）</p>
+            {err && <div className="err">{err}</div>}
+            <div className="row c">
+                <button className="btn pri lg wide" disabled={busy} onClick={reset}>
+                    {busy ? "変更中…" : "変更する"}
+                </button>
+            </div>
+            <div className="row c">
+                <button className="link" onClick={onBack}>
+                    ← ログインへ戻る
+                </button>
+            </div>
         </Card>
     );
 }
