@@ -18,6 +18,7 @@ import { Mascot } from "./Mascot";
 import { useApp } from "../state/app";
 import { controller, type ControllerResult, type EventOf, type ParamsOf } from "../controller/Controller";
 import { Header } from "./Shell";
+import { AUTH_MSG } from "../lib/authMessages";
 
 /** 11/17：初めて来た人にも「何をするサイトか」が分かるように、ログイン・登録の上に説明を出す */
 function About()
@@ -85,7 +86,25 @@ function useEvent<S extends "G001" | "G002">(screen: S)
         }
         return true;
     };
-    return { busy, err, setErr, send };
+    /** 入力欄の onChange 用：値を入れて、出ているエラーを消す */
+    const clear = (f: (v: string) => void) => (e: React.ChangeEvent<HTMLInputElement>) =>
+    {
+        f(e.target.value);
+        setErr("");
+    };
+    return { busy, err, setErr, send, clear };
+}
+
+/** 「← ログインへ戻る」（新規登録・メール入力・新しいパスワードで使う） */
+function BackLink({ onClick }: { onClick: () => void })
+{
+    return (
+        <div className="row c">
+            <button className="link" onClick={onClick}>
+                ← ログインへ戻る
+            </button>
+        </div>
+    );
 }
 
 function GoogleButton({ busy, onClick }: { busy: boolean; onClick: () => void })
@@ -150,7 +169,11 @@ export function Login()
     }
     return (
         <Card title="ログイン">
-            {notice && <p className="notice">{notice}</p>}
+            {notice && (
+                <p className="notice" role="status">
+                    {notice}
+                </p>
+            )}
             <label>
                 メールアドレス
                 <input
@@ -222,29 +245,22 @@ function ForgotForm({ firstMail, badLink, onBack }: { firstMail: string; badLink
             setSent(true);
         }
     };
-    const back = (
-        <div className="row c">
-            <button className="link" onClick={onBack}>
-                ← ログインへ戻る
-            </button>
-        </div>
-    );
     if (sent)
     {
         // 登録されていないメールでも同じ表示にする（登録済みかどうかを他人に知られないため）
         return (
             <Card title="メールを送りました">
-                <p className="notice">
+                <p className="notice" role="status">
                     {mail} が登録されていれば、パスワード再設定のメールが届きます。メールのリンクを15分以内に開いてください。
                 </p>
                 <p className="mute hint">届かないときは、迷惑メールのフォルダも確かめてください。</p>
-                {back}
+                <BackLink onClick={onBack} />
             </Card>
         );
     }
     return (
         <Card title="パスワードの再設定">
-            {linkErr && <div className="err">再設定のリンクが無効か、期限（15分）が切れています。もう一度メールを送ってください</div>}
+            {linkErr && <div className="err">{AUTH_MSG.badLink}</div>}
             <p className="mute">登録したメールアドレスに、パスワードを再設定するためのリンクを送ります。</p>
             <label>
                 メールアドレス
@@ -267,7 +283,7 @@ function ForgotForm({ firstMail, badLink, onBack }: { firstMail: string; badLink
                     {busy ? "送信中…" : "再設定メールを送る"}
                 </button>
             </div>
-            {back}
+            <BackLink onClick={onBack} />
         </Card>
     );
 }
@@ -277,18 +293,13 @@ function ResetForm({ token, onDone, onBack }: { token: string; onDone: () => voi
 {
     const [pass, setPass] = useState(""),
         [passConfirm, setPassConfirm] = useState("");
-    const { busy, err, setErr, send } = useEvent("G001");
+    const { busy, err, send, clear } = useEvent("G001");
     const reset = async () =>
     {
         if (await send("resetPassword", { token, pass, passConfirm }))
         {
             onDone();
         }
-    };
-    const clear = (f: (v: string) => void) => (e: React.ChangeEvent<HTMLInputElement>) =>
-    {
-        f(e.target.value);
-        setErr("");
     };
     return (
         <Card title="新しいパスワード">
@@ -313,11 +324,7 @@ function ResetForm({ token, onDone, onBack }: { token: string; onDone: () => voi
                     {busy ? "変更中…" : "変更する"}
                 </button>
             </div>
-            <div className="row c">
-                <button className="link" onClick={onBack}>
-                    ← ログインへ戻る
-                </button>
-            </div>
+            <BackLink onClick={onBack} />
         </Card>
     );
 }
@@ -327,13 +334,8 @@ export function Register()
     const [mail, setMail] = useState(""),
         [pass, setPass] = useState(""),
         [passConfirm, setPassConfirm] = useState("");
-    const { busy, err, setErr, send } = useEvent("G002");
+    const { busy, err, send, clear } = useEvent("G002");
     const register = () => send("frastloginbutton", { mail, pass, passConfirm });
-    const clear = (f: (v: string) => void) => (e: React.ChangeEvent<HTMLInputElement>) =>
-    {
-        f(e.target.value);
-        setErr("");
-    };
     return (
         <Card title="新規登録">
             <label>
@@ -362,11 +364,7 @@ export function Register()
                 </button>
             </div>
             <GoogleButton busy={busy} onClick={() => send("googleLogin")} />
-            <div className="row c">
-                <button className="link" onClick={() => send("back")}>
-                    ← ログインへ戻る
-                </button>
-            </div>
+            <BackLink onClick={() => send("back")} />
         </Card>
     );
 }

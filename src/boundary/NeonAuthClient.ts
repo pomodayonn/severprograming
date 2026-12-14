@@ -12,6 +12,7 @@
 // 次にページを開いたときは getSession でその印を確かめるので、もう一度パスワードを入れなくてよい
 import { Student } from "../beans/Student";
 import { now } from "../beans/DateTime";
+import { AUTH_MSG } from "../lib/authMessages";
 
 /** Neon Auth からの結果。失敗したときは画面に出す文を error に入れる */
 type AuthResult = { ok: true; student: Student } | { ok: false; error: string };
@@ -26,14 +27,7 @@ type SyncSession = {
 export type AtomicSyncSession = SyncSession & { sessionId: string };
 type TransitionSession = { student: Student; sessionId: string | null };
 
-const MSG = {
-    wrong: "メールアドレスまたはパスワードが違います", // どちらが違うかは示さない
-    taken: "このメールアドレスは登録できません",
-    weak: "パスワードは8〜16文字で、英字と数字の両方を含めてください",
-    net: "通信できませんでした。時間をおいて試してください",
-    noConfig: "ログインの設定がありません（.env の VITE_NEON_AUTH_URL を入れてください）",
-    badLink: "再設定のリンクが無効か、期限（15分）が切れています。もう一度メールを送ってください",
-};
+const MSG = AUTH_MSG; // 画面に出す文は lib/authMessages.ts にまとめてある
 
 // ---------- Neon Auth の型（@neon/neon-js の auth で使う分だけ） ----------
 type NeonUser = { id: string; email: string; createdAt?: string | Date };

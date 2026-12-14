@@ -13,6 +13,7 @@ import type { NeonAuthClient } from "../boundary/NeonAuthClient";
 import { AppError } from "./common";
 import { clearStudentData } from "../dao/idb";
 import { withSyncExclusive } from "../lib/syncExclusive";
+import { AUTH_MSG } from "../lib/authMessages";
 
 /** 画面に出す文を持ったエラー。Controller がそのまま画面に渡す */
 export class AccountError extends AppError
@@ -56,7 +57,7 @@ export class AccountManager
         }
         if (!this.checkPassword(p))
         {
-            throw new AccountError("パスワードは8〜16文字で、英字と数字の両方を含めてください");
+            throw new AccountError(AUTH_MSG.weak);
         }
         if (p !== nfkc(passConfirm))
         {
@@ -119,7 +120,7 @@ export class AccountManager
         }
         if (!this.checkPassword(p))
         {
-            throw new AccountError("パスワードは8〜16文字で、英字と数字の両方を含めてください");
+            throw new AccountError(AUTH_MSG.weak);
         }
         if (p !== nfkc(passConfirm))
         {
