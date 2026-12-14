@@ -15,6 +15,8 @@ import { now } from "../beans/DateTime";
 
 /** Neon Auth からの結果。失敗したときは画面に出す文を error に入れる */
 type AuthResult = { ok: true; student: Student } | { ok: false; error: string };
+/** パスワード再設定の結果。学生の情報は返さないので、成功か失敗（画面に出す文）だけ */
+type ResetResult = { ok: true } | { ok: false; error: string };
 /** 同一の認証応答から取得した同期用の認証情報 */
 type SyncSession = {
     studentId: string;
@@ -30,6 +32,7 @@ const MSG = {
     weak: "パスワードは8〜16文字で、英字と数字の両方を含めてください",
     net: "通信できませんでした。時間をおいて試してください",
     noConfig: "ログインの設定がありません（.env の VITE_NEON_AUTH_URL を入れてください）",
+    badLink: "再設定のリンクが無効か、期限（15分）が切れています。もう一度メールを送ってください",
 };
 
 // ---------- Neon Auth の型（@neon/neon-js の auth で使う分だけ） ----------
@@ -44,6 +47,8 @@ interface NeonAuth {
     };
     signOut(): Promise<unknown>;
     getSession(): Promise<NeonRes<{ user: NeonUser; session: NeonSession }>>;
+    requestPasswordReset(a: { email: string; redirectTo: string }): Promise<NeonRes<{ status: boolean }>>;
+    resetPassword(a: { newPassword: string; token: string }): Promise<NeonRes<{ status: boolean }>>;
 }
 const toStudent = (u: NeonUser): Student =>
     new Student({
@@ -113,6 +118,66 @@ export class NeonAuthClient
             provider: "google",
             callbackURL: window.location.origin + window.location.pathname,
         });
+    }
+
+    /**
+     * 再設定メールを送ってもらう。リンクを開くと redirectTo のページに ?token=… が付いて戻ってくる。
+     * 登録されていないメールでも Neon は成功を返すので、どのメールが登録済みかは他人に分からない
+     */
+    async requestReset(email: string): Promise<ResetResult>
+    {
+        if (!this.neon)
+        {
+            return { ok: false, error: MSG.noConfig };
+        }
+        try
+        {
+            const r = await (await this.auth()).requestPasswordReset({
+                email,
+                redirectTo: window.location.origin + window.location.pathname,
+            });
+            // サーバーが落ちている・つながらないときだけエラーにする。それ以外は「送りました」と同じ扱い
+            if (r.error && (!r.error.status || r.error.status >= 500))
+            {
+                return { ok: false, error: MSG.net };
+            }
+            return { ok: true };
+        }
+        catch
+        {
+            return { ok: false, error: MSG.net };
+        }
+    }
+
+    /** メールのリンクに付いていた token と新しいパスワードで、パスワードを変える */
+    async resetPassword(token: string, newPassword: string): Promise<ResetResult>
+    {
+        if (!this.neon)
+        {
+            return { ok: false, error: MSG.noConfig };
+        }
+        try
+        {
+            const r = await (await this.auth()).resetPassword({ newPassword, token });
+            if (!r.error)
+            {
+                return { ok: true };
+            }
+            const code = r.error.code ?? "";
+            if (code.includes("PASSWORD"))
+            {
+                return { ok: false, error: MSG.weak };
+            }
+            if (!r.error.status || r.error.status >= 500)
+            {
+                return { ok: false, error: MSG.net };
+            }
+            return { ok: false, error: MSG.badLink }; // 期限切れ・使用済み・でたらめな token
+        }
+        catch
+        {
+            return { ok: false, error: MSG.net };
+        }
     }
 
     /** ログアウトする */
