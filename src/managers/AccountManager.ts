@@ -87,6 +87,54 @@ export class AccountManager
         return r.student;
     }
 
+    /**
+     * パスワード再設定のメールを送ってもらう（G001「パスワードを忘れた方」）。
+     * 登録されていないメールでも成功と同じに終わる（登録済みかどうかを他人に知られないため）
+     */
+    async requestPasswordReset(mail: string): Promise<void>
+    {
+        const m = nfkc(mail).toLowerCase();
+        if (!m)
+        {
+            throw new AccountError("入力されていない項目があります");
+        }
+        const r = await this.authClient.requestReset(m);
+        if (!r.ok)
+        {
+            throw new AccountError(r.error);
+        }
+    }
+
+    /**
+     * メールのリンクに付いていた token で、新しいパスワードに変える。
+     * パスワードの条件は新規登録（register）と同じ。ログイン状態は変わらないので同期の排他は使わない
+     */
+    async resetPassword(token: string, pass: string, passConfirm: string): Promise<void>
+    {
+        const p = nfkc(pass);
+        if (!token)
+        {
+            throw new AccountError("再設定のリンクが無効か、期限（15分）が切れています。もう一度メールを送ってください");
+        }
+        if (!pass || !passConfirm)
+        {
+            throw new AccountError("入力されていない項目があります");
+        }
+        if (!this.checkPassword(p))
+        {
+            throw new AccountError("パスワードは8〜16文字で、英字と数字の両方を含めてください");
+        }
+        if (p !== nfkc(passConfirm))
+        {
+            throw new AccountError("パスワードが一致しません");
+        }
+        const r = await this.authClient.resetPassword(token, p);
+        if (!r.ok)
+        {
+            throw new AccountError(r.error);
+        }
+    }
+
     /** Google でログインする。ページが移動するので、戻ってきた後は getCurrentStudent() で分かる */
     async loginWithGoogle(): Promise<void>
     {
