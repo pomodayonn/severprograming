@@ -98,6 +98,8 @@ type RequestParams = {
     "G001:login": { mail: string; pass: string };
     "G001:frastLoginButton": NoParams; // 新規登録画面へ
     "G001:googleLogin": NoParams;
+    "G001:forgotPassword": { mail: string }; // パスワード再設定のメールを送る
+    "G001:resetPassword": { token: string; pass: string; passConfirm: string }; // メールのリンクから新しいパスワードにする
     "G002:googleLogin": NoParams;
     "G002:frastloginbutton": { mail: string; pass: string; passConfirm: string }; // 登録
     "G002:back": NoParams;
@@ -241,6 +243,15 @@ export class Controller
                 }
                 case "G001:frastLoginButton": // 新規登録画面へ
                     return { next: "G002" };
+                case "G001:forgotPassword": // パスワードを忘れた方：再設定メールを送る。画面は G001 のまま（表示の切り替えは Auth.tsx）
+                    await this.accountManager.requestPasswordReset(p("G001:forgotPassword").mail);
+                    return {};
+                case "G001:resetPassword": {
+                    // メールのリンクから開いた「新しいパスワード」画面で変更する。画面は G001 のまま（変更後はログインしてもらう）
+                    const { token, pass, passConfirm } = p("G001:resetPassword");
+                    await this.accountManager.resetPassword(token, pass, passConfirm);
+                    return {};
+                }
                 case "G001:googleLogin": // 外部設計書に追加が必要（Google でログイン）
                 case "G002:googleLogin":
                     await this.accountManager.loginWithGoogle(); // ページが Google に移動する
