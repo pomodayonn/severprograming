@@ -136,16 +136,13 @@ export class NeonAuthClient
                 email,
                 redirectTo: window.location.origin + window.location.pathname,
             });
-            // サーバーが落ちている・つながらないときだけエラーにする。それ以外は「送りました」と同じ扱い
-            if (r.error && (!r.error.status || r.error.status >= 500))
-            {
-                return { ok: false, error: MSG.net };
-            }
-            return { ok: true };
+            return r.error ? this.resetFail(r.error.status, r.error.code, "request") : { ok: true };
         }
-        catch
+        catch (e)
         {
-            return { ok: false, error: MSG.net };
+            const x = (e ?? {}) as { name?: string; status?: number; code?: string };
+            const known = typeof x.status === "number" || x.name === "AuthApiError";
+            return this.resetFail(known ? (x.status ?? 400) : undefined, x.code, "request");
         }
     }
 
@@ -159,24 +156,13 @@ export class NeonAuthClient
         try
         {
             const r = await (await this.auth()).resetPassword({ newPassword, token });
-            if (!r.error)
-            {
-                return { ok: true };
-            }
-            const code = r.error.code ?? "";
-            if (code.includes("PASSWORD"))
-            {
-                return { ok: false, error: MSG.weak };
-            }
-            if (!r.error.status || r.error.status >= 500)
-            {
-                return { ok: false, error: MSG.net };
-            }
-            return { ok: false, error: MSG.badLink }; // 期限切れ・使用済み・でたらめな token
+            return r.error ? this.resetFail(r.error.status, r.error.code, "reset") : { ok: true };
         }
-        catch
+        catch (e)
         {
-            return { ok: false, error: MSG.net };
+            const x = (e ?? {}) as { name?: string; status?: number; code?: string };
+            const known = typeof x.status === "number" || x.name === "AuthApiError";
+            return this.resetFail(known ? (x.status ?? 400) : undefined, x.code, "reset");
         }
     }
 
@@ -394,6 +380,29 @@ export class NeonAuthClient
             return { ok: false, error: MSG.net };
         }
         return { ok: false, error: kind === "in" ? MSG.wrong : MSG.taken };
+    }
+
+    /**
+     * 再設定のエラーを画面の文にする。Neon Auth は失敗を「結果の error」でも「例外」でも返すので、どちらもここを通す。
+     * status が分からない（本当に通信できなかった）・500番台・429（送りすぎ）は MSG.net。
+     * メール送信（request）は、それ以外の失敗も「送りました」と同じに扱う（登録済みかどうかを知られないため）。
+     * 新しいパスワード（reset）は、パスワードの条件違いなら MSG.weak、それ以外（期限切れ・使用済み・空や不正な token）は MSG.badLink
+     */
+    private resetFail(status: number | undefined, code: string | undefined, kind: "request" | "reset"): ResetResult
+    {
+        if (!status || status >= 500 || status === 429)
+        {
+            return { ok: false, error: MSG.net };
+        }
+        if (kind === "request")
+        {
+            return { ok: true };
+        }
+        if ((code ?? "").includes("PASSWORD"))
+        {
+            return { ok: false, error: MSG.weak };
+        }
+        return { ok: false, error: MSG.badLink };
     }
 }
 

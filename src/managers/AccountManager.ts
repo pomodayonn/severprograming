@@ -107,15 +107,12 @@ export class AccountManager
 
     /**
      * メールのリンクに付いていた token で、新しいパスワードに変える。
-     * パスワードの条件は新規登録（register）と同じ。ログイン状態は変わらないので同期の排他は使わない
+     * パスワードの条件は新規登録（register）と同じ。ログイン状態は変わらないので同期の排他は使わない。
+     * token が空・不正なときは Neon Auth がエラーを返し、NeonAuthClient が MSG.badLink にする（エラー文を1か所にするため、ここでは確かめない）
      */
     async resetPassword(token: string, pass: string, passConfirm: string): Promise<void>
     {
         const p = nfkc(pass);
-        if (!token)
-        {
-            throw new AccountError("再設定のリンクが無効か、期限（15分）が切れています。もう一度メールを送ってください");
-        }
         if (!pass || !passConfirm)
         {
             throw new AccountError("入力されていない項目があります");
