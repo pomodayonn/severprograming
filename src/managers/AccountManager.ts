@@ -8,11 +8,14 @@
 //    11/23：ページを開き直したとき（getCurrentStudent）は、前回受け取ってから30分以内なら受け取らない（pullIfStale）。
 //    すぐに別の端末の変更を見たいときは、ヘッダーの「最新にする」（refresh）で受け取り直す
 // だめなときは AccountError（画面に出す文）を throw し、Controller がその文を画面に出す
+// 12/16：パスワード再設定（確認コード方式）を追加。requestPasswordReset → checkResetCode → resetPassword の順に呼ばれる。
+//   どれもログイン状態は変わらないので、同期の排他（withAccountTransition）や pullAll は使わない
 import type { Student } from "../beans/Student";
 import type { NeonAuthClient } from "../boundary/NeonAuthClient";
 import { AppError } from "./common";
 import { clearStudentData } from "../dao/idb";
 import { withSyncExclusive } from "../lib/syncExclusive";
+import { AUTH_MSG } from "../lib/authMessages";
 
 /** 画面に出す文を持ったエラー。Controller がそのまま画面に渡す */
 export class AccountError extends AppError
@@ -31,6 +34,8 @@ interface PullOnLogin {
 type LogoutResult = "done" | "unsent";
 
 const nfkc = (s: string) => s.normalize("NFKC").trim(); // 全角英数で打っても同じ文字として扱う
+/** 確認コードを、全角や空白入りで貼り付けても通るようにそろえる */
+const normalizeCode = (s: string) => nfkc(s).replace(/\s/g, "");
 const emailOk = (v: string) => v.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 
 export class AccountManager
@@ -52,11 +57,11 @@ export class AccountManager
         }
         if (!emailOk(m))
         {
-            throw new AccountError("メールアドレスの形が正しくありません");
+            throw new AccountError(AUTH_MSG.badMail);
         }
         if (!this.checkPassword(p))
         {
-            throw new AccountError("パスワードは8〜16文字で、英字と数字の両方を含めてください");
+            throw new AccountError(AUTH_MSG.weak);
         }
         if (p !== nfkc(passConfirm))
         {
@@ -85,6 +90,76 @@ export class AccountManager
         // 最新化は自分で共通ロックを取得するため、認証変更のロック外で実行する。
         await this.pull(r.student.studentId);
         return r.student;
+    }
+
+    /**
+     * パスワード再設定の確認コードをメールで送ってもらう（G001「パスワードを忘れた方」）。
+     * 登録されていないメールでも成功と同じに終わる（登録済みかどうかを他人に知られないため）
+     */
+    async requestPasswordReset(mail: string): Promise<void>
+    {
+        const m = nfkc(mail).toLowerCase();
+        if (!m)
+        {
+            throw new AccountError("入力されていない項目があります");
+        }
+        if (!emailOk(m))
+        {
+            throw new AccountError(AUTH_MSG.badMail);
+        }
+        const r = await this.authClient.requestReset(m);
+        if (!r.ok)
+        {
+            throw new AccountError(r.error);
+        }
+    }
+
+    /**
+     * 確認コードが正しいかを確かめる（12/16：コードの画面と新しいパスワードの画面を分けた。1 画面目で使う）。
+     * コードの桁数は Neon 側の設定なので、ここでは空欄だけ確かめる
+     */
+    async checkResetCode(mail: string, code: string): Promise<void>
+    {
+        const m = nfkc(mail).toLowerCase(),
+            c = normalizeCode(code);
+        if (!m || !c)
+        {
+            throw new AccountError("入力されていない項目があります");
+        }
+        const r = await this.authClient.checkResetCode(m, c);
+        if (!r.ok)
+        {
+            throw new AccountError(r.error);
+        }
+    }
+
+    /**
+     * メールで届いた確認コードで、新しいパスワードに変える（12/16：リンク方式から確認コード方式に変更）。
+     * パスワードの条件は新規登録（register）と同じ。ログイン状態は変わらないので同期の排他は使わない。
+     * コードの桁数は Neon 側の設定なので、ここでは空欄だけ確かめる（違えば Neon が INVALID_OTP を返す）
+     */
+    async resetPassword(mail: string, code: string, pass: string, passConfirm: string): Promise<void>
+    {
+        const m = nfkc(mail).toLowerCase(),
+            c = normalizeCode(code),
+            p = nfkc(pass);
+        if (!m || !c || !pass || !passConfirm)
+        {
+            throw new AccountError("入力されていない項目があります");
+        }
+        if (!this.checkPassword(p))
+        {
+            throw new AccountError(AUTH_MSG.weak);
+        }
+        if (p !== nfkc(passConfirm))
+        {
+            throw new AccountError("パスワードが一致しません");
+        }
+        const r = await this.authClient.resetPassword(m, c, p);
+        if (!r.ok)
+        {
+            throw new AccountError(r.error);
+        }
     }
 
     /** Google でログインする。ページが移動するので、戻ってきた後は getCurrentStudent() で分かる */

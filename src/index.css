@@ -412,6 +412,26 @@ mark
     margin-bottom: 6px;
 }
 
+/* 12/15：パスワード再設定。パスワード欄の下の「パスワードを忘れた方」（ボタンの見た目は .link） */
+.forgot
+{
+    text-align: right;
+    margin-top: 6px;
+    font-size: 13px;
+}
+
+/* 12/15：パスワード再設定。「メールを送りました」「パスワードを変更しました」のお知らせ */
+.notice
+{
+    color: var(--ok);
+    background: color-mix(in srgb, var(--ok) 8%, var(--pn));
+    border: 1px solid color-mix(in srgb, var(--ok) 30%, var(--pn));
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 14px;
+    margin: 10px 0;
+}
+
 .cbody label
 {
     display: block;
