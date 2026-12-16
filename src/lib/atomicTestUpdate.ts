@@ -1,23 +1,19 @@
 // 第30弾: 既存テストの完全な遠隔基準と変更案の検査。実行経路には接続しない。
 import { atomicTestTables, validateAtomicTestCreate, type AtomicTestCreate } from "./atomicTestCreate";
+import { hasExactKeys, isRecord, TEST_DATE_FIELDS, TEST_ROW_ID_KEYS } from "./rowUtil";
 type Row = Record<string, unknown>;
 export type AtomicTestUpdate = { expected: AtomicTestCreate; desired: AtomicTestCreate };
-const object = (v: unknown): v is Row => v !== null && typeof v === "object" && !Array.isArray(v);
-const keys = (v: Row, expected: readonly string[]) =>
-    Object.keys(v).length === expected.length && expected.every(k => Object.prototype.hasOwnProperty.call(v, k));
 const date = (v: unknown): v is string =>
     typeof v === "string" &&
     /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(v) &&
     Number.isFinite(Date.parse(v));
 const micros = (v: string) => (v.match(/\.(\d{1,6})/)?.[1] ?? "").padEnd(6, "0").slice(3);
-const dates = new Set(["created_at", "last_taken_at", "taken_at", "answered_at"]);
 const same = (k: string, a: unknown, b: unknown) =>
-    dates.has(k) && a !== null && b !== null
+    TEST_DATE_FIELDS.has(k) && a !== null && b !== null
         ? date(a) && date(b) && Date.parse(a) === Date.parse(b) && micros(a) === micros(b)
         : a === b;
 const fields = (a: Row, b: Row, mutable: readonly string[] = []) =>
     Object.keys(a).every(k => mutable.includes(k) || same(k, a[k], b[k]));
-const rowKeys = { test: "test_id", question: "question_id", attempt: "attempt_id", answer: "answer_id" } as const;
 /** expected は実際に取得・検証済みの全行（updated_at込み）。端末の現在値から推定しない。
  * ここでの検査は基準の真正性、サーバーCAS、認証、RLSの代用ではない。
  */
@@ -28,13 +24,13 @@ export function validateAtomicTestUpdate(value: unknown): AtomicTestUpdate
         throw new Error("既存テストの一括更新契約を確認できません");
     };
     if (
-        !object(value) ||
-        !keys(value, ["expected", "desired"]) ||
-        !object(value.expected) ||
-        !keys(value.expected, ["version", "tables"]) ||
+        !isRecord(value) ||
+        !hasExactKeys(value, ["expected", "desired"]) ||
+        !isRecord(value.expected) ||
+        !hasExactKeys(value.expected, ["version", "tables"]) ||
         value.expected.version !== 1 ||
-        !object(value.expected.tables) ||
-        !keys(value.expected.tables, atomicTestTables)
+        !isRecord(value.expected.tables) ||
+        !hasExactKeys(value.expected.tables, atomicTestTables)
     )
     {
         return fail();
@@ -47,7 +43,7 @@ export function validateAtomicTestUpdate(value: unknown): AtomicTestUpdate
         const rows = rawTables[table];
         if (
             !Array.isArray(rows) ||
-            !rows.every(r => object(r) && Object.prototype.hasOwnProperty.call(r, "updated_at") && date(r.updated_at))
+            !rows.every(r => isRecord(r) && Object.prototype.hasOwnProperty.call(r, "updated_at") && date(r.updated_at))
         )
         {
             return fail();
@@ -68,8 +64,8 @@ export function validateAtomicTestUpdate(value: unknown): AtomicTestUpdate
     }
     for (const table of ["question", "attempt", "answer"] as const)
     {
-        const old = new Map(base.tables[table].map(r => [r[rowKeys[table]], r]));
-        const proposed = new Map(next.tables[table].map(r => [r[rowKeys[table]], r]));
+        const old = new Map(base.tables[table].map(r => [r[TEST_ROW_ID_KEYS[table]], r]));
+        const proposed = new Map(next.tables[table].map(r => [r[TEST_ROW_ID_KEYS[table]], r]));
         for (const [id, row] of old)
         {
             const n = proposed.get(id);
