@@ -15,7 +15,7 @@
 //   →「新しいパスワード」の表示で、2 回入れて変更する（G001:resetPassword）→ 変更できたらログインの表示に戻る
 //   （12/16：フロント担当の要望で、確認コードと新しいパスワードを別の表示に分けた）
 //   コードが違う・期限切れ・間違えすぎのときは、その場でエラーを出し、「コードを送り直す」でメール入力に戻れる
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Mascot } from "./Mascot";
 import { useApp } from "../state/app";
 import { controller, type ControllerResult, type EventOf, type ParamsOf } from "../controller/Controller";
@@ -227,6 +227,8 @@ export function Login()
  * 本当に止めているのは Neon 側。ここで数えるのは、使えなくなったコードを何度も試させないため（見た目の案内）
  */
 const MAX_CODE_TRIES = 3;
+/** 確認コードを送ったあと、次に送れるまでの秒数（連打で Neon の回数制限（429）に当たらないように） */
+const RESEND_WAIT_SECONDS = 60;
 /** Neon が返す、確認コードについてのエラーか */
 const isCodeError = (error: string) => error === AUTH_MSG.badCode || error === AUTH_MSG.tooMany;
 
@@ -242,12 +244,27 @@ function ForgotForm({ firstMail, onDone, onBack }: { firstMail: string; onDone: 
     const [mail, setMail] = useState(firstMail),
         [code, setCode] = useState(""),
         [step, setStep] = useState<ResetStep>("mail"),
-        [fails, setFails] = useState(0); // 今のコードで間違えた回数
+        [fails, setFails] = useState(0), // 今のコードで間違えた回数
+        [wait, setWait] = useState(0); // 次にコードを送れるまでの残り秒数
+    useEffect(() =>
+    {
+        if (wait <= 0)
+        {
+            return;
+        }
+        const t = setTimeout(() => setWait(w => w - 1), 1000);
+        return () => clearTimeout(t);
+    }, [wait]);
     const { busy, err, send, clear } = useEvent("G001");
     const request = async () =>
     {
+        if (wait > 0)
+        {
+            return;
+        }
         if ((await send("forgotPassword", { mail })).ok)
         {
+            setWait(RESEND_WAIT_SECONDS);
             setCode("");
             setFails(0); // 新しいコードなので、間違えた回数を 0 に戻す
             setStep("code");
@@ -266,6 +283,7 @@ function ForgotForm({ firstMail, onDone, onBack }: { firstMail: string; onDone: 
                 code={code}
                 setCode={setCode}
                 locked={locked}
+                wait={wait}
                 onCodeError={onCodeError}
                 onNext={() => setStep("password")}
                 onResend={resend}
@@ -280,6 +298,7 @@ function ForgotForm({ firstMail, onDone, onBack }: { firstMail: string; onDone: 
                 mail={mail}
                 code={code}
                 locked={locked}
+                wait={wait}
                 onCodeError={onCodeError}
                 onDone={() => onDone(mail)}
                 onResend={resend}
@@ -302,8 +321,8 @@ function ForgotForm({ firstMail, onDone, onBack }: { firstMail: string; onDone: 
             </label>
             {err && <div className="err">{err}</div>}
             <div className="row c">
-                <button className="btn pri lg wide" disabled={busy} onClick={request}>
-                    {busy ? "送信中…" : "確認コードを送る"}
+                <button className="btn pri lg wide" disabled={busy || wait > 0} onClick={request}>
+                    {busy ? "送信中…" : wait > 0 ? `確認コードを送る（あと${wait}秒）` : "確認コードを送る"}
                 </button>
             </div>
             <BackLink onClick={onBack} />
@@ -312,12 +331,12 @@ function ForgotForm({ firstMail, onDone, onBack }: { firstMail: string; onDone: 
 }
 
 /** 「コードを送り直す」（確認コード・新しいパスワードの表示で使う） */
-function ResendLink({ busy, onClick }: { busy: boolean; onClick: () => void })
+function ResendLink({ busy, wait, onClick }: { busy: boolean; wait: number; onClick: () => void })
 {
     return (
         <div className="row c">
-            <button className="link" disabled={busy} onClick={onClick}>
-                コードを送り直す
+            <button className="link" disabled={busy || wait > 0} onClick={onClick}>
+                {wait > 0 ? `コードを送り直す（あと${wait}秒）` : "コードを送り直す"}
             </button>
         </div>
     );
@@ -329,6 +348,7 @@ function CodeForm({
     code,
     setCode,
     locked,
+    wait,
     onCodeError,
     onNext,
     onResend,
@@ -338,6 +358,7 @@ function CodeForm({
     code: string;
     setCode: (v: string) => void;
     locked: boolean;
+    wait: number;
     onCodeError: (error: string) => void;
     onNext: () => void;
     onResend: () => void;
@@ -386,7 +407,7 @@ function CodeForm({
                 </button>
             </div>
             <p className="mute hint">届かないときは、迷惑メールのフォルダも確かめてください。</p>
-            <ResendLink busy={busy} onClick={onResend} />
+            <ResendLink busy={busy} wait={wait} onClick={onResend} />
             <BackLink onClick={onBack} />
         </Card>
     );
@@ -397,6 +418,7 @@ function NewPasswordForm({
     mail,
     code,
     locked,
+    wait,
     onCodeError,
     onDone,
     onResend,
@@ -405,6 +427,7 @@ function NewPasswordForm({
     mail: string;
     code: string;
     locked: boolean;
+    wait: number;
     onCodeError: (error: string) => void;
     onDone: () => void;
     onResend: () => void;
@@ -455,7 +478,7 @@ function NewPasswordForm({
                 </button>
             </div>
             {/* コードの期限がこの表示の間に切れたときのため */}
-            <ResendLink busy={busy} onClick={onResend} />
+            <ResendLink busy={busy} wait={wait} onClick={onResend} />
             <BackLink onClick={onBack} />
         </Card>
     );

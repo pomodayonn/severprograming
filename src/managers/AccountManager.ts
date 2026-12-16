@@ -8,6 +8,8 @@
 //    11/23：ページを開き直したとき（getCurrentStudent）は、前回受け取ってから30分以内なら受け取らない（pullIfStale）。
 //    すぐに別の端末の変更を見たいときは、ヘッダーの「最新にする」（refresh）で受け取り直す
 // だめなときは AccountError（画面に出す文）を throw し、Controller がその文を画面に出す
+// 12/16：パスワード再設定（確認コード方式）を追加。requestPasswordReset → checkResetCode → resetPassword の順に呼ばれる。
+//   どれもログイン状態は変わらないので、同期の排他（withAccountTransition）や pullAll は使わない
 import type { Student } from "../beans/Student";
 import type { NeonAuthClient } from "../boundary/NeonAuthClient";
 import { AppError } from "./common";

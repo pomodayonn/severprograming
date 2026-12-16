@@ -10,6 +10,7 @@
 // 流れの例（ログイン）：G001 画面 → Controller → AccountManager.login → ここの signIn → Neon Auth
 // ログインに成功すると、Neon Auth がブラウザに「ログイン中」の印（セッション）を残す。
 // 次にページを開いたときは getSession でその印を確かめるので、もう一度パスワードを入れなくてよい
+// 12/16：パスワード再設定（確認コード方式）を追加。requestReset でコードを送り、checkResetCode で確かめ、resetPassword で変える
 import { Student } from "../beans/Student";
 import { now } from "../beans/DateTime";
 import { AUTH_MSG } from "../lib/authMessages";
@@ -125,21 +126,7 @@ export class NeonAuthClient
      */
     async requestReset(email: string): Promise<ResetResult>
     {
-        if (!this.neon)
-        {
-            return { ok: false, error: MSG.noConfig };
-        }
-        try
-        {
-            const r = await (await this.auth()).forgetPassword.emailOtp({ email });
-            return r.error ? this.resetFail(r.error.status, r.error.code, "request") : { ok: true };
-        }
-        catch (e)
-        {
-            const x = (e ?? {}) as { name?: string; status?: number; code?: string };
-            const known = typeof x.status === "number" || x.name === "AuthApiError";
-            return this.resetFail(known ? (x.status ?? 400) : undefined, x.code, "request");
-        }
+        return this.callReset("request", async auth => auth.forgetPassword.emailOtp({ email }));
     }
 
     /**
@@ -148,25 +135,24 @@ export class NeonAuthClient
      */
     async checkResetCode(email: string, otp: string): Promise<ResetResult>
     {
-        if (!this.neon)
-        {
-            return { ok: false, error: MSG.noConfig };
-        }
-        try
-        {
-            const r = await (await this.auth()).emailOtp.checkVerificationOtp({ email, otp, type: "forget-password" });
-            return r.error ? this.resetFail(r.error.status, r.error.code, "reset") : { ok: true };
-        }
-        catch (e)
-        {
-            const x = (e ?? {}) as { name?: string; status?: number; code?: string };
-            const known = typeof x.status === "number" || x.name === "AuthApiError";
-            return this.resetFail(known ? (x.status ?? 400) : undefined, x.code, "reset");
-        }
+        return this.callReset("reset", async auth =>
+            auth.emailOtp.checkVerificationOtp({ email, otp, type: "forget-password" }));
     }
 
     /** メールで届いた確認コード（otp）と新しいパスワードで、パスワードを変える */
     async resetPassword(email: string, otp: string, newPassword: string): Promise<ResetResult>
+    {
+        return this.callReset("reset", async auth => auth.emailOtp.resetPassword({ email, otp, password: newPassword }));
+    }
+
+    /**
+     * パスワード再設定の 3 つのメソッドに共通の流れ（12/16：同じ形が 3 回あったのでまとめた）。
+     * 設定がなければ noConfig → Neon Auth を呼ぶ → 失敗は「結果の error」でも「例外」でも resetFail で同じ文にする
+     */
+    private async callReset(
+        kind: "request" | "reset",
+        call: (auth: NeonAuth) => Promise<NeonRes<{ success: boolean }>>,
+    ): Promise<ResetResult>
     {
         if (!this.neon)
         {
@@ -174,14 +160,14 @@ export class NeonAuthClient
         }
         try
         {
-            const r = await (await this.auth()).emailOtp.resetPassword({ email, otp, password: newPassword });
-            return r.error ? this.resetFail(r.error.status, r.error.code, "reset") : { ok: true };
+            const r = await call(await this.auth());
+            return r.error ? this.resetFail(r.error.status, r.error.code, kind) : { ok: true };
         }
         catch (e)
         {
             const x = (e ?? {}) as { name?: string; status?: number; code?: string };
             const known = typeof x.status === "number" || x.name === "AuthApiError";
-            return this.resetFail(known ? (x.status ?? 400) : undefined, x.code, "reset");
+            return this.resetFail(known ? (x.status ?? 400) : undefined, x.code, kind);
         }
     }
 
