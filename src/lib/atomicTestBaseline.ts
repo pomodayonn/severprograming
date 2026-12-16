@@ -2,6 +2,7 @@
 import { decodeAtomicSnapshot } from "./atomicSnapshot";
 import { atomicTestTables, type AtomicTestCreate } from "./atomicTestCreate";
 import { validateAtomicTestUpdate } from "./atomicTestUpdate";
+import { canonical, isRecord, TEST_ROW_ID_KEYS } from "./rowUtil";
 type Row = Record<string, unknown>;
 type Table = (typeof atomicTestTables)[number];
 export type AtomicTestBaselines = { studentId: string; graphs: AtomicTestCreate[] };
@@ -11,33 +12,12 @@ const fail = (): never =>
 {
     throw new Error("テストの完全遠隔基準を確認できません");
 };
-const obj = (v: unknown): v is Row => v !== null && typeof v === "object" && !Array.isArray(v);
 const id = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(v);
-const keys = { test: "test_id", question: "question_id", attempt: "attempt_id", answer: "answer_id" } as const;
 const blank = (): AtomicTestCreate => ({ version: 1, tables: { test: [], question: [], attempt: [], answer: [] } });
-function canonical(v: unknown): string
-{
-    if (Array.isArray(v))
-    {
-        return "[" + v.map(canonical).join(",") + "]";
-    }
-    if (obj(v))
-    {
-        return (
-            "{" +
-            Object.keys(v)
-                .sort()
-                .map(k => JSON.stringify(k) + ":" + canonical(v[k]))
-                .join(",") +
-                "}"
-        );
-    }
-    return JSON.stringify(v);
-}
 /** 全列（updated_atを含む）を検証。値の補完・日時の精度切捨てはしない。 */
 function checked(value: unknown): AtomicTestCreate
 {
-    if (!obj(value) || !obj(value.tables))
+    if (!isRecord(value) || !isRecord(value.tables))
     {
         return fail();
     }
@@ -45,7 +25,7 @@ function checked(value: unknown): AtomicTestCreate
     for (const t of atomicTestTables)
     {
         const rows = value.tables[t];
-        if (!Array.isArray(rows) || !rows.every(obj))
+        if (!Array.isArray(rows) || !rows.every(isRecord))
         {
             return fail();
         }
@@ -56,8 +36,8 @@ function checked(value: unknown): AtomicTestCreate
     {
         graph.tables[t].sort((a, b) =>
         {
-            const x = a[keys[t]] as string,
-                y = b[keys[t]] as string;
+            const x = a[TEST_ROW_ID_KEYS[t]] as string,
+                y = b[TEST_ROW_ID_KEYS[t]] as string;
             return x < y ? -1 : x > y ? 1 : 0;
         });
     }
@@ -79,7 +59,7 @@ function unique(rows: Row[], key: string): Map<string, Row>
 }
 function receivedBeans(value: unknown, sid: string): AtomicTestCreate
 {
-    if (!obj(value) || value.studentId !== sid || !Array.isArray(value.questions) || !Array.isArray(value.attempts))
+    if (!isRecord(value) || value.studentId !== sid || !Array.isArray(value.questions) || !Array.isArray(value.attempts))
     {
         return fail();
     }
@@ -95,7 +75,7 @@ function receivedBeans(value: unknown, sid: string): AtomicTestCreate
     });
     for (const q of value.questions)
     {
-        if (!obj(q) || q.studentId !== sid)
+        if (!isRecord(q) || q.studentId !== sid)
         {
             return fail();
         }
@@ -111,7 +91,7 @@ function receivedBeans(value: unknown, sid: string): AtomicTestCreate
     }
     for (const a of value.attempts)
     {
-        if (!obj(a) || a.studentId !== sid || !Array.isArray(a.answers))
+        if (!isRecord(a) || a.studentId !== sid || !Array.isArray(a.answers))
         {
             return fail();
         }
@@ -124,7 +104,7 @@ function receivedBeans(value: unknown, sid: string): AtomicTestCreate
         });
         for (const x of a.answers)
         {
-            if (!obj(x) || x.studentId !== sid || x.attemptId !== a.attemptId)
+            if (!isRecord(x) || x.studentId !== sid || x.attemptId !== a.attemptId)
             {
                 return fail();
             }
@@ -221,7 +201,7 @@ export function selectAtomicTestBaseline(raw: unknown, sid: string, tid: string)
     {
         return undefined;
     }
-    if (!obj(raw) || Object.keys(raw).length !== 2 || raw.studentId !== sid || !Array.isArray(raw.graphs))
+    if (!isRecord(raw) || Object.keys(raw).length !== 2 || raw.studentId !== sid || !Array.isArray(raw.graphs))
     {
         return fail();
     }

@@ -1,4 +1,5 @@
 // 第29弾: 新規テストグラフ専用の試作契約。現行の同期経路には接続しない。
+import { hasExactKeys, isRecord } from "./rowUtil";
 type Row = Record<string, unknown>;
 export const atomicTestTables = ["test", "question", "attempt", "answer"] as const;
 type Table = (typeof atomicTestTables)[number];
@@ -30,9 +31,6 @@ const shapes: Record<Table, Record<string, string>> = {
         answered_at: "date",
     },
 };
-const object = (v: unknown): v is Row => v !== null && typeof v === "object" && !Array.isArray(v);
-const keys = (v: Row, expected: readonly string[]) =>
-    Object.keys(v).length === expected.length && expected.every(k => Object.prototype.hasOwnProperty.call(v, k));
 const date = (v: unknown): v is string =>
     typeof v === "string" &&
     /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(v) &&
@@ -71,11 +69,11 @@ export function validateAtomicTestCreate(value: unknown): AtomicTestCreate
         throw new Error("新規テストの一括保存契約を確認できません");
     };
     if (
-        !object(value) ||
-        !keys(value, ["version", "tables"]) ||
+        !isRecord(value) ||
+        !hasExactKeys(value, ["version", "tables"]) ||
         value.version !== 1 ||
-        !object(value.tables) ||
-        !keys(value.tables, atomicTestTables)
+        !isRecord(value.tables) ||
+        !hasExactKeys(value.tables, atomicTestTables)
     )
     {
         return fail();
@@ -89,8 +87,8 @@ export function validateAtomicTestCreate(value: unknown): AtomicTestCreate
             !Array.isArray(rows) ||
             !rows.every(
                 row =>
-                    object(row) &&
-                    keys(row, Object.keys(shape)) &&
+                    isRecord(row) &&
+                    hasExactKeys(row, Object.keys(shape)) &&
                     Object.entries(shape).every(([key, kind]) => field(row[key], kind)),
             )
         )

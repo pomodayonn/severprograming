@@ -63,15 +63,15 @@ import { isPullStale } from "../lib/logic";
 import { withSyncExclusive } from "../lib/syncExclusive";
 import { validateReceivedGraphRows } from "../lib/receivedGraph";
 import { AppError } from "./common";
+import { TEST_DATE_FIELDS, TEST_ROW_ID_KEYS } from "../lib/rowUtil";
 
 type Row = Record<string, unknown>;
 type TestTable = TestSyncVersion["table"];
-const testTableKeys = { test: "test_id", question: "question_id", attempt: "attempt_id", answer: "answer_id" } as const;
 const testRowKey = (table: TestTable, id: unknown): string => JSON.stringify([table, id]);
 /** Compare timestamptz without losing the final three fractional digits. */
 function sameTestField(key: string, a: unknown, b: unknown): boolean
 {
-    if (!["created_at", "last_taken_at", "taken_at", "answered_at", "updated_at"].includes(key) || a === null)
+    if ((!TEST_DATE_FIELDS.has(key) && key !== "updated_at") || a === null)
     {
         return a === b;
     }
@@ -1394,7 +1394,7 @@ export class SyncManager
         {
             for (const local of rows[table])
             {
-                const id = local[testTableKeys[table]];
+                const id = local[TEST_ROW_ID_KEYS[table]];
                 if (typeof id !== "string" || !/^[A-Za-z0-9_-]+$/.test(id))
                 {
                     return null;
@@ -1822,7 +1822,7 @@ export class SyncManager
             {
                 for (const local of rows[table])
                 {
-                    const id = local[testTableKeys[table]];
+                    const id = local[TEST_ROW_ID_KEYS[table]];
                     if (typeof id !== "string" || !/^[A-Za-z0-9_-]+$/.test(id))
                     {
                         fail(table);
@@ -1888,7 +1888,7 @@ export class SyncManager
                     }
                     const local = w.local,
                         previous = w.previous;
-                    let filter = `/${table}?${testTableKeys[table]}=eq.${enc(local[testTableKeys[table]] as string)}&student_id=eq.${enc(sid)}&updated_at=eq.${enc(w.version!)}`;
+                    let filter = `/${table}?${TEST_ROW_ID_KEYS[table]}=eq.${enc(local[TEST_ROW_ID_KEYS[table]] as string)}&student_id=eq.${enc(sid)}&updated_at=eq.${enc(w.version!)}`;
                     const identity =
                         table === "test"
                             ? ["item_id", "test_type", "question_count", "created_at"]

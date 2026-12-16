@@ -26,6 +26,7 @@ import {
 import { validateAtomicTestCreate, atomicTestTables, type AtomicTestCreate } from "../lib/atomicTestCreate";
 
 import { isAtomicOperationTimestamp } from "../lib/atomicOperationLifetime";
+import { canonical, isRecord, TEST_DATE_FIELDS, TEST_ROW_ID_KEYS } from "../lib/rowUtil";
 
 type Row = Record<string, unknown>;
 export type AtomicTestJournal = {
@@ -39,27 +40,15 @@ const fail = (): never =>
 {
     throw new Error("一括保存の端末記録を確認できません。未送信データを保持してください");
 };
-const obj = (v: unknown): v is Row => v !== null && typeof v === "object" && !Array.isArray(v);
 const rev = (v: unknown): v is string => typeof v === "string" && /^[a-f0-9]{32}$/.test(v);
 const id = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(v);
 const owner = (sid: unknown): sid is string => typeof sid === "string" && !!sid.trim();
 const key = (sid: string, tid: string) => `atomicTestJournal:v1:${JSON.stringify([sid, tid])}`;
-const canonical = (v: unknown): string =>
-    Array.isArray(v)
-        ? "[" + v.map(canonical).join(",") + "]"
-        : obj(v)
-            ? "{" +
-            Object.keys(v)
-                .sort()
-                .map(k => JSON.stringify(k) + ":" + canonical(v[k]))
-                .join(",") +
-                "}"
-            : JSON.stringify(v);
 const desired = (op: AtomicTestOperation) => (op.request.kind === "create" ? op.request.body : op.request.body.desired);
 function readRecord(raw: unknown, sid: string, tid: string): AtomicTestJournal
 {
     if (
-        !obj(raw) ||
+        !isRecord(raw) ||
         Object.keys(raw).length !== 5 ||
         raw.studentId !== sid ||
         raw.testId !== tid ||
@@ -79,7 +68,7 @@ function readRecord(raw: unknown, sid: string, tid: string): AtomicTestJournal
 /** ローカルの実データを送信契約へ変換。所有者・親の不一致は補完しない。 */
 function localGraph(value: unknown, sid: string)
 {
-    if (!obj(value) || value.studentId !== sid || !Array.isArray(value.questions) || !Array.isArray(value.attempts))
+    if (!isRecord(value) || value.studentId !== sid || !Array.isArray(value.questions) || !Array.isArray(value.attempts))
     {
         return fail();
     }
@@ -88,7 +77,7 @@ function localGraph(value: unknown, sid: string)
         answer: Row[] = [];
     for (const q of value.questions)
     {
-        if (!obj(q) || q.studentId !== sid)
+        if (!isRecord(q) || q.studentId !== sid)
         {
             return fail();
         }
@@ -103,14 +92,14 @@ function localGraph(value: unknown, sid: string)
     }
     for (const a of value.attempts)
     {
-        if (!obj(a) || a.studentId !== sid || !Array.isArray(a.answers))
+        if (!isRecord(a) || a.studentId !== sid || !Array.isArray(a.answers))
         {
             return fail();
         }
         attempt.push({ attempt_id: a.attemptId, test_id: a.testId, attempt_no: a.attemptNo, taken_at: a.takenAt });
         for (const x of a.answers)
         {
-            if (!obj(x) || x.studentId !== sid || x.attemptId !== a.attemptId)
+            if (!isRecord(x) || x.studentId !== sid || x.attemptId !== a.attemptId)
             {
                 return fail();
             }
@@ -298,11 +287,11 @@ async function stageJournal(
                         const item = strict.item.result,
                             subject = strict.subject.result;
                         if (
-                            !obj(item) ||
+                            !isRecord(item) ||
                             item.studentId !== sid ||
                             item.itemId !== itemId ||
                             item.subjectId !== subjectId ||
-                            !obj(subject) ||
+                            !isRecord(subject) ||
                             subject.studentId !== sid ||
                             subject.subjectId !== subjectId
                         )
@@ -344,15 +333,15 @@ async function stageJournal(
                         }
                         const previous = versions.find(v => v.testId === tid);
                         const history: unknown = strict.verified.result;
-                        if (history !== undefined && !obj(history))
+                        if (history !== undefined && !isRecord(history))
                         {
                             return fail();
                         }
-                        const known = obj(history) ? history.tests : undefined;
+                        const known = isRecord(history) ? history.tests : undefined;
                         if (
                             known !== undefined &&
                             (!Array.isArray(known) ||
-                                !known.every(t => obj(t) && t.studentId === sid && id(t.testId)) ||
+                                !known.every(t => isRecord(t) && t.studentId === sid && id(t.testId)) ||
                                 new Set(known.map(t => t.testId)).size !== known.length)
                         )
                         {
@@ -449,12 +438,10 @@ export async function loadAtomicTestBaseline(sid: string, tid: string)
     return selectAtomicTestBaseline(await get("meta", atomicTestBaselineKey(sid)), sid, tid);
 }
 
-const rowId = { test: "test_id", question: "question_id", attempt: "attempt_id", answer: "answer_id" } as const;
-const dateFields = new Set(["created_at", "last_taken_at", "taken_at", "answered_at"]);
 // PostgreSQL UTCの表記差のみ吸収。マイクロ秒をDateのミリ秒へ丸めない。
 function normalizedField(k: string, v: unknown): unknown
 {
-    if (!dateFields.has(k) || typeof v !== "string")
+    if (!TEST_DATE_FIELDS.has(k) || typeof v !== "string")
     {
         return v;
     }
@@ -470,7 +457,7 @@ function deliveryContent(graph: AtomicTestCreate): string
             .map(({ updated_at: _, ...r }) =>
                 Object.fromEntries(Object.entries(r).map(([k, v]) => [k, normalizedField(k, v)])))
             .sort((a, b) =>
-                String(a[rowId[t]]) < String(b[rowId[t]]) ? -1 : String(a[rowId[t]]) > String(b[rowId[t]]) ? 1 : 0);
+                String(a[TEST_ROW_ID_KEYS[t]]) < String(b[TEST_ROW_ID_KEYS[t]]) ? -1 : String(a[TEST_ROW_ID_KEYS[t]]) > String(b[TEST_ROW_ID_KEYS[t]]) ? 1 : 0);
     }
     return canonical(validateAtomicTestCreate({ version: 1, tables }));
 }
@@ -481,7 +468,7 @@ function versionsFor(graph: AtomicTestCreate): TestSyncBase
     {
         for (const r of graph.tables[table])
         {
-            result.versions.push({ table, id: r[rowId[table]] as string, version: r.updated_at as string });
+            result.versions.push({ table, id: r[TEST_ROW_ID_KEYS[table]] as string, version: r.updated_at as string });
         }
     }
     if (!validTestSyncBase(result))
@@ -529,7 +516,7 @@ export async function acknowledgeAtomicTestJournal(
         subjectId: string;
     try
     {
-        if (!owner(sid) || !obj(sent) || !id(sent.testId))
+        if (!owner(sid) || !isRecord(sent) || !id(sent.testId))
         {
             return false;
         }
@@ -544,7 +531,7 @@ export async function acknowledgeAtomicTestJournal(
             return false;
         }
         remote = found;
-        remoteBean = receivedTests.find(t => obj(t) && t.testId === record.testId);
+        remoteBean = receivedTests.find(t => isRecord(t) && t.testId === record.testId);
         if (!remoteBean)
         {
             return false;
@@ -642,7 +629,7 @@ export async function acknowledgeAtomicTestJournal(
                 {
                     if (
                         canonical(readRecord(journal.result, sid, tid)) !== canonical(record) ||
-                        !obj(p.result) ||
+                        !isRecord(p.result) ||
                         !rev(p.result.revision) ||
                         canonical(p.result) !==
                         canonical({ studentId: sid, store: "tests", key: JSON.stringify(tid), revision: p.result.revision })
@@ -654,11 +641,11 @@ export async function acknowledgeAtomicTestJournal(
                     if (
                         current.tables.test[0].test_id !== tid ||
                         current.tables.test[0].item_id !== itemId ||
-                        !obj(item.result) ||
+                        !isRecord(item.result) ||
                         item.result.studentId !== sid ||
                         item.result.itemId !== itemId ||
                         item.result.subjectId !== subjectId ||
-                        !obj(subject.result) ||
+                        !isRecord(subject.result) ||
                         subject.result.studentId !== sid ||
                         subject.result.subjectId !== subjectId
                     )
@@ -735,10 +722,10 @@ export async function acknowledgeAtomicTestJournal(
                     nextVersions = [...oldVersions.filter(v => v.testId !== tid), versionsFor(remote)];
                     const history: unknown = verified.result === undefined ? {} : verified.result;
                     if (
-                        !obj(history) ||
+                        !isRecord(history) ||
                         (history.tests !== undefined &&
                             (!Array.isArray(history.tests) ||
-                                !history.tests.every(t => obj(t) && t.studentId === sid && id(t.testId)) ||
+                                !history.tests.every(t => isRecord(t) && t.studentId === sid && id(t.testId)) ||
                                 new Set(history.tests.map(t => t.testId)).size !== history.tests.length))
                     )
                     {

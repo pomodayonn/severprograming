@@ -1,6 +1,7 @@
 // 第31弾：未接続の再送契約。永続化・ネットワーク・送達ackは別工程。
 import { validateAtomicTestCreate, type AtomicTestCreate } from "./atomicTestCreate";
 import { validateAtomicTestUpdate, type AtomicTestUpdate } from "./atomicTestUpdate";
+import { canonical, hasExactKeys, isRecord } from "./rowUtil";
 type Row = Record<string, unknown>;
 export type AtomicTestRequest =
     | { version: 1; operationId: string; kind: "create"; body: AtomicTestCreate }
@@ -13,41 +14,19 @@ export type AtomicTestReceipt = {
     testId: string;
     status: "created" | "updated";
 };
-const object = (v: unknown): v is Row => v !== null && typeof v === "object" && !Array.isArray(v);
-const keys = (v: Row, ks: readonly string[]) =>
-    Object.keys(v).length === ks.length && ks.every(k => Object.prototype.hasOwnProperty.call(v, k));
 const fail = (): never =>
 {
     throw new Error("一括保存の操作ID・再送内容を確認できません。未送信データを保持してください");
 };
 const id = (v: unknown): v is string => typeof v === "string" && /^[a-f0-9]{32}$/.test(v);
-function canonical(value: unknown): string
-{
-    if (Array.isArray(value))
-    {
-        return "[" + value.map(canonical).join(",") + "]";
-    }
-    if (object(value))
-    {
-        return (
-            "{" +
-            Object.keys(value)
-                .sort()
-                .map(k => JSON.stringify(k) + ":" + canonical(value[k]))
-                .join(",") +
-                "}"
-        );
-    }
-    return JSON.stringify(value);
-}
 /** 操作IDは呼出側で安全に生成し、初回通信より前に本人の未送信版とこの要求を永続化すること。 */
 export function prepareAtomicTestOperation(studentId: string, input: unknown): AtomicTestOperation
 {
     if (
         typeof studentId !== "string" ||
         !studentId.trim() ||
-        !object(input) ||
-        !keys(input, ["version", "operationId", "kind", "body"]) ||
+        !isRecord(input) ||
+        !hasExactKeys(input, ["version", "operationId", "kind", "body"]) ||
         input.version !== 1 ||
         !id(input.operationId)
     )
@@ -90,7 +69,7 @@ export function resumeAtomicTestOperation(
     proposed?: unknown,
 ): AtomicTestOperation
 {
-    if (!object(stored) || !keys(stored, ["studentId", "request"]) || stored.studentId !== currentStudentId)
+    if (!isRecord(stored) || !hasExactKeys(stored, ["studentId", "request"]) || stored.studentId !== currentStudentId)
     {
         return fail();
     }
@@ -112,8 +91,8 @@ export function decodeAtomicTestReceipt(value: unknown, stored: unknown, current
     const graph = request.kind === "create" ? request.body : request.body.desired;
     const testId = graph.tables.test[0].test_id;
     if (
-        !object(value) ||
-        !keys(value, ["version", "operationId", "kind", "testId", "status"]) ||
+        !isRecord(value) ||
+        !hasExactKeys(value, ["version", "operationId", "kind", "testId", "status"]) ||
         value.version !== 1 ||
         value.operationId !== request.operationId ||
         value.kind !== request.kind ||
