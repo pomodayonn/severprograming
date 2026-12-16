@@ -129,7 +129,7 @@ export class AccountManager
         const r = await this.authClient.checkResetCode(m, c);
         if (!r.ok)
         {
-            throw new AccountError(r.error);
+            throw new AccountError(r.error, r.kind); // kind：確認コードのエラーなら画面が種類で見分ける
         }
     }
 
@@ -158,7 +158,7 @@ export class AccountManager
         const r = await this.authClient.resetPassword(m, c, p);
         if (!r.ok)
         {
-            throw new AccountError(r.error);
+            throw new AccountError(r.error, r.kind); // kind：確認コードのエラーなら画面が種類で見分ける
         }
     }
 

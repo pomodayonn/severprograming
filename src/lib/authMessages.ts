@@ -13,3 +13,10 @@ export const AUTH_MSG = {
     tooMany: "確認コードを3回間違えたため、このコードはもう使えません。「コードを送り直す」から新しいコードを受け取ってください",
     resetFailed: "確認コードのメールを送れませんでした。時間をおいて試し、続くときは管理者に知らせてください",
 } as const;
+
+/**
+ * 画面が文ではなく種類で見分けたいエラー（12/16：以前は Auth.tsx が文を比べて見分けていた）。
+ * badCode：確認コードが違う・期限切れ／tooMany：確認コードを間違えすぎた。
+ * NeonAuthClient → AccountError（AppError の kind）→ Controller の errorKind → Auth.tsx の順に渡る
+ */
+export type AuthErrorKind = "badCode" | "tooMany";
