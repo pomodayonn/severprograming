@@ -32,6 +32,8 @@ interface PullOnLogin {
 type LogoutResult = "done" | "unsent";
 
 const nfkc = (s: string) => s.normalize("NFKC").trim(); // 全角英数で打っても同じ文字として扱う
+/** 確認コードを、全角や空白入りで貼り付けても通るようにそろえる */
+const normalizeCode = (s: string) => nfkc(s).replace(/\s/g, "");
 const emailOk = (v: string) => v.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 
 export class AccountManager
@@ -89,7 +91,7 @@ export class AccountManager
     }
 
     /**
-     * パスワード再設定のメールを送ってもらう（G001「パスワードを忘れた方」）。
+     * パスワード再設定の確認コードをメールで送ってもらう（G001「パスワードを忘れた方」）。
      * 登録されていないメールでも成功と同じに終わる（登録済みかどうかを他人に知られないため）
      */
     async requestPasswordReset(mail: string): Promise<void>
@@ -111,14 +113,35 @@ export class AccountManager
     }
 
     /**
-     * メールのリンクに付いていた token で、新しいパスワードに変える。
-     * パスワードの条件は新規登録（register）と同じ。ログイン状態は変わらないので同期の排他は使わない。
-     * token が空・不正なときは Neon Auth がエラーを返し、NeonAuthClient が MSG.badLink にする（エラー文を1か所にするため、ここでは確かめない）
+     * 確認コードが正しいかを確かめる（12/16：コードの画面と新しいパスワードの画面を分けた。1 画面目で使う）。
+     * コードの桁数は Neon 側の設定なので、ここでは空欄だけ確かめる
      */
-    async resetPassword(token: string, pass: string, passConfirm: string): Promise<void>
+    async checkResetCode(mail: string, code: string): Promise<void>
     {
-        const p = nfkc(pass);
-        if (!pass || !passConfirm)
+        const m = nfkc(mail).toLowerCase(),
+            c = normalizeCode(code);
+        if (!m || !c)
+        {
+            throw new AccountError("入力されていない項目があります");
+        }
+        const r = await this.authClient.checkResetCode(m, c);
+        if (!r.ok)
+        {
+            throw new AccountError(r.error);
+        }
+    }
+
+    /**
+     * メールで届いた確認コードで、新しいパスワードに変える（12/16：リンク方式から確認コード方式に変更）。
+     * パスワードの条件は新規登録（register）と同じ。ログイン状態は変わらないので同期の排他は使わない。
+     * コードの桁数は Neon 側の設定なので、ここでは空欄だけ確かめる（違えば Neon が INVALID_OTP を返す）
+     */
+    async resetPassword(mail: string, code: string, pass: string, passConfirm: string): Promise<void>
+    {
+        const m = nfkc(mail).toLowerCase(),
+            c = normalizeCode(code),
+            p = nfkc(pass);
+        if (!m || !c || !pass || !passConfirm)
         {
             throw new AccountError("入力されていない項目があります");
         }
@@ -130,7 +153,7 @@ export class AccountManager
         {
             throw new AccountError("パスワードが一致しません");
         }
-        const r = await this.authClient.resetPassword(token, p);
+        const r = await this.authClient.resetPassword(m, c, p);
         if (!r.ok)
         {
             throw new AccountError(r.error);

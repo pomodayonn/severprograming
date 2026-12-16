@@ -41,8 +41,12 @@ interface NeonAuth {
     };
     signOut(): Promise<unknown>;
     getSession(): Promise<NeonRes<{ user: NeonUser; session: NeonSession }>>;
-    requestPasswordReset(a: { email: string; redirectTo: string }): Promise<NeonRes<{ status: boolean }>>;
-    resetPassword(a: { newPassword: string; token: string }): Promise<NeonRes<{ status: boolean }>>;
+    // 12/16：パスワード再設定は確認コード（OTP）方式。Neon のドキュメントどおり forgetPassword.emailOtp でコードを送る
+    forgetPassword: { emailOtp(a: { email: string }): Promise<NeonRes<{ success: boolean }>> };
+    emailOtp: {
+        checkVerificationOtp(a: { email: string; otp: string; type: "forget-password" }): Promise<NeonRes<{ success: boolean }>>;
+        resetPassword(a: { email: string; otp: string; password: string }): Promise<NeonRes<{ success: boolean }>>;
+    };
 }
 const toStudent = (u: NeonUser): Student =>
     new Student({
@@ -115,9 +119,9 @@ export class NeonAuthClient
     }
 
     /**
-     * 再設定メールを送ってもらう。リンクを開くと redirectTo のページに ?token=… が付いて戻ってくる。
+     * パスワード再設定の確認コード（OTP）をメールで送ってもらう。
      * 登録されていないメールでも Neon は成功（200）を返すので、どのメールが登録済みかは他人に分からない。
-     * そのため、エラーが返るのは設定の問題（戻り先の URL が許可されていない等）や通信の問題だけで、成功扱いにはしない
+     * そのため、エラーが返るのは設定や通信の問題だけで、成功扱いにはしない
      */
     async requestReset(email: string): Promise<ResetResult>
     {
@@ -127,10 +131,7 @@ export class NeonAuthClient
         }
         try
         {
-            const r = await (await this.auth()).requestPasswordReset({
-                email,
-                redirectTo: window.location.origin + window.location.pathname,
-            });
+            const r = await (await this.auth()).forgetPassword.emailOtp({ email });
             return r.error ? this.resetFail(r.error.status, r.error.code, "request") : { ok: true };
         }
         catch (e)
@@ -141,8 +142,11 @@ export class NeonAuthClient
         }
     }
 
-    /** メールのリンクに付いていた token と新しいパスワードで、パスワードを変える */
-    async resetPassword(token: string, newPassword: string): Promise<ResetResult>
+    /**
+     * 確認コードが正しいかだけを確かめる（12/16：コードの画面と新しいパスワードの画面を分けたため）。
+     * 正しいときはコードを使い切らないので、続く resetPassword で同じコードを使える。間違えると 1 回分数えられる
+     */
+    async checkResetCode(email: string, otp: string): Promise<ResetResult>
     {
         if (!this.neon)
         {
@@ -150,7 +154,27 @@ export class NeonAuthClient
         }
         try
         {
-            const r = await (await this.auth()).resetPassword({ newPassword, token });
+            const r = await (await this.auth()).emailOtp.checkVerificationOtp({ email, otp, type: "forget-password" });
+            return r.error ? this.resetFail(r.error.status, r.error.code, "reset") : { ok: true };
+        }
+        catch (e)
+        {
+            const x = (e ?? {}) as { name?: string; status?: number; code?: string };
+            const known = typeof x.status === "number" || x.name === "AuthApiError";
+            return this.resetFail(known ? (x.status ?? 400) : undefined, x.code, "reset");
+        }
+    }
+
+    /** メールで届いた確認コード（otp）と新しいパスワードで、パスワードを変える */
+    async resetPassword(email: string, otp: string, newPassword: string): Promise<ResetResult>
+    {
+        if (!this.neon)
+        {
+            return { ok: false, error: MSG.noConfig };
+        }
+        try
+        {
+            const r = await (await this.auth()).emailOtp.resetPassword({ email, otp, password: newPassword });
             return r.error ? this.resetFail(r.error.status, r.error.code, "reset") : { ok: true };
         }
         catch (e)
@@ -381,7 +405,8 @@ export class NeonAuthClient
      * 再設定のエラーを画面の文にする。Neon Auth は失敗を「結果の error」でも「例外」でも返すので、どちらもここを通す。
      * status が分からない（本当に通信できなかった）・500番台・429（送りすぎ）は MSG.net。
      * メール送信（request）のそれ以外の失敗は MSG.resetFailed（12/16：以前は「送りました」扱いだったが、設定の異常に気づけないため直した）。
-     * 新しいパスワード（reset）は、パスワードの条件違いなら MSG.weak、それ以外（期限切れ・使用済み・空や不正な token）は MSG.badLink
+     * コードの確認（checkResetCode）と新しいパスワード（reset）は、間違えすぎ（TOO_MANY_ATTEMPTS）なら MSG.tooMany、パスワードの条件違いなら MSG.weak、
+     * それ以外（INVALID_OTP・OTP_EXPIRED など、コードが違う・期限切れ）は MSG.badCode
      */
     private resetFail(status: number | undefined, code: string | undefined, kind: "request" | "reset"): ResetResult
     {
@@ -393,11 +418,15 @@ export class NeonAuthClient
         {
             return { ok: false, error: MSG.resetFailed };
         }
+        if ((code ?? "").includes("TOO_MANY_ATTEMPTS"))
+        {
+            return { ok: false, error: MSG.tooMany };
+        }
         if ((code ?? "").includes("PASSWORD"))
         {
             return { ok: false, error: MSG.weak };
         }
-        return { ok: false, error: MSG.badLink };
+        return { ok: false, error: MSG.badCode };
     }
 }
 
