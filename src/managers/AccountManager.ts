@@ -53,7 +53,7 @@ export class AccountManager
         }
         if (!emailOk(m))
         {
-            throw new AccountError("メールアドレスの形が正しくありません");
+            throw new AccountError(AUTH_MSG.badMail);
         }
         if (!this.checkPassword(p))
         {
@@ -98,6 +98,10 @@ export class AccountManager
         if (!m)
         {
             throw new AccountError("入力されていない項目があります");
+        }
+        if (!emailOk(m))
+        {
+            throw new AccountError(AUTH_MSG.badMail);
         }
         const r = await this.authClient.requestReset(m);
         if (!r.ok)

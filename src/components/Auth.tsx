@@ -13,12 +13,14 @@
 //   メールのリンクを開く → Neon Auth が確かめて、このページに ?token=… を付けて戻す →「新しいパスワード」（G001:resetPassword）
 //   → 変更できたらログインの表示に戻る。リンクが無効・期限切れなら ?error=INVALID_TOKEN で戻り、メール入力からやり直す
 //   token は読んだらすぐ URL から消す（履歴や画面共有に残さないため）
-import { useEffect, useState } from "react";
+//   12/16：URL を読むのは lib/resetLink.ts（ページを開いたとき 1 回）。ログイン中にリンクを開いても、App.tsx が Login を出す
+import { useState } from "react";
 import { Mascot } from "./Mascot";
 import { useApp } from "../state/app";
 import { controller, type ControllerResult, type EventOf, type ParamsOf } from "../controller/Controller";
 import { Header } from "./Shell";
 import { AUTH_MSG } from "../lib/authMessages";
+import type { ResetLink } from "../lib/resetLink";
 
 /** 11/17：初めて来た人にも「何をするサイトか」が分かるように、ログイン・登録の上に説明を出す */
 function About()
@@ -126,44 +128,38 @@ function GoogleButton({ busy, onClick }: { busy: boolean; onClick: () => void })
 /** G001 の中の表示。ログイン／メール入力（送信済みを含む）／新しいパスワード */
 type LoginView = "login" | "forgot" | "reset";
 
-/** メールのリンクから戻ってきたかを URL で見る。?token=… は新しいパスワード、?error=INVALID_TOKEN は無効・期限切れのリンク */
-function readResetLink(): { token: string; bad: boolean }
-{
-    const q = new URLSearchParams(window.location.search);
-    return { token: q.get("token") ?? "", bad: q.get("error") === "INVALID_TOKEN" };
-}
-
-export function Login()
+/**
+ * ログイン画面。resetLink は、メールのリンクから開いたときの token など（App.tsx が lib/resetLink.ts から渡す）。
+ * リンクの用事が終わったら onResetLinkDone で知らせる（ログイン中なら、App.tsx が元の画面に戻す）
+ */
+export function Login({ resetLink = null, onResetLinkDone }: { resetLink?: ResetLink | null; onResetLinkDone?: () => void })
 {
     const [mail, setMail] = useState(""),
         [pass, setPass] = useState("");
     const { busy, err, setErr, send } = useEvent("G001");
-    const [link] = useState(readResetLink);
-    const [view, setView] = useState<LoginView>(link.token ? "reset" : link.bad ? "forgot" : "login"),
+    const [view, setView] = useState<LoginView>(resetLink?.token ? "reset" : resetLink?.bad ? "forgot" : "login"),
         [notice, setNotice] = useState("");
-    useEffect(() =>
+    const backToLogin = () =>
     {
-        if (link.token || link.bad)
-        {
-            window.history.replaceState(null, "", window.location.pathname); // token を URL から消す
-        }
-    }, [link]);
+        setView("login");
+        onResetLinkDone?.();
+    };
     const login = () => send("login", { mail, pass });
     if (view === "forgot")
     {
-        return <ForgotForm firstMail={mail} badLink={link.bad} onBack={() => setView("login")} />;
+        return <ForgotForm firstMail={mail} badLink={!!resetLink?.bad} onBack={backToLogin} />;
     }
     if (view === "reset")
     {
         return (
             <ResetForm
-                token={link.token}
+                token={resetLink?.token ?? ""}
                 onDone={() =>
                 {
                     setNotice("パスワードを変更しました。新しいパスワードでログインしてください");
-                    setView("login");
+                    backToLogin();
                 }}
-                onBack={() => setView("login")}
+                onBack={backToLogin}
             />
         );
     }

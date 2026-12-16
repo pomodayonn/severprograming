@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AccountError, AccountManager } from "../../src/managers/AccountManager";
 import { NeonAuthClient } from "../../src/boundary/NeonAuthClient";
+import { takeResetLink } from "../../src/lib/resetLink";
 
 // ---------- AccountManager：入力チェック（Neon Auth の窓口はダミー） ----------
 
@@ -75,6 +76,14 @@ describe("requestPasswordReset", () =>
         await expect(managerWith(client).requestPasswordReset("  ")).rejects.toThrow("入力されていない項目があります");
         expect(client.requestReset).not.toHaveBeenCalled();
     });
+    it("メールアドレスの形が違えばエラー（Neon Auth は呼ばない）", async () =>
+    {
+        const client = fakeClient();
+        await expect(managerWith(client).requestPasswordReset("taro.example.com")).rejects.toThrow(
+            "メールアドレスの形が正しくありません",
+        );
+        expect(client.requestReset).not.toHaveBeenCalled();
+    });
     it("全角・大文字・前後の空白をそろえてから送る", async () =>
     {
         const client = fakeClient();
@@ -94,6 +103,7 @@ describe("requestPasswordReset", () =>
 const NET = "通信できませんでした。時間をおいて試してください";
 const WEAK = "パスワードは8〜16文字で、英字と数字の両方を含めてください";
 const BAD_LINK = "再設定のリンクが無効か、期限（15分）が切れています。もう一度メールを送ってください";
+const RESET_FAILED = "再設定のメールを送れませんでした。時間をおいて試し、続くときは管理者に知らせてください";
 
 /** 中の Neon Auth をダミーにした NeonAuthClient（本物の @neon/neon-js は読み込まない） */
 function clientWith(auth: { requestPasswordReset?: () => Promise<unknown>; resetPassword?: () => Promise<unknown> })
@@ -172,15 +182,21 @@ describe("NeonAuthClient.requestReset", () =>
             redirectTo: "http://localhost:5173/",
         });
     });
-    it("400 などの失敗も「送りました」と同じ（登録済みかどうかを知られないため）", async () =>
+    // 登録されていないメールでも Neon は 200 を返す。エラーが返るのは設定の異常などなので、成功扱いにしない（12/16 レビュー）
+    it("403（戻り先の URL が許可されていない等、例外で返る）→ resetFailed", async () =>
     {
         const c = clientWith({
             requestPasswordReset: async () =>
             {
-                throw apiError(400, "USER_NOT_FOUND");
+                throw apiError(403, "INVALID_ORIGIN");
             },
         });
-        expect(await c.requestReset("a@example.com")).toEqual({ ok: true });
+        expect(await c.requestReset("a@example.com")).toEqual({ ok: false, error: RESET_FAILED });
+    });
+    it("400（結果の error で返る）→ resetFailed", async () =>
+    {
+        const c = clientWith({ requestPasswordReset: async () => ({ data: null, error: { status: 400 } }) });
+        expect(await c.requestReset("a@example.com")).toEqual({ ok: false, error: RESET_FAILED });
     });
     it("429（送りすぎ）→ net", async () =>
     {
@@ -196,5 +212,57 @@ describe("NeonAuthClient.requestReset", () =>
             },
         });
         expect(await c.requestReset("a@example.com")).toEqual({ ok: false, error: NET });
+    });
+});
+
+// ---------- lib/resetLink：メールのリンクから戻ってきた URL を読んで消す ----------
+
+describe("takeResetLink", () =>
+{
+    /** window.location と history.replaceState のダミー。replaceState で変えた URL を url に残す */
+    function stubUrl(search: string, pathname = "/", hash = "")
+    {
+        const state = { url: "" };
+        vi.stubGlobal("window", {
+            location: { search, pathname, hash },
+            history: {
+                replaceState: (_d: unknown, _t: string, url: string) =>
+                {
+                    state.url = url;
+                },
+            },
+        });
+        return state;
+    }
+
+    it("?token=… を読んで、URL から消す", () =>
+    {
+        const s = stubUrl("?token=abc", "/app");
+        expect(takeResetLink()).toEqual({ token: "abc", bad: false });
+        expect(s.url).toBe("/app");
+    });
+    it("?error=INVALID_TOKEN は無効なリンクとして読み、URL から消す", () =>
+    {
+        const s = stubUrl("?error=INVALID_TOKEN");
+        expect(takeResetLink()).toEqual({ token: "", bad: true });
+        expect(s.url).toBe("/");
+    });
+    it("ほかの ?error=（Google ログインの失敗など）は触らない", () =>
+    {
+        const s = stubUrl("?error=access_denied");
+        expect(takeResetLink()).toBeNull();
+        expect(s.url).toBe("");
+    });
+    it("token 以外の値と # は残す", () =>
+    {
+        const s = stubUrl("?token=abc&lang=ja", "/", "#top");
+        expect(takeResetLink()).toEqual({ token: "abc", bad: false });
+        expect(s.url).toBe("/?lang=ja#top");
+    });
+    it("何も付いていなければ null（URL も変えない）", () =>
+    {
+        const s = stubUrl("");
+        expect(takeResetLink()).toBeNull();
+        expect(s.url).toBe("");
     });
 });

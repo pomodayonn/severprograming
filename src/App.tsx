@@ -1,8 +1,9 @@
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useApp } from "./state/app";
 import { Login, Register } from "./components/Auth";
 import { SubjectList } from "./components/SubjectList";
 import { Toast } from "./components/toast";
+import { initialResetLink } from "./lib/resetLink";
 
 // ログイン後の画面は、開いたときに読み込む（最初に読むファイルを小さくする）
 const Study = lazy(() => import("./components/Study").then(m => ({ default: m.Study })));
@@ -26,9 +27,15 @@ const Loading = () => (
 function Screen()
 {
     const { route, account } = useApp();
-    if (!account)
+    // 12/16：パスワード再設定のリンクから開いたときは、ログイン中でも Login（新しいパスワード・メール入力）を出す
+    const [resetLink, setResetLink] = useState(initialResetLink);
+    if (!account || resetLink)
     {
-        return route.s === "G002" ? <Register /> : <Login />;
+        return route.s === "G002" && !resetLink ? (
+            <Register />
+        ) : (
+            <Login resetLink={resetLink} onResetLinkDone={() => setResetLink(null)} />
+        );
     }
     switch (route.s)
     {

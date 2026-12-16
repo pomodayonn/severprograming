@@ -116,7 +116,8 @@ export class NeonAuthClient
 
     /**
      * 再設定メールを送ってもらう。リンクを開くと redirectTo のページに ?token=… が付いて戻ってくる。
-     * 登録されていないメールでも Neon は成功を返すので、どのメールが登録済みかは他人に分からない
+     * 登録されていないメールでも Neon は成功（200）を返すので、どのメールが登録済みかは他人に分からない。
+     * そのため、エラーが返るのは設定の問題（戻り先の URL が許可されていない等）や通信の問題だけで、成功扱いにはしない
      */
     async requestReset(email: string): Promise<ResetResult>
     {
@@ -379,7 +380,7 @@ export class NeonAuthClient
     /**
      * 再設定のエラーを画面の文にする。Neon Auth は失敗を「結果の error」でも「例外」でも返すので、どちらもここを通す。
      * status が分からない（本当に通信できなかった）・500番台・429（送りすぎ）は MSG.net。
-     * メール送信（request）は、それ以外の失敗も「送りました」と同じに扱う（登録済みかどうかを知られないため）。
+     * メール送信（request）のそれ以外の失敗は MSG.resetFailed（12/16：以前は「送りました」扱いだったが、設定の異常に気づけないため直した）。
      * 新しいパスワード（reset）は、パスワードの条件違いなら MSG.weak、それ以外（期限切れ・使用済み・空や不正な token）は MSG.badLink
      */
     private resetFail(status: number | undefined, code: string | undefined, kind: "request" | "reset"): ResetResult
@@ -390,7 +391,7 @@ export class NeonAuthClient
         }
         if (kind === "request")
         {
-            return { ok: true };
+            return { ok: false, error: MSG.resetFailed };
         }
         if ((code ?? "").includes("PASSWORD"))
         {
