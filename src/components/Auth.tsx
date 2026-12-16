@@ -20,7 +20,7 @@ import { Mascot } from "./Mascot";
 import { useApp } from "../state/app";
 import { controller, type ControllerResult, type EventOf, type ParamsOf } from "../controller/Controller";
 import { Header } from "./Shell";
-import { AUTH_MSG } from "../lib/authMessages";
+import { AUTH_MSG, type AuthErrorKind } from "../lib/authMessages";
 
 /** 11/17：初めて来た人にも「何をするサイトか」が分かるように、ログイン・登録の上に説明を出す */
 function About()
@@ -57,7 +57,7 @@ function Card({ title, children }: { title: string; children: React.ReactNode })
 }
 
 /** useEvent の send の結果 */
-type SendResult = { ok: true } | { ok: false; error: string };
+type SendResult = { ok: true } | { ok: false; error: string; kind?: AuthErrorKind };
 
 /** ボタンを Controller に渡し、結果に応じて画面を移るかエラーを出す。送信中は押せなくする */
 function useEvent<S extends "G001" | "G002">(screen: S)
@@ -82,7 +82,7 @@ function useEvent<S extends "G001" | "G002">(screen: S)
         if (r.error)
         {
             setErr(r.error);
-            return { ok: false, error: r.error };
+            return { ok: false, error: r.error, kind: r.errorKind };
         }
         if (r.student)
         {
@@ -229,8 +229,8 @@ export function Login()
 const MAX_CODE_TRIES = 3;
 /** 確認コードを送ったあと、次に送れるまでの秒数（連打で Neon の回数制限（429）に当たらないように） */
 const RESEND_WAIT_SECONDS = 60;
-/** Neon が返す、確認コードについてのエラーか */
-const isCodeError = (error: string) => error === AUTH_MSG.badCode || error === AUTH_MSG.tooMany;
+/** 確認コードについてのエラーか（12/16：文の比較をやめ、Controller から届く種類で見分ける） */
+const isCodeError = (kind?: AuthErrorKind): kind is AuthErrorKind => kind === "badCode" || kind === "tooMany";
 
 /** パスワード再設定の中の段階。メール入力 → 確認コード → 新しいパスワード */
 type ResetStep = "mail" | "code" | "password";
@@ -272,8 +272,7 @@ function ForgotForm({ firstMail, onDone, onBack }: { firstMail: string; onDone: 
     };
     const resend = () => setStep("mail");
     /** 確認コードのエラー（違う・期限切れ・間違えすぎ）を数える。間違えすぎなら、その場で上限にする */
-    const onCodeError = (error: string) =>
-        setFails(n => (error === AUTH_MSG.tooMany ? MAX_CODE_TRIES : n + 1));
+    const onCodeError = (kind: AuthErrorKind) => setFails(n => (kind === "tooMany" ? MAX_CODE_TRIES : n + 1));
     const locked = fails >= MAX_CODE_TRIES;
     if (step === "code")
     {
@@ -359,7 +358,7 @@ function CodeForm({
     setCode: (v: string) => void;
     locked: boolean;
     wait: number;
-    onCodeError: (error: string) => void;
+    onCodeError: (kind: AuthErrorKind) => void;
     onNext: () => void;
     onResend: () => void;
     onBack: () => void;
@@ -377,9 +376,9 @@ function CodeForm({
         {
             onNext();
         }
-        else if (isCodeError(r.error))
+        else if (isCodeError(r.kind))
         {
-            onCodeError(r.error);
+            onCodeError(r.kind);
         }
     };
     return (
@@ -428,7 +427,7 @@ function NewPasswordForm({
     code: string;
     locked: boolean;
     wait: number;
-    onCodeError: (error: string) => void;
+    onCodeError: (kind: AuthErrorKind) => void;
     onDone: () => void;
     onResend: () => void;
     onBack: () => void;
@@ -448,9 +447,9 @@ function NewPasswordForm({
         {
             onDone();
         }
-        else if (isCodeError(r.error))
+        else if (isCodeError(r.kind))
         {
-            onCodeError(r.error); // この表示の間にコードの期限が切れたときなど
+            onCodeError(r.kind); // この表示の間にコードの期限が切れたときなど
         }
     };
     return (

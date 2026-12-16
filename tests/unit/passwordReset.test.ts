@@ -8,7 +8,7 @@ import { AUTH_MSG } from "../../src/lib/authMessages";
 // ---------- AccountManager：入力チェック（Neon Auth の窓口はダミー） ----------
 
 /** requestReset・resetPassword だけを持つダミーの窓口。呼ばれたかと、渡された値を確かめる */
-function fakeClient(result: { ok: true } | { ok: false; error: string } = { ok: true })
+function fakeClient(result: { ok: true } | { ok: false; error: string; kind?: "badCode" | "tooMany" } = { ok: true })
 {
     return {
         requestReset: vi.fn(async (_email: string) => result),
@@ -59,6 +59,13 @@ describe("resetPassword：入力が正しいとき", () =>
         await managerWith(client).resetPassword(" Ａ@Example.com ", "１２３ ４５６", "ａｂｃｄ１２３４", "abcd1234");
         expect(client.resetPassword).toHaveBeenCalledWith("a@example.com", "123456", "abcd1234");
     });
+    it("間違えすぎは、種類 tooMany を持った AccountError になる", async () =>
+    {
+        const client = fakeClient({ ok: false, error: AUTH_MSG.tooMany, kind: "tooMany" });
+        await expect(
+            managerWith(client).resetPassword("a@example.com", "123456", "abcd1234", "abcd1234"),
+        ).rejects.toMatchObject({ kind: "tooMany", message: AUTH_MSG.tooMany });
+    });
     it("窓口が失敗を返したら、その文で AccountError になる", async () =>
     {
         const client = fakeClient({ ok: false, error: "コードがだめ" });
@@ -84,10 +91,12 @@ describe("checkResetCode（確認コードの画面）", () =>
         await managerWith(client).checkResetCode(" A@Example.com", "１２３ ４５６");
         expect(client.checkResetCode).toHaveBeenCalledWith("a@example.com", "123456");
     });
-    it("窓口が失敗を返したら、その文で AccountError になる", async () =>
+    it("窓口が失敗を返したら、その文と種類（kind）を持った AccountError になる", async () =>
     {
-        const client = fakeClient({ ok: false, error: AUTH_MSG.badCode });
-        await expect(managerWith(client).checkResetCode("a@example.com", "000000")).rejects.toThrow(AUTH_MSG.badCode);
+        const client = fakeClient({ ok: false, error: AUTH_MSG.badCode, kind: "badCode" });
+        const p = managerWith(client).checkResetCode("a@example.com", "000000");
+        await expect(p).rejects.toThrow(AUTH_MSG.badCode);
+        await expect(p).rejects.toMatchObject({ kind: "badCode" });
     });
 });
 
@@ -162,17 +171,17 @@ describe("NeonAuthClient.resetPassword", () =>
     it("コードが違う（INVALID_OTP、結果の error で返る）→ badCode", async () =>
     {
         const c = resetWith(async () => ({ data: null, error: { status: 400, code: "INVALID_OTP" } }));
-        expect(await c.resetPassword("a@example.com", "000000", "abcd1234")).toEqual({ ok: false, error: AUTH_MSG.badCode });
+        expect(await c.resetPassword("a@example.com", "000000", "abcd1234")).toEqual({ ok: false, error: AUTH_MSG.badCode, kind: "badCode" });
     });
     it("期限切れ（OTP_EXPIRED、例外で投げられる）→ badCode", async () =>
     {
         const c = resetWith(throwing(apiError(400, "OTP_EXPIRED")));
-        expect(await c.resetPassword("a@example.com", "123456", "abcd1234")).toEqual({ ok: false, error: AUTH_MSG.badCode });
+        expect(await c.resetPassword("a@example.com", "123456", "abcd1234")).toEqual({ ok: false, error: AUTH_MSG.badCode, kind: "badCode" });
     });
     it("間違えすぎ（TOO_MANY_ATTEMPTS、403）→ tooMany", async () =>
     {
         const c = resetWith(throwing(apiError(403, "TOO_MANY_ATTEMPTS")));
-        expect(await c.resetPassword("a@example.com", "123456", "abcd1234")).toEqual({ ok: false, error: AUTH_MSG.tooMany });
+        expect(await c.resetPassword("a@example.com", "123456", "abcd1234")).toEqual({ ok: false, error: AUTH_MSG.tooMany, kind: "tooMany" });
     });
     it("パスワードの条件違い → weak", async () =>
     {
@@ -198,14 +207,14 @@ describe("NeonAuthClient.checkResetCode", () =>
     it("コードが違う（INVALID_OTP）→ badCode", async () =>
     {
         const c = clientWith({ emailOtp: { checkVerificationOtp: throwing(apiError(400, "INVALID_OTP")) } });
-        expect(await c.checkResetCode("a@example.com", "000000")).toEqual({ ok: false, error: AUTH_MSG.badCode });
+        expect(await c.checkResetCode("a@example.com", "000000")).toEqual({ ok: false, error: AUTH_MSG.badCode, kind: "badCode" });
     });
     it("間違えすぎ（TOO_MANY_ATTEMPTS）→ tooMany", async () =>
     {
         const c = clientWith({
             emailOtp: { checkVerificationOtp: async () => ({ data: null, error: { status: 403, code: "TOO_MANY_ATTEMPTS" } }) },
         });
-        expect(await c.checkResetCode("a@example.com", "000000")).toEqual({ ok: false, error: AUTH_MSG.tooMany });
+        expect(await c.checkResetCode("a@example.com", "000000")).toEqual({ ok: false, error: AUTH_MSG.tooMany, kind: "tooMany" });
     });
 });
 

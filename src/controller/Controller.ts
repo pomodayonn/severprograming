@@ -23,6 +23,7 @@ import { ApiError, errorText } from "../services/api";
 import { neonAuthClient } from "../boundary/NeonAuthClient";
 import { AccountManager } from "../managers/AccountManager";
 import { AppError } from "../managers/common";
+import type { AuthErrorKind } from "../lib/authMessages";
 import { SyncManager } from "../managers/SyncManager";
 import { SendContentManager } from "../managers/SendContentManager";
 import { AiSummaryManager } from "../managers/AiSummaryManager";
@@ -59,6 +60,8 @@ export interface ControllerResult
     next?: Screen;
     student?: Student | null;
     error?: string;
+    /** 12/16：error の種類（画面が文ではなく種類で見分けたいときだけ。今は確認コードのエラー） */
+    errorKind?: AuthErrorKind;
     data?: unknown;
 }
 /**
@@ -486,7 +489,11 @@ export class Controller
             {
                 console.error(`[Controller] ${key} で思いがけないエラー:`, e);
             } // 11/23：原因を追えるように中身を残す
-            return { error: e instanceof AppError ? e.message : "うまくいきませんでした。時間をおいて試してください" };
+            if (e instanceof AppError)
+            {
+                return e.kind ? { error: e.message, errorKind: e.kind } : { error: e.message };
+            }
+            return { error: "うまくいきませんでした。時間をおいて試してください" };
         }
     }
 

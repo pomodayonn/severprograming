@@ -13,12 +13,12 @@
 // 12/16：パスワード再設定（確認コード方式）を追加。requestReset でコードを送り、checkResetCode で確かめ、resetPassword で変える
 import { Student } from "../beans/Student";
 import { now } from "../beans/DateTime";
-import { AUTH_MSG } from "../lib/authMessages";
+import { AUTH_MSG, type AuthErrorKind } from "../lib/authMessages";
 
 /** Neon Auth からの結果。失敗したときは画面に出す文を error に入れる */
 type AuthResult = { ok: true; student: Student } | { ok: false; error: string };
 /** パスワード再設定の結果。学生の情報は返さないので、成功か失敗（画面に出す文）だけ */
-type ResetResult = { ok: true } | { ok: false; error: string };
+type ResetResult = { ok: true } | { ok: false; error: string; kind?: AuthErrorKind }; // kind：画面が種類で見分けたいエラー
 /** 同一の認証応答から取得した同期用の認証情報 */
 type SyncSession = {
     studentId: string;
@@ -406,13 +406,13 @@ export class NeonAuthClient
         }
         if ((code ?? "").includes("TOO_MANY_ATTEMPTS"))
         {
-            return { ok: false, error: MSG.tooMany };
+            return { ok: false, error: MSG.tooMany, kind: "tooMany" };
         }
         if ((code ?? "").includes("PASSWORD"))
         {
             return { ok: false, error: MSG.weak };
         }
-        return { ok: false, error: MSG.badCode };
+        return { ok: false, error: MSG.badCode, kind: "badCode" };
     }
 }
 
