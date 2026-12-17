@@ -1,11 +1,10 @@
 // IndexedDB（ブラウザの中のデータベース）を使うための共通部分。dao/ の各クラスがここを使う
-// 担当s
 //
 // 入れ物（オブジェクトストア）
 //   subjects・learningItems・prerequisites・notes（部品と単語ごと）・tests（問題・受験・解答ごと）：Neon と同期する
 //   materials（資料の情報）・materialContents（資料の中身）：端末だけ。同期しない
 //   deletions：Neon にまだ伝えていない削除（SyncManager.pushChanges で送る）
-//   meta：前回同期した日時・前回受け取った日時（11/23）など
+//   meta：前回同期した日時・前回受け取った日時など
 import type { Material } from "../beans/Material";
 import type { LearningItem } from "../beans/LearningItem";
 import type { Prerequisite } from "../beans/Prerequisite";
@@ -21,7 +20,7 @@ import {
 } from "../lib/atomicTestBaseline";
 // 前に使っていた "runndesu" という名前のデータベースは、services/db.ts の removeOldData() が消している
 export const DB_NAME = "runndesu-data";
-const DB_VERSION = 3; // SYNC-07f-a1: 未送信管理ストアの追加（開発ブランチのみ）
+const DB_VERSION = 3; // 未送信管理ストアを含むスキーマバージョン
 
 export type StoreName =
     | "subjects"
@@ -128,7 +127,7 @@ export async function getAll<T>(store: StoreName): Promise<T[]>
     const db = await openDb();
     return wrap(db.transaction(store).objectStore(store).getAll()) as Promise<T[]>;
 }
-/** SYNC-07b: 送信に使う6ストアの読み取り結果。 */
+/** 送信に使う6ストアの読み取り結果。 */
 export interface PushSnapshot {
     subjects: Subject[];
     learningItems: LearningItem[];
@@ -160,12 +159,12 @@ export async function readPushSnapshot(studentId: string): Promise<PushSnapshot>
     return { subjects, learningItems, prerequisites, notes, tests, deletions };
 }
 
-/** SYNC-07f-b1: 送信候補と未送信版を同じスナップショットで取得する。 */
+/** 送信候補と未送信版を同じスナップショットで取得する。 */
 export interface TrackedPushSnapshot extends PushSnapshot {
     pendingUpdates: PendingUpdate[];
 }
 
-/** SYNC-07f-b2b2a: 所有者・索引外の削除ログも同じtxで取得する。 */
+/** 所有者・索引外の削除ログも同じtxで取得する。 */
 export interface DeletionAwarePushSnapshot extends TrackedPushSnapshot {
     // 不正な旧ログも取得するため、後段で実行時に検証する。
     allDeletions: unknown[];
@@ -407,7 +406,7 @@ export async function updateMaterialText(materialId: string, text: string): Prom
 }
 
 /**
- * この端末にある、その学生のデータを全部消す（ログアウトのときに「この端末のデータも消す」を選んだとき。11/21）
+ * 端末内の学生データを削除する（端末データの削除を伴うログアウト時）。
  * ・科目・学習項目・前提項目・ノート・テスト・まだ送っていない削除の記録・前回同期した日時
  * ・資料と中身（学生IDで所有者を判定する。
  *   旧形式の資料は学習項目から所有者を確認する）
@@ -579,7 +578,7 @@ export function atomicJournalAllows(reads: ReturnType<typeof atomicJournalReads>
     }
 }
 
-/** P0: 所有者索引で見えない異常記録も確認し、同じtx内で破壊的な端末操作を保留する。 */
+/** 所有者索引で見えない異常記録も確認し、同じtx内で破壊的な端末操作を保留する。 */
 function checkUnresolvedSync(tx: IDBTransaction, studentId: string, checked: (allowed: boolean) => void): void
 {
     let remaining = 4;
@@ -617,7 +616,7 @@ function checkUnresolvedSync(tx: IDBTransaction, studentId: string, checked: (al
 /** replaceStudentData で入れ替える入れ物（学生IDの索引があり、Neon と同期するもの） */
 export type SyncedStore = "subjects" | "learningItems" | "prerequisites" | "notes" | "tests";
 
-/** SYNC-07c: 保存済みBeanの値を比較する。日時だけでなく入れ子の内容も比較する。
+/** 保存済みBeanの値を比較する。日時だけでなく入れ子の内容も比較する。
  * IndexedDBから取得する配列・プレーンオブジェクト・プリミティブを対象とする。
  * 想定外のオブジェクト形式は同一扱いせず、安全側に倒す。
  */
@@ -703,7 +702,7 @@ function sameServerField(key: string, a: unknown, b: unknown): boolean
     return left !== undefined && left === right;
 }
 
-/** P0: 未送信記録が空でも旧行を送達済みとみなさない。前回受信した値または今回の受信内容と照合する。 */
+/** 未送信記録が空でも旧行を送達済みとみなさない。前回受信した値または今回の受信内容と照合する。 */
 function checkVerifiedHistory(
     tx: IDBTransaction,
     studentId: string,
@@ -754,7 +753,7 @@ function checkVerifiedHistory(
 }
 
 /**
- * その学生の同期データを、受け取った内容にまるごと入れ替える（11/23）。
+ * 学生の同期データを受信データで置き換える。
  * 「古い分を消す」「新しい分を入れる」「同期した時刻を書く」を1つのトランザクションでするので、
  * 途中でタブを閉じたりエラーになったりしても、全部入れ替わるか、何も変わらないかのどちらかになる
  * （Java の JDBC で setAutoCommit(false) → 最後に commit、失敗したら rollback するのと同じ考え方）
@@ -957,7 +956,7 @@ export async function replaceStudentData(
     return applied;
 }
 
-/** P0: 明示的な競合解決のときだけ、取得時の端末行・版・競合情報が同じなら原子的に反映する。
+/** 明示的な競合解決のときだけ、取得時の端末行・版・競合情報が同じなら原子的に反映する。
  * remoteなしは端末を再保存せず送信版を付け直す。remoteありは選択された旧版だけを置換する。
  * 受信済み基準は更新しない。遠隔全体の送達・同時更新を証明するAPIではない。
  */
@@ -1136,7 +1135,7 @@ function deletionRevision(): string
     return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** SYNC-07f-a: ローカル保存の未送信版。旧行の同期済み証明には使わない。 */
+/** ローカル保存の未送信版。旧行の同期済み証明には使わない。 */
 export interface PendingUpdate {
     studentId: string;
     store: SyncedStore;
@@ -1177,7 +1176,7 @@ function pendingIdentity(
     return { studentId, rawKey, key: JSON.stringify(rawKey) };
 }
 
-/** SYNC-07f-b2a: 本体と未送信版の対応付け。まだ送信許可を表すものではない。 */
+/** 本体と未送信版の対応付け。まだ送信許可を表すものではない。 */
 export type PendingPushCandidate<R> = { row: R; pending: PendingUpdate };
 export type PendingPushCandidates = {
     [S in SyncedStore]: PendingPushCandidate<PushSnapshot[S][number]>[];
@@ -1321,7 +1320,7 @@ export function selectPendingPushCandidates(studentId: string, snapshot: Tracked
     };
 }
 
-/** SYNC-07f-b2b1: 候補のローカル親子参照を検証する。クラウド送達の証明ではない。 */
+/** 候補のローカル親子参照を検証する。クラウド送達の証明ではない。 */
 export function selectParentCheckedPushCandidates(
     studentId: string,
     snapshot: TrackedPushSnapshot,
@@ -1435,7 +1434,7 @@ const deletionTables: Record<SyncedStore, string> = {
     notes: "note",
     tests: "test",
 };
-/** SYNC-07f-b2b2b: 形式検証済みログ。削除許可を表すものではない。 */
+/** 形式検証済みログ。削除許可を表すものではない。 */
 export interface ValidatedPushDeletionLogs {
     own: Deletion[];
     foreign: Deletion[];
@@ -1562,7 +1561,7 @@ function directDeletionKey(store: SyncedStore, rawKey: string | string[]): [stri
 {
     return [deletionTables[store], Array.isArray(rawKey) ? rawKey.join("|") : rawKey];
 }
-/** SYNC-07f-b2b2c: ローカルの直接キー照合。削除・再作成の許可ではない。 */
+/** ローカルの直接キー照合。削除・再作成の許可ではない。 */
 export interface PushDeletionCollision {
     log: Deletion;
     localState: "absent" | "tracked" | "untracked";
@@ -1634,7 +1633,7 @@ export function classifyPushDeletionCollisions(
     return logs.own.map(log => ({ log, localState: states.get(identity(log)) ?? "absent" }));
 }
 
-/** SYNC-07f-b2b2d: ローカルで確認できる削除波及。遠隔の削除許可ではない。 */
+/** ローカルで確認できる削除波及。遠隔の削除許可ではない。 */
 export interface PushDeletionDescendant {
     store: Exclude<SyncedStore, "subjects">;
     key: string; // pendingUpdatesと同じJSONキー
@@ -1776,7 +1775,7 @@ export function classifyPushAncestorCollisions(
     return [...result.values()];
 }
 
-/** SYNC-07f-b2c: ローカル送信候補の入れ子の形式・所有者・参照・キー衝突を検証する。 */
+/** ローカル送信候補の入れ子の形式・所有者・参照・キー衝突を検証する。 */
 function validateTrackedPushChildren(
     studentId: string,
     snapshot: DeletionAwarePushSnapshot,
@@ -3177,7 +3176,7 @@ export async function acknowledgePendingUpdate(
     return matched;
 }
 
-/** SYNC-07d-1: 単独のテスト・前提リンクの削除と削除ログ登録を同じtxで行う。 */
+/** 単独のテスト・前提リンクの削除と削除ログ登録を同じtxで行う。 */
 export function deleteSyncedLeaf(storeName: "tests", key: string): Promise<void>;
 export function deleteSyncedLeaf(storeName: "prerequisites", key: [string, string]): Promise<void>;
 export async function deleteSyncedLeaf(
@@ -3275,7 +3274,7 @@ export async function deleteSyncedLeaf(
     await committed;
 }
 
-/** SYNC-07d-3: 選択されたテスト全件の削除とログ登録を同じtxで行う。
+/** 選択されたテスト全件の削除とログ登録を同じtxで行う。
  * 対象が1件でも存在しない場合は何も変更せずfalseを返す。
  */
 export async function deleteTestBatch(testIds: readonly string[]): Promise<boolean>
@@ -3416,13 +3415,13 @@ export async function deleteTestBatch(testIds: readonly string[]): Promise<boole
     return applied;
 }
 
-/** SYNC-07d-2a: 学習項目と関連行・資料本体・削除ログをまとめて削除する。 */
+/** 学習項目と関連行・資料本体・削除ログをまとめて削除する。 */
 export async function deleteLearningItemTree(itemId: string): Promise<void>
 {
     await deleteLocalTree("learningItems", itemId);
 }
 
-/** SYNC-07d-2b: 科目内の全学習項目を一括削除する。 */
+/** 科目内の全学習項目を一括削除する。 */
 export async function deleteSubjectTree(subjectId: string): Promise<void>
 {
     await deleteLocalTree("subjects", subjectId);
@@ -3686,7 +3685,7 @@ async function deleteLocalTree(rootStore: "subjects" | "learningItems", id: stri
     await committed;
 }
 
-/** SYNC-07a: 送信した版と現在の版が一致する場合だけ削除ログを消費する。 */
+/** 送信した版と現在の版が一致する場合だけ削除ログを消費する。 */
 export async function acknowledgeDeletion(sent: Deletion): Promise<boolean>
 {
     const db = await openDb();

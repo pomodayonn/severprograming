@@ -1,5 +1,5 @@
 // 単体テスト：パスワード再設定（AccountManager.requestPasswordReset・resetPassword と、NeonAuthClient のエラーの文）
-// 12/16：リンク方式から確認コード（OTP）方式に変更。パスワードの条件は checkPassword.test.ts（新規登録）と同じ
+// リンク方式から確認コード（OTP）方式に変更。パスワードの条件は checkPassword.test.ts（新規登録）と同じ
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AccountError, AccountManager } from "../../src/managers/AccountManager";
 import { NeonAuthClient } from "../../src/boundary/NeonAuthClient";
@@ -227,7 +227,7 @@ describe("NeonAuthClient.requestReset", () =>
         expect(await c.requestReset("a@example.com")).toEqual({ ok: true });
         expect(emailOtp).toHaveBeenCalledWith({ email: "a@example.com" });
     });
-    // 登録されていないメールでも Neon は 200 を返す。エラーが返るのは設定の異常などなので、成功扱いにしない（12/16 レビュー）
+    // 未登録のメールアドレスに対する成功応答と、設定異常などのエラー応答を区別する。
     it("403（例外で返る）→ resetFailed", async () =>
     {
         const c = requestWith(throwing(apiError(403, "INVALID_ORIGIN")));

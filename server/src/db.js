@@ -1,11 +1,9 @@
 // db.js：Neon（PostgreSQL）につなぐ窓口
 //
-// 【このファイルで何が起きているか】
-// .env の DATABASE_URL を読んで、SQL を送るための sql 関数を作ります。
+// 環境変数 DATABASE_URL を使用し、SQL を実行する関数を生成する。
 // 使い方：await sql`SELECT * FROM ai_usage WHERE student_id = ${id}`
-// ${ } に入れた値は自動でエスケープされるので、SQLインジェクションの心配はありません
-// （Java の PreparedStatement の「?」と同じ役割です）
-// サーバーはテーブルの持ち主の役割でつなぐので、RLS で閉じてある ai_usage も読み書きできます
+// タグ付きテンプレートの ${ } に渡した値はパラメーターとして処理される。
+// サーバーは ai_usage にアクセスできるデータベース接続権限を使用する。
 import { neon } from "@neondatabase/serverless";
 
 const url = process.env.DATABASE_URL;

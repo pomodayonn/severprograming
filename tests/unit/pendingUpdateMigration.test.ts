@@ -1,4 +1,4 @@
-// SYNC-07f-a1: 独立workerのfake-indexeddbで旧スキーマを合成する。実移行は禁止。
+// 独立workerのfake-indexeddbで旧スキーマを合成する。実移行は禁止。
 import "fake-indexeddb/auto";
 import { expect, it } from "vitest";
 import { DB_NAME, openDb, get, getAll } from "../../src/dao/idb";

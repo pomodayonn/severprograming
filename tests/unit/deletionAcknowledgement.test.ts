@@ -1,4 +1,4 @@
-// SYNC-07a: fake-indexeddbだけを使った削除ログ消費の回帰試験。
+// fake-indexeddbだけを使った削除ログ消費の回帰試験。
 import "fake-indexeddb/auto";
 import { describe, expect, it, vi } from "vitest";
 import {

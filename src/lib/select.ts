@@ -1,6 +1,5 @@
-// 画面が beans の中から「欲しいもの」を探すための小さな関数（11/21 道B）
+// 画面で使用するデータを beans から抽出する共通関数。
 //
-// 【このファイルで何が起きているか】
 // 画面は Controller（G003:loadSubjects）から、科目・学習項目・前提項目・ノート・テスト・資料を beans のまま受け取る。
 // beans は表（テーブル）と同じで、入れ子になっていない（科目の中に学習項目が入っているわけではない）。
 // そこで「この科目の学習項目」「この学習項目のノート」のように、IDで探す関数をここにまとめた。
@@ -28,7 +27,7 @@ export const itemsOf = (items: readonly LearningItem[], subjectId: string | unde
 /** その学習項目の前提になっている学習項目のID */
 export const prereqIdsOf = (prerequisites: readonly Prerequisite[], itemId: string): string[] =>
     prerequisites.filter(p => p.itemId === itemId).map(p => p.prereqItemId);
-/** その学習項目のあとに学ぶ項目（その項目を前提にしている項目）のID（11/26） */
+/** その学習項目のあとに学ぶ項目（その項目を前提にしている項目）のID */
 export const nextIdsOf = (prerequisites: readonly Prerequisite[], itemId: string): string[] =>
     prerequisites.filter(p => p.prereqItemId === itemId).map(p => p.itemId);
 
@@ -46,7 +45,7 @@ export const attemptsOf = (test: Test): Attempt[] => [...test.attempts].sort((a,
 export const answerOf = (attempt: Attempt | undefined, questionId: string): Answer | undefined =>
     attempt?.answers.find(a => a.questionId === questionId);
 
-/** いちばん新しい受験の点数（11/23）。採点のある「意味→用語」で、1回以上解いたときだけ。それ以外は null */
+/** 最も新しい受験の点数。採点のある「意味→用語」で、1回以上解いたときだけ。それ以外は null */
 export function lastScore(test: Test): { ok: number; total: number; attemptNo: number } | null
 {
     if (test.testType !== TestType.MEANING_TO_TERM || !test.attempts.length)
@@ -62,7 +61,7 @@ export function lastScore(test: Test): { ok: number; total: number; attemptNo: n
 export const nameHas = (name: string, q: string) => norm(name).includes(norm(q));
 
 /**
- * 左の一覧の検索（11/23）。言葉が空なら null（全部出す）。
+ * 左の一覧の検索。言葉が空なら null（全部出す）。
  * 科目名に入っていれば、その科目の学習項目を全部出す。入っていなければ、名前に入っている学習項目だけを出す。
  * どちらもなければ、その科目は出さない
  */
@@ -89,7 +88,7 @@ export function searchTree(
     return out;
 }
 
-/** テスト一覧の並べ方（11/23） */
+/** テスト一覧の並べ方 */
 export type TestSort = "new" | "old" | "taken" | "low" | "name";
 export const TEST_SORTS: readonly (readonly [TestSort, string])[] = [
     ["new", "作った日が新しい順"],
@@ -99,7 +98,7 @@ export const TEST_SORTS: readonly (readonly [TestSort, string])[] = [
     ["name", "学習項目の名前順"],
 ];
 /**
- * テスト一覧を並べかえる（元の配列は変えない）。
+ * テスト一覧を並べ替える（元の配列は変えない）。
  * 名前順は、ひらがな・カタカナならあいうえお順（漢字は読みが分からないので文字の順）。
  * 「最近解いた順」でまだ解いていないテスト、「点数が低い順」で点数のないテスト（未受験・記述）は後ろ。同じなら作った日が新しい順
  */
@@ -124,7 +123,7 @@ export function sortTests<R extends { t: Test; i: LearningItem }>(rows: readonly
     return [...rows].sort(cmp[by]);
 }
 
-/** 科目の中身の数（11/25：科目一覧の「学習項目 3件・テスト 5件・資料 1件」と、削除の確認に使う） */
+/** 科目の中身の数（科目一覧の「学習項目 3件・テスト 5件・資料 1件」と、削除の確認に使う） */
 export function countsOf(
     subjectId: string,
     items: readonly LearningItem[],

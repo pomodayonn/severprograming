@@ -1,5 +1,5 @@
 // 単体テスト：nameError（科目名・学習項目名の確認）
-// 画面のポップアップと Manager の checkName が同じルールを使う（11/23）。絵文字も1文字と数える
+// 画面のポップアップと Manager の checkName が同じルールを使う。絵文字も1文字と数える
 import { describe, expect, it } from "vitest";
 import { nameError, NAME_MAX } from "../../src/lib/logic";
 

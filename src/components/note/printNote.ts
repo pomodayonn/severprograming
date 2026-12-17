@@ -1,6 +1,6 @@
-// ノートだけを印刷する（11/25〜。12/1 に NoteCanvas.tsx から分けた）
+// ノートの印刷処理。
 /**
- * ノートだけを印刷する（11/25 夜）。PDF にしたいときは、印刷の画面で「PDF に保存」を選ぶ。
+ * ノートだけを印刷する。PDF にしたいときは、印刷の画面で「PDF に保存」を選ぶ。
  * 見えない iframe にノートの写しと CSS を入れて、そこで印刷する（ほかの画面の部分やボタンは写さない）。
  * 横幅は A4 横の紙（約 1040px）に収まるように縮める。マーカーや色も、そのまま印刷する
  */
@@ -45,7 +45,7 @@ h1.ptitle{font:700 15px "Zen Maru Gothic",sans-serif;margin:0 0 6px}
         {
             return;
         }
-        // 印刷が終わったら iframe を消して、キーボードの操作（Esc・Ctrl＋Z など）がアプリに戻るようにする（11/25 夜 バグ修正）
+        // 印刷後に iframe を削除し、キーボード操作をアプリに戻す。
         const prev = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         let gone = false;
         const done = () =>

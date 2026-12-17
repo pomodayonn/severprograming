@@ -1,10 +1,9 @@
 // ★ DAILY_LIMIT（1日のAI利用回数の上限＝20）について ★
-// 上限の値は managers/AiUsageManager.js の DAILY_LIMIT と、db/schema.sql の CHECK (count BETWEEN 0 AND 20) の2か所にあります。
+// 上限の値は managers/AiUsageManager.js の DAILY_LIMIT と、db/schema.sql の CHECK (count BETWEEN 0 AND 20) の2か所にある。
 // このファイルには「20」を直接書かず、reserve() の引数 max で受け取ります（変えるときは上の2か所だけ）。
 //
 // AiUsageDAO（DAO／バックエンド）：ai_usage テーブルを読み書きする係
 //
-// 【このファイルで何が起きているか】
 // ・find：学生IDと日付で1行を探す。まだ行がなければ「0回」の AiUsage を返す
 // ・reserve：上限を超えないときだけ回数を足して（予約して）、足したあとの回数を返す。超えるなら何もせず null
 // ・release：予約した回数を戻す（AIが失敗したとき）

@@ -1,4 +1,4 @@
-// 第30弾: 既存テストの完全な遠隔基準と変更案の検査。実行経路には接続しない。
+// 既存テストの完全な遠隔基準と変更案の検査。実行経路には接続しない。
 import { atomicTestTables, validateAtomicTestCreate, type AtomicTestCreate } from "./atomicTestCreate";
 import { hasExactKeys, isRecord, TEST_DATE_FIELDS, TEST_ROW_ID_KEYS } from "./rowUtil";
 type Row = Record<string, unknown>;

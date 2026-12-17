@@ -1,8 +1,7 @@
 // SubjectDAO（DAO／フロントエンド）：科目を端末（IndexedDB）に保存・読み込みする
-// 担当：。Neon への同期は SyncManager がする
+// Neon への同期は SyncManager が行う。
 //
-// 【このファイルで何が起きているか】
-// 科目を、端末の IndexedDB（dao/idb.ts）に保存したり読み出したりする係（DAO）です。
+// 科目を、端末の IndexedDB（dao/idb.ts）に保存したり読み出したりする係（DAO）である。
 // DAO は「しまう・取り出す」だけをして、名前が正しいかなどの確認は Manager（SubjectManager）がする。
 // 流れ：画面 → Controller → SubjectManager → ここ → IndexedDB
 // 保存すると updatedAt（更新日時）が新しくなり、SyncManager がそれを見て Neon（クラウド）に送る
@@ -34,7 +33,7 @@ export class SubjectDAO
         {
             return;
         }
-        await putTracked("subjects", new Subject({ ...s, subjectName: name, updatedAt: now() })); // 11/23：ほかの保存と同じく beans で
+        await putTracked("subjects", new Subject({ ...s, subjectName: name, updatedAt: now() })); // ほかの保存と同じく beans で
     }
 
     /** 科目と全学習項目・関連行・資料本体・削除ログを同一txで処理する。 */

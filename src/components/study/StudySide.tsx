@@ -1,4 +1,4 @@
-// 学習画面（G004）の右の欄：関連図と目次のタブ（12/1 に Study.tsx から分けた。見た目と動きは前と同じ）
+// 学習画面（G004）の右側に表示する関連図と目次。
 // 関連図の上の「＋ つなぐ」で、つながりの設定の窓（LinkDialog）を開く
 import { useState } from "react";
 import type { LearningItem } from "../../beans/LearningItem";
@@ -38,7 +38,7 @@ export function StudySide({
     return (
         <>
             <Tabs tabs={RTABS} value={rtab} onChange={setR} />
-            {/* 11/26：関連図の上に「つなぐ」ボタンと、線の色の見方を置いた */}
+            {/* 関連図の上に「つなぐ」ボタンと、線の色の見方を置いた */}
             {rtab === "graph" ? (
                 <>
                     <div className="gtop">

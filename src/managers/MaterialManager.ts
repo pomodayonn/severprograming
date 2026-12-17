@@ -1,16 +1,7 @@
-// MaterialManager（Entity Manager／フロントエンド）：講義資料と文字起こしを管理する
-// 担当：（11/21）。資料と文字起こしは端末（IndexedDB）だけに保存し、Neon には送らない（同期しない）
-//
-// 【このファイルで何が起きているか】
-// 資料の「追加・文字起こし・見る・直す・消す」の確認係です（Manager）。
-// 例：「＋ 資料の追加」→ Controller（G004:uploadMaterial）→ upload
-//   1. 種類（画像・PDF・テキスト）と大きさ（20MBまで）を確認
-//   2. MaterialDAO で端末に保存
-//   続けて Controller（G004:transcribe）→ transcribe
-//   3. 画像・PDF なら文字を読み取り（services/ocr.ts）、「資料名.txt」として保存（同じ名前があれば「資料名(2).txt」）
-//   4. 進み具合は ProgressListener の onProgress(パーセント) で画面に知らせる
-// テキストファイルは .txt を作らず、そのまま文字起こしとして使う
-// 11/21 道B：画面も beans の Material をそのまま使うので、画面の形への変換（toScreenMaterial）はなくした
+// 講義資料と文字起こしを管理する。資料は端末の IndexedDB に保存し、クラウドと同期しない。
+// 資料の形式・サイズを検証し、MaterialDAO に保存を委譲する。
+// 画像・PDF の文字起こしは services/ocr.ts を使用し、進捗を ProgressListener で通知する。
+// テキストファイルはそのまま文字起こしデータとして使用する。
 import { Material } from "../beans/Material";
 import { now } from "../beans/DateTime";
 import type { MaterialDAO } from "../dao/MaterialDAO";

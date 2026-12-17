@@ -1,4 +1,4 @@
-// SYNC-07f-a2: DAOの通常保存経路。合成データ・fake-indexeddbのみ。
+// DAOの通常保存経路。合成データ・fake-indexeddbのみ。
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {

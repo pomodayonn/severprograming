@@ -1,7 +1,6 @@
-// ノートの文字の書式（11/25）：文字ごとの 太字・斜体・下線・文字の色・マーカー・文字の種類・大きさ と、部品ごとのそろえ方
+// ノートの文字の書式：文字ごとの 太字・斜体・下線・文字の色・マーカー・文字の種類・大きさ と、部品ごとのそろえ方
 //
-// 【このファイルで何が起きているか】
-// 11/25 夕：文字の大きさを「小・中・大・特大」から、Word と同じポイント（pt）にした。前の「小〜特大」で保存したものは pt に読みかえる。
+// 文字の大きさはポイント（pt）で扱う。旧形式の「小・中・大・特大」は読み込み時に pt に変換する。
 // 文字そのものは今までどおり NotePart.text に「書式なしの文字」で入れる（AIのまとめ・単語テスト・検索はそのまま使える）。
 // 書式は NotePart.style に JSON の文字列で入れる。形は { align, runs: [{ s, e, b, i, u, c, bg, f, z }] }。
 //   s〜e は text の何文字目から何文字目まで（e は含まない）。b 太字・i 斜体・u 下線・c 文字の色・bg マーカーの色・f 文字の種類・z 大きさ
@@ -126,7 +125,7 @@ export function normalize(runs: readonly Run[], length: number): Run[]
 }
 
 /**
- * text の a〜b 文字目の書式を消す（11/25 夕）。keys を渡せば、その書式だけ（例：["bg"] でマーカーだけ）消す。渡さなければ全部消す。
+ * text の a〜b 文字目の書式を消す。keys を渡せば、その書式だけ（例：["bg"] でマーカーだけ）消す。渡さなければ全部消す。
  * ブラウザのコマンドではマーカーがきれいに消えないことがあるので、保存の形（runs）のほうを直して、画面を作り直す
  */
 export function clearFmt(runs: readonly Run[], a: number, b: number, keys?: readonly (keyof Fmt)[]): Run[]
@@ -487,7 +486,7 @@ export function fromNodes(root: NodeLike, opt: { keepLastBr?: boolean } = {}): {
                 else if (st.backgroundColor && /^(transparent|initial|rgba\(.*,\s*0\))$/.test(st.backgroundColor))
                 {
                     delete g.bg;
-                } // マーカーなし（11/25 夕）
+                } // マーカーなし
                 const fo = toFont(st.fontFamily);
                 if (fo)
                 {
@@ -521,7 +520,7 @@ export function fromNodes(root: NodeLike, opt: { keepLastBr?: boolean } = {}): {
         }
     };
     walk(root, {});
-    // いちばん最後の <br> は、最後の行を見せるためにブラウザ（と toHtml）が足したものなので、改行に数えない
+    // 末尾の <br> は、最後の行を表示するためにブラウザ（と toHtml）が補ったものなので、改行に数えない。
     const kids = Array.from(root.childNodes),
         last = kids[kids.length - 1];
     if (!opt.keepLastBr && last && last.nodeType === 1 && last.nodeName.toUpperCase() === "BR" && text.endsWith("\n"))
@@ -531,7 +530,7 @@ export function fromNodes(root: NodeLike, opt: { keepLastBr?: boolean } = {}): {
     return { text, runs: normalize(runs, text.length) };
 }
 
-// ---- 箇条書き・番号付きリスト（11/25 夜）----
+// ---- 箇条書き・番号付きリスト----
 // 箇条書きは、行の頭に「・ 」、番号付きは「1. 」「2. 」…を、ふつうの文字として入れる（AI・単語テスト・検索にもそのまま読める）。
 // ボタンで付け外しでき、箇条書きの行で Enter を押すと、次の行にも同じ印（番号は次の数）が付く。印だけの行で Enter を押すと、箇条書きが終わる
 type ListKind = "ul" | "ol";

@@ -1,8 +1,7 @@
 // サーバー（Render の ApiController）を呼ぶ窓口。やり取りの形は docs/API.md を参照。
 // .env に VITE_API_URL があればサーバーに送り、なければ services/ai.ts の仮のAIで動く。
 //
-// 【このファイルで何が起きているか】
-// サーバー（ Render）を呼ぶ窓口です。
+// サーバー（Render）と通信する窓口である。
 // 1. ログインの JWT（本人だという証明）を Neon Auth から受け取り、Authorization に付ける
 // 2. fetch でサーバーに送る
 // 3. エラーなら、HTTP の番号（401・429 など）から画面に出す文を決めて ApiError にする
@@ -12,7 +11,7 @@ import { neonAuthClient } from "../boundary/NeonAuthClient";
 const API_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "");
 export const SERVER = !!API_URL;
 /** AIの返事を待つ長さ（ミリ秒） */
-const TIMEOUT_MS = 250_000; // 11/22：90秒 → 250秒。サーバーはAI2つを120秒ずつ（最大240秒）試すので、それより少し長く待つ
+const TIMEOUT_MS = 250_000; // サーバーはAIを最大2回、各120秒（合計240秒）試すため、待機時間を250秒とする。
 
 /** サーバーから返るエラーの種類（画面に出す文言はここで決める） */
 export type ApiErrorCode =
@@ -79,13 +78,13 @@ export async function request<T>(method: "GET" | "POST", path: string, body?: un
     {
         throw new ApiError("CONFIGURATION");
     }
-    // 11/17：オフラインなら送らずにすぐ知らせる
+    // オフラインなら送らずにすぐ知らせる
     if (typeof navigator !== "undefined" && navigator.onLine === false)
     {
         throw new ApiError("OFFLINE");
     }
     const token = await neonAuthClient.getAccessToken();
-    // 11/17：返事がなければあきらめる（11/22 から250秒）（Render が寝ていると最初の1回は30秒ほどかかるので、それより長くしてある）
+    // 応答がない場合は TIMEOUT_MS 経過後に通信を中止する。
     const ctl = new AbortController(),
         timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
     try

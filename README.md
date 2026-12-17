@@ -1,17 +1,17 @@
 # るんです。（Vite + React + TypeScript）
 
-外部設計書 v1.0（あどれなりん）と要件定義書にそろえた画面（G001〜G011）。
+ノートまとめシステム。実装上の画面IDは G001〜G011 であり、パスワード再設定（外部設計書の G012）は G001 内の表示切り替えで実装する。
 
 ```
-npm install
+npm ci
 npm run dev      # 開発
 npm run build    # 型チェック + 本番ビルド
 ```
 
 ## ローカルで動かす
-- フロントに必要な値（Neon Auth・Neon Data API・サーバーの URL）は `.env.development` に入っているので、`npm install` → `npm run dev` だけで動く（ログインは Neon のアカウント）
-- 自分だけ値を変えたいときは `.env.example` を `.env.development.local` にコピーして書きかえる（GitHub には上がらない）
-- サーバー（`server` フォルダ）も動かしたい人は、`server/.env` の値をチームの福山に聞く
+- フロントエンドの接続先（Neon Auth・Neon Data API・サーバーのURL）は `.env.development` に設定済み。`npm ci` の後に `npm run dev` を実行する。ログインには Neon Auth のアカウントを使用する。
+- ローカル環境で接続先を変更する場合は `.env.example` を `.env.development.local` にコピーし、必要な値を書き換える。このファイルは Git の管理対象外である。
+- サーバー（`server` フォルダ）も動かしたい人は、`server/.env` の値を管理者に確認する
 
 ## Node.js のバージョン
 - 推奨は **Node.js 24**（`.nvmrc` に書いてある。CI もこのバージョンで動く）
@@ -38,26 +38,26 @@ VS Code を使う場合
 ## 画面と部品の対応
 | 画面 | ファイル |
 |---|---|
-| 共通の外枠（紫のヘッダー・ログアウト・左の階層・右サイド） | `components/Shell.tsx` |
-| G001 ログイン / G002 新規登録（ログインID＋パスワード＋再入力） | `components/Auth.tsx` |
+| 共通の画面構成（ヘッダー・ログアウト・左の階層・右サイドバー） | `components/Shell.tsx` |
+| G001 ログイン / G002 新規登録（メールアドレス・パスワード・登録時の確認入力） / G001 内のパスワード再設定（外部設計上の G012） | `components/Auth.tsx` |
 | G003 科目一覧（科目の作成・名前の編集・削除） | `components/SubjectList.tsx` |
-| G004 学習画面（階層／部品、ノート、関連図／目次、資料・AI・テスト一覧・模擬テストのボタン） | `components/Study.tsx` + `NoteCanvas.tsx` + `RelationGraph.tsx` |
+| G004 学習画面（学習項目・資料の階層、ノート、関連図・目次、AI整理・テスト操作） | `components/Study.tsx` + `NoteCanvas.tsx` + `RelationGraph.tsx` |
 | G005 資料表示 / G006 文字起こし修正 | `components/Material.tsx` |
 | G007 送信内容・提案確認（AIに送る内容の編集と、提案の確認） | `components/AiSend.tsx` |
-| G008 テスト作成 / G009 解答 / G010 結果 / G011 一覧 | `components/Tests.tsx` |
+| G008 テスト作成 / G009 解答 / G010 結果 / G011 一覧 | `components/TestCreate.tsx` / `components/TestAnswer.tsx` / `components/TestResult.tsx` / `components/TestList.tsx` |
 
-## 差し替え口（実装時にここだけ置き換える）
+## 主なサービスと状態管理
 - `services/ai.ts`：AI機能の窓口。サーバー経由でAIサービスを利用する。API未設定時の仮AIは開発環境に限定し、本番環境では設定エラーとする。
-- `services/ocr.ts`：文字起こし（いまは仮実装。実装時は Tesseract.js など、ブラウザの中で処理）
+- `services/ocr.ts`：Tesseract.js と PDF.js を使用して、ブラウザ内で画像・PDFの文字を読み取る。
 - `services/db.ts`：前の保存場所に残っているデータを消すだけ（保存は Manager → `dao/` の IndexedDB、アカウントへの同期は `SyncManager`）
 - `state/app.tsx`：ログイン中の学生・画面遷移・未保存ノートの確認・ダイアログ
 
-## 決めごと（打ち合わせ・外部設計書より）
-- ログインしないと使えない。データは学生ごとに端末へ保存し、ログアウトしても消さない
+## 主な仕様
+- 利用にはログインが必要である。端末のデータは学生ごとに管理し、ログアウト時に端末データの削除を選択できる。
 - ノートは「保存」を押したときだけ保存。未保存のまま別の画面へ移ろうとすると確認が出る
 - AIは1日20回まで。1万文字を超えると分けて送り、回数を余分に消費する
-- 単語テストはAIを使わない。採点は「意味→用語」だけ（全角半角・大文字小文字・前後の空白は区別せず全体一致）
-- 解き直しの解答は保存しない。過去の結果は、テストを選んでそのまま見る
+- 単語テストはAIを使わない。自動採点は「意味→用語」のみとし、NFKC正規化、小文字化、前後の空白除去、連続する空白の統一後に完全一致で判定する。
+- 初回・解き直しともに受験履歴を保存する。過去の解答と採点結果を確認できるが、問題文・模範解答・解説は現在の内容を表示する。
 
 ## DBファイルの役割と注意事項
 - `db/schema.sql`

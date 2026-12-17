@@ -1,18 +1,16 @@
 // config.js：サーバーの設定（チームで共有する値）
 //
-// 【このファイルで何が起きているか】
-// AI の待つ時間・使うモデル・文字数の上限など、「秘密ではないけど、みんなで決める値」をここにまとめています。
-// このファイルは GitHub に上げるので、変えたらコミットすれば全員（と Render）に反映されます。
+// AIの待機時間、使用モデル、文字数上限などの共有設定を定義する。
+// 設定変更は Git で管理する。共有環境への反映にはデプロイが必要である。
 // ・APIキーや DATABASE_URL などの秘密の値は、ここに書かないこと（server/.env に書く）
-// ・値を変えたら、サーバーを起動し直す（npm run dev は自動で起動し直します）
-// Java でいうと、定数をまとめた Config クラスのようなものです
+// ・設定変更後はサーバーを再起動する（npm run dev は変更を監視する）。
 
 export const AI_CONFIG = {
     /** 1つのAIを何ミリ秒待つか（120000 = 120秒）。過ぎたらあきらめて、グループの次のAIへ */
     timeoutMs: 120_000,
 
     /**
-   * 11/22：送る文章の長さでグループを選び、グループの中のAIを上から順に（1つずつ時間いっぱい）試す。
+   * 送る文章の長さでグループを選び、グループの中のAIを上から順に（1つずつ時間いっぱい）試す。
    * グループの全部がだめなら失敗（ほかのグループには回さない）。1グループは2つまで → 最大 120秒×2 = 240秒。
    * フロント（src/services/api.ts）はそれより長い 250秒 待つので、時間切れでもサーバーが「失敗」を返し、利用回数を戻せる。
    * ・maxChars：このグループに入る文章の長さ（プロンプト全体）。上のグループから順に見て、最初に入るグループを使う
@@ -20,8 +18,6 @@ export const AI_CONFIG = {
    * 将来「素早い／賢い」などを選べるようにするときは、ここにグループを足す
    */
     groups: [
-    // 11/22 測った結果（bench-ai.js、1万文字）：Gemini 3.5 Flash-Lite 6.9秒で成功。
-    //   Gemini 3.8 Flash・3.7 Flash は 503（混雑）か時間切れが多い。NVIDIA の minimax は200文字でも65秒かかる
         { name: "短い", maxChars: 7000, providers: ["Groq", "Gemini"] },
         { name: "長い", maxChars: 30000, providers: ["Gemini", "Gemini Flash"] },
     ],
@@ -43,14 +39,14 @@ export const AI_CONFIG = {
         {
             name: "NVIDIA NIM",
             baseUrl: "https://integrate.api.nvidia.com/v1",
-            model: "minimaxai/minimax-m3.1-flash", // 11/22：遅すぎるので groups から外した（使えるモデルが見つかったら戻す）
+            model: "minimaxai/minimax-m3.1-flash", // 現在のAIグループには含まれない。
             maxChars: 30000,
             apiKeyEnv: "NVIDIA_API_KEY",
         },
         {
             name: "Gemini",
             baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
-            model: "gemini-3.5-flash-lite", // 11/22：3.8 Flash から変更（混雑しにくく速い）
+            model: "gemini-3.5-flash-lite", // 「短い」「長い」の両グループで使用するモデル。
             maxChars: 100000,
             apiKeyEnv: "GEMINI_API_KEY",
         },

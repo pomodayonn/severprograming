@@ -1,5 +1,5 @@
 // NoteManager（Entity Manager／フロントエンド）：ノートを管理する
-// 担当：（11/11）。「保存」ボタンで端末に保存し、SyncManager でアカウントにも送る（手動保存）
+// 「保存」ボタンで端末に保存し、SyncManager でクラウドへ送信する。
 import { Note } from "../beans/Note";
 import { NotePart } from "../beans/NotePart";
 import { Word } from "../beans/Word";
@@ -15,7 +15,7 @@ import type { SuggestionApplier } from "./AiSummaryManager";
 import { parseRich, stringifyRich } from "../lib/rich";
 
 /**
- * SyncManager のうち、NoteManager が使う部分（11/24：ノートの食い違い、UC-018 代替フロー(2)）。
+ * SyncManager のうち、NoteManager が使う部分（ノートの競合、UC-018 代替フロー(2)）。
  * Java の interface と同じで、NoteManager は SyncManager の中身を知らなくても呼べる
  */
 export interface NoteSyncer extends ChangePusher {
@@ -30,7 +30,7 @@ interface NoteSaveResult {
     syncConfirmed: boolean;
 }
 
-/** 食い違ったときに、どちらのノートにするか。mine：この端末の内容で上書き、theirs：別の端末の内容にする */
+/** ノートの競合解決方法。mine：端末の内容で上書き、theirs：別の端末の内容を採用する。 */
 export type ConflictChoice = "mine" | "theirs";
 
 /** 目次の1行（右サイドバー用） */
@@ -77,7 +77,7 @@ export class NoteManager implements SuggestionApplier
     }
 
     /**
-   * 食い違いを解決する（11/24、UC-018 代替フロー(2)）。食い違いの知らせは SyncManager から NoteConflictListener で画面に届く。
+   * 競合を解決する（UC-018 代替フロー(2)）。競合の知らせは SyncManager から NoteConflictListener で画面に届く。
    * ・mine  ：「上書きして保存」。この端末のノートを保存し直して、アカウントに送る
    * ・theirs：「別の端末の内容にする」。アカウントのノートを受け取って、この端末のノートを置き換える（この端末の変更は捨てる）
    * 解決したあとのノートを返す
@@ -183,7 +183,7 @@ export class NoteManager implements SuggestionApplier
                     height: Math.max(target.height, h),
                     text: s.frameType === "word" ? target.text : s.content,
                     words: s.frameType === "word" ? toWords(s.content) : target.words,
-                    // 11/25 夜 バグ修正：文字が書きかわったら、文字ごとの書式は外す（前の書式の位置が、新しい文字とずれるため）。そろえ方は残す
+                    // 文字が書きかわったら、文字ごとの書式は外す（前の書式の位置が、新しい文字とずれるため）。そろえ方は残す
                     style:
                         s.frameType === "word" || s.content === target.text
                             ? target.style
@@ -228,7 +228,7 @@ export class NoteManager implements SuggestionApplier
 
     /**
    * 画面の「保存」ボタン：画面で書いた部品（下書き）でノートの中身を置き換えて保存し、アカウントにも送る。
-   * 11/21 道B：前は画面の形（El）から NotePart に変換していたが、今は画面も NotePart を使うので、そのまま保存する
+   * 画面から受け取った NotePart をそのまま保存する。
    */
     async saveParts(
         studentId: string,

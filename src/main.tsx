@@ -5,7 +5,7 @@ import { AppProvider } from "./state/app";
 import "./index.css";
 import { startUiZoom } from "./lib/uiZoom";
 
-startUiZoom(); // 12/2：画面の広さに合わせて、画面全体の表示の大きさを決める（Mac・Windows どちらでも）
+startUiZoom(); // 画面の広さに合わせて、画面全体の表示の大きさを決める（Mac・Windows どちらでも）
 
 createRoot(document.getElementById("root")!).render(
     <StrictMode>

@@ -1,5 +1,5 @@
 // 単体テスト：moveLayers（いくつか選んだ部品の重なり順をまとめて変える）
-// 選んだ部品どうしの順番は変えずに、いちばん前（最後）か、いちばん後ろ（最初）に動かすことを確かめる
+// 選んだ部品どうしの順番は変えずに、最も前（最後）か、最も後ろ（最初）に動かすことを確かめる
 import { describe, expect, it } from "vitest";
 import { moveLayers } from "../../src/lib/logic";
 import { NotePart } from "../../src/beans/NotePart";

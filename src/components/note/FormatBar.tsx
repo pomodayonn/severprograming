@@ -1,4 +1,4 @@
-// ノートの上の操作のボタン（11/25〜。12/1 に NoteCanvas.tsx から分けた）
+// ノートの部品追加と書式設定に使用する操作ボタン。
 // ・FormatBar：ボタンの行　・Menu：▾ で開く小さなメニュー　・PtBox：文字の大きさ（pt）の欄
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FrameType } from "../../types";
@@ -24,7 +24,7 @@ import { currentPt, editSel, exec, setPt } from "./editing";
 const INK = ["#2a2740", "#cf3f5b", "#2e7d6d", "#2f6fb5", "#d98a1f", "#7b4bb7"];
 const MARK = ["#fff3a3", "#ffd6e0", "#d4f5e3", "#d6e8ff"];
 
-/** 文字の大きさ（pt）の入力欄（11/25 夕）。一覧から選ぶか、数を打って Enter。今カーソルのある所の大きさを出しておく */
+/** 文字の大きさ（pt）の入力欄。一覧から選ぶか、数を打って Enter。今カーソルのある所の大きさを出しておく */
 function PtBox({ disabled }: { disabled: boolean })
 {
     const [v, setV] = useState(""),
@@ -101,7 +101,7 @@ function PtBox({ disabled }: { disabled: boolean })
 }
 
 /**
- * 小さなメニュー（11/25 夜）。ボタンを押すと下に開き、外を押すか、中のボタンを押すと閉じる。
+ * 小さなメニュー。ボタンを押すと下に開き、外を押すか、中のボタンを押すと閉じる。
  * 中のボタンを押しても文字の選択が外れないように、mousedown は止める
  */
 function Menu({
@@ -190,7 +190,7 @@ function Menu({
 }
 
 /**
- * ノートの上の操作のボタン（11/25 夜：4行あったものを1行にまとめた）。よく使うものは並べ、あまり使わないものは ▾・⋯ の中にしまう。
+ * ノートの操作ボタンを1行に配置し、使用頻度の低い操作は ▾・⋯ にまとめる。
  *   ＋置く▾（枠・文字・図形・矢印）｜文字の種類・大きさ（pt）・太字・斜体・下線｜文字の色▾・マーカー▾｜そろえ方▾｜箇条書き・番号｜⋯（書式を消す・複製・前面へ・背面へ・削除・印刷）
  */
 export function FormatBar({

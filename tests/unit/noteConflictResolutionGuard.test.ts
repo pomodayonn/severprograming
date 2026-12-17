@@ -1,4 +1,4 @@
-// P0: 合成データ・fake-indexeddbのみ。実データや外部サービスは使用しない。
+// 合成データ・fake-indexeddbのみ。実データや外部サービスは使用しない。
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {

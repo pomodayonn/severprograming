@@ -1,4 +1,4 @@
-// SYNC-07f-a5b2: 旧直接削除経路の閉鎖。fake-indexeddbの合成データのみ。
+// 旧直接削除経路の閉鎖。fake-indexeddbの合成データのみ。
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
 import * as idb from "../../src/dao/idb";

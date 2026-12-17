@@ -1,21 +1,10 @@
-// アプリ全体の状態：ログイン中の学生・その学生のデータ・いまの画面・保存前のノート・確認ダイアログ
-//
-// 【このファイルで何が起きているか】
-// アプリ全体で共有する「今の状態」を持っている所です。どの画面からでも useApp() で使える。
-// ・account：ログイン中の学生（いなければ null）
-// ・subjects・items・prerequisites・notes・tests・materials：その学生のデータ。Controller（G003:loadSubjects）で Manager から読む
-//   11/21：前は data.subjects・data.tests（localStorage の写し）を画面が読んでいたが、Manager のデータだけを見るようにした。
-//   追加・保存などのあとは reload() で読み直す（写しを手で同じように書き換えることはしない）
-//   11/21 道B：どれも beans（src/beans）のまま持つ。「この科目の学習項目」などは lib/select.ts の関数で探す
-// ・route  ：今どの画面か（例：{ s: "G004", subjectId: "...", itemId: "..." }）
-// ・drafts ：まだ「保存」していないノートの下書き（学習項目IDごとに、ノートの部品 NotePart のリスト）
-// ログインからの流れ
-//   1. ページを開く → getCurrentStudent で、前のログインが続いているか確かめる
-//   2. 続いていれば open()
-//   3. Controller（G003:loadSubjects）で Manager から科目・テスト・資料を読む
-// 11/21（福山）：前の保存場所（localStorage・IndexedDB "runndesu"）からの引っ越しはやめた（チームでデータは消えてよいと決めた）。
-//   残っている前のデータは、ページを開いたときに removeOldData() で消す
-// 12/1：確認の窓・名前を入れる窓の見た目は components/Dialogs.tsx に分けた（出す・閉じるの管理はここのまま）
+// アプリ全体の状態（認証情報、画面遷移、学習データ、未保存のノート、ダイアログ）を管理する。
+// useApp() を通じて各画面から参照する。
+// 学習データは Controller（G003:loadSubjects）経由で取得し、保存後は reload() で再取得する。
+// データモデルは src/beans を使用する。学習項目などの抽出は lib/select.ts を使用する。
+// 起動時に removeOldData() で旧形式の保存データを削除し、getCurrentStudent() で認証状態を確認する。
+// 認証済みの場合は open() で学生のデータを取得する。
+// ダイアログの表示は components/Dialogs.tsx に委譲する。
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Route } from "../types";
 import { rememberRoute, readRememberedRoute, forgetRememberedRoute, restoreRoute } from "../lib/routeResume";
@@ -70,7 +59,7 @@ interface Ctx
     save: (itemId: string) => Promise<NoteSaveOutcome>;
     go: (r: Route) => Promise<void>;
     logout: () => Promise<void>;
-    /** 11/23：ヘッダーの「最新にする」。canRefresh＝同期する設定があるか、refreshing＝受け取っている最中か */
+    /** ヘッダーの「クラウドから更新」。canRefresh＝同期する設定があるか、refreshing＝受け取っている最中か */
     canRefresh: boolean;
     refreshing: boolean;
     refresh: () => Promise<void>;
@@ -120,7 +109,7 @@ export function AppProvider({ children }: { children: ReactNode })
     dRef.current = drafts;
     const wordRatioDraftRef = useRef(wordRatioDrafts);
     wordRatioDraftRef.current = wordRatioDrafts;
-    // 11/23：保存していないノートがあるときは、タブの名前に「●」を付け、タブを閉じる・再読み込みする前にブラウザが確認する
+    // 保存していないノートがあるときは、タブの名前に「●」を付け、タブを閉じる・再読み込みする前にブラウザが確認する
     const dirty = Object.keys(drafts).length > 0;
     useEffect(() =>
     {
@@ -263,7 +252,7 @@ export function AppProvider({ children }: { children: ReactNode })
         };
     }, [open]);
 
-    // 11/24：確認画面は1つずつ出す。開いている間に別の確認（ノートの食い違いの知らせなど）が来たら、閉じてから出す
+    // 確認画面は1つずつ出す。開いている間に別の確認（ノートの競合の知らせなど）が来たら、閉じてから出す
     const dlgQueue = useRef<Promise<unknown>>(Promise.resolve());
     const ask = useCallback((msg: string, buttons: Btn[]) =>
     {
@@ -277,7 +266,7 @@ export function AppProvider({ children }: { children: ReactNode })
             new Promise<string | null>(res => setPop({ title, val: initial, err: "", res })),
         [],
     );
-    // 11/23 バグ修正：Esc で窓を閉じる（入力欄の外にフォーカスがあっても）。確認の窓は「やめる」「キャンセル」がある時だけ、それを選んだことにする
+    // Esc で窓を閉じる（入力欄の外にフォーカスがあっても）。確認の窓は「やめる」「キャンセル」がある時だけ、それを選んだことにする
     useEffect(() =>
     {
         if (!dlg && !pop)
@@ -384,8 +373,8 @@ export function AppProvider({ children }: { children: ReactNode })
     );
 
     /**
-     * ノートの食い違い（11/24、UC-018 代替フロー(2)）。別の端末で、このノートがより新しく保存されていたら、どちらにするか選んでもらう。
-     * 保存したとき・ネットにつながり直したとき・「最新にする」のときなど、SyncManager が見つけたらすぐに知らせてくる（NoteConflictListener）
+     * ノートの競合（UC-018 代替フロー(2)）。別の端末で、このノートがより新しく保存されていたら、どちらにするか選んでもらう。
+     * 保存したとき・ネットにつながり直したとき・「クラウドから更新」のときなど、SyncManager が見つけたらすぐに知らせてくる（NoteConflictListener）
      */
     const asking = useRef(new Set<string>()); // 同じノートの確認を2重に出さない
     const resolveConflict = useCallback(
@@ -482,7 +471,7 @@ export function AppProvider({ children }: { children: ReactNode })
         });
         return () => controller.setNoteConflictListener(null);
     }, [resolveConflict]);
-    // ログインしたとき・ページを開き直したときに、まだ選んでいない食い違いがあれば出す（選ぶ前にタブを閉じたときのため）
+    // ログインしたとき・ページを開き直したときに、まだ選んでいない競合があれば出す（選ぶ前にタブを閉じたときのため）
     useEffect(() =>
     {
         if (account)
@@ -616,7 +605,7 @@ export function AppProvider({ children }: { children: ReactNode })
         [guard, nav],
     );
     /**
-     * ヘッダーの「ログアウト」（11/21：この端末のデータも消せるようにした）
+     * ヘッダーの「ログアウト」（この端末のデータも消せるようにした）
      * 1. 保存していないノートがあれば確認（guard）
      * 2. 「消さずにログアウト」「この端末のデータも消してログアウト」「キャンセル」を選んでもらう
      * 3. 消すときに、アカウントに送れていない変更があれば、もう一度確認してから消す
@@ -683,7 +672,7 @@ export function AppProvider({ children }: { children: ReactNode })
     }, [guard, ask, close]);
 
     /**
-     * ヘッダーの「最新にする」（11/23）。ふだんはページを開き直しても30分は受け取り直さないので、
+     * ヘッダーの「クラウドから更新」。ふだんはページを開き直しても30分は受け取り直さないので、
      * 別の端末で変えた分をすぐ見たいときに押す。保存していないノートがあれば、先に確認する（guard）
      */
     const refresh = useCallback(async () =>
@@ -973,7 +962,7 @@ export function AppProvider({ children }: { children: ReactNode })
         {
             return;
         }
-        const err = nameError(pop.val, "名前"); // 11/23：Manager の checkName と同じルール（絵文字も1文字と数える）
+        const err = nameError(pop.val, "名前"); // Manager の checkName と同じルール（絵文字も1文字と数える）
         if (err)
         {
             return setPop({ ...pop, err });

@@ -1,8 +1,7 @@
 // G008 テスト作成：範囲・種類・問題数を選んで「作成」→ Controller（G008:createWordTest / createEssayTest）
-// 11/23：Tests.tsx から分けた（中身は変えていない）
 //
 // 【共通の流れ】
-// 11/21 道B：テストは beans の Test（questions・attempts）のまま使う。問題は Question、受験は Attempt、解答は Answer。
+// テストは beans の Test（questions・attempts）のまま使う。問題は Question、受験は Attempt、解答は Answer。
 //   画面が問題ID・受験IDを持っているので、Controller には「何番目の問題か」ではなく問題ID・受験IDを渡す
 // どのボタンも Controller → TestManager → TestDAO → 端末に保存（→ Neon）の順に進む
 import { useState } from "react";
@@ -26,7 +25,7 @@ export function TestCreate()
     const online = useOnline();
     const subject = subjects.find(s => s.subjectId === route.subjectId),
         item = itemsOf(items, route.subjectId).find(i => i.itemId === route.itemId);
-    // 11/21：「内容編集」（G007）から戻ったときに選び直さなくてよいように、選んだ範囲・種類・問題数を tmp.g8 に残しておく（同じ学習項目のときだけ使う）
+    // 「内容編集」（G007）から戻ったときに選び直さなくてよいように、選んだ範囲・種類・問題数を tmp.g8 に残しておく（同じ学習項目のときだけ使う）
     const kept = tmp.g8 as G8Choice | undefined,
         k = kept?.itemId === route.itemId ? kept : undefined;
     const [scope, setScope] = useState<"all" | "pick">(k?.scope ?? "all"),

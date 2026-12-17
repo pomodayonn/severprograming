@@ -1,4 +1,4 @@
-// 第29弾: 新規テストグラフ専用の試作契約。現行の同期経路には接続しない。
+// 新規テストグラフ専用の試作契約。現行の同期経路には接続しない。
 import { hasExactKeys, isRecord } from "./rowUtil";
 type Row = Record<string, unknown>;
 export const atomicTestTables = ["test", "question", "attempt", "answer"] as const;

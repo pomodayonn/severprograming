@@ -1,4 +1,4 @@
-// SYNC-07c: fake-indexeddbのみ。実データ・外部サービスを使用しない。
+// fake-indexeddbのみ。実データ・外部サービスを使用しない。
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { openDb, put, get, readPushSnapshot, replaceStudentData, acknowledgeDeletion } from "../../src/dao/idb";

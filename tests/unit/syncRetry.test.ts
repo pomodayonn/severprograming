@@ -1,5 +1,5 @@
 // 単体テスト：同期失敗後の再試行と送信順序
-// SYNC-10 の回帰テスト。
+// 同期の再試行に関する回帰テスト。
 // 実際の Neon や IndexedDB にはアクセスしない。
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -918,7 +918,7 @@ describe("SYNC-11・12：同期時の所有者管理", () =>
     });
 });
 
-// SYNC-14a: 保存済みの入れ子データを使う合成フィクスチャ。
+// 保存済みの入れ子データを使う合成フィクスチャ。
 // fetchはすべてモック化しており、実データ・外部サービスは使用しない。
 // テスト送達のGETは直前のPOST内容を返す模擬クラウド。各ケースで独立させる。
 function testRemoteFixture()
@@ -2121,7 +2121,7 @@ describe("SYNC-14a：送信前の子データ検証", () =>
     });
 });
 
-// SYNC-14b: 端末内の合成データを検証する。実DB・外部サービスは使用しない。
+// 端末内の合成データを検証する。実DB・外部サービスは使用しない。
 describe("SYNC-14b：送信前のルート参照検証", () =>
 {
     function rootSetup()
@@ -2411,7 +2411,7 @@ describe("SYNC-14b：送信前のルート参照検証", () =>
     });
 });
 
-// SYNC-14c: 削除ログはすべて合成データ。fetchもIndexedDBもモック。
+// 削除ログはすべて合成データ。fetchもIndexedDBもモック。
 describe("SYNC-14c：削除ログの事前検証", () =>
 {
     const valid = (): Deletion => ({ table: "subject", key: "deleted-subject", studentId, at: previousSync });
@@ -2522,7 +2522,7 @@ describe("SYNC-14c：削除ログの事前検証", () =>
     });
 });
 
-// SYNC-07b: スナップショット読み取りが失敗したら通信や置換に進まない。
+// スナップショット読み取りが失敗したら通信や置換に進まない。
 describe("SYNC-07b：送信スナップショットの失敗", () =>
 {
     it.each(["pushChanges", "pullAll"] as const)("%s で読取失敗時はデータを保持する", async (method) =>

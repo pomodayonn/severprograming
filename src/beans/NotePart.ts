@@ -1,7 +1,5 @@
 // NotePart（ノート部品）（Entity Bean／フロントエンド）：枠・文字・図形・矢印の1つ分
-// 持つデータはクラス一覧（11/10版）のとおり
-// 【このファイルで何が起きているか】
-// 「ノートの部品1つ（枠・文字・図形・矢印）」のデータを入れておく入れ物（Bean）です。中身を入れるだけで、計算や保存はしません。
+// 「ノートの部品1つ（枠・文字・図形・矢印）」のデータを入れておく入れ物（Bean）である。データを保持し、計算や保存は行わない。
 // ・作る ：Manager（NoteManager）が new NotePart({ ... }) で作る
 // ・しまう：DAO（NoteDAO（ノートと一緒に保存））が端末の IndexedDB に保存する
 // ・送る ：SyncManager が Neon（クラウド）の note_part テーブルに同期する（列の名前は snake_case になる）
@@ -24,7 +22,7 @@ export class NotePart
     noteId: string = "";
     /** 部品の種類 */
     partType: PartType = PartType.FRAME;
-    /** 枠の種類（枠でなければ null。最終一覧が決まるまで文字列） */
+    /** 枠の種類（枠以外の部品は null）。 */
     frameType: string | null = null;
     /** 図形の形（四角・丸）。図形以外はnull */
     shape: ShapeKind | null = null;
@@ -42,7 +40,7 @@ export class NotePart
     text: string = "";
     /** 見出しレベル（0＝見出しでない、1〜3） */
     headingLevel: number = 0;
-    /** 文字の書式（11/25 追加）。文字ごとの太字・色・文字の種類などと、そろえ方を JSON の文字列で入れる。書式がなければ ""。
+    /** 文字の書式。文字ごとの太字・色・文字の種類などと、そろえ方を JSON の文字列で入れる。書式がなければ ""。
    *  形と読み書きは lib/rich.ts。text は今までどおり書式なしの文字なので、AI・単語テスト・検索はそのまま text を使えばよい */
     style: string = "";
     /** 最終更新日時 */

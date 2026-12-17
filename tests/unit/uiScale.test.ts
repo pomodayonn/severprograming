@@ -1,4 +1,4 @@
-// 単体テスト：uiScale（画面の広さから、画面全体の表示の倍率を決める）11/26
+// 単体テスト：uiScale（画面サイズに応じた表示倍率の計算）。
 import { describe, expect, it } from "vitest";
 import { uiScale } from "../../src/lib/logic";
 

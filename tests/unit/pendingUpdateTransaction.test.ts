@@ -1,4 +1,4 @@
-// SYNC-07f-a3: 既存の特殊トランザクションと未送信記録。fake-indexeddbのみ。
+// 既存の特殊トランザクションと未送信記録。fake-indexeddbのみ。
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, get, getAll, editStoredTest, type PendingUpdate, type StoreName } from "../../src/dao/idb";

@@ -1,4 +1,4 @@
-// 第35h弾：未接続のData API RPC通信境界。既存の同期経路を呼ばない。
+// 未接続のData API RPC通信境界。既存の同期経路を呼ばない。
 import type { AtomicSyncSession } from "../boundary/NeonAuthClient";
 import type { AtomicSessionRpc } from "./atomicSessionTransport";
 import { prepareAtomicTestOperation, decodeAtomicTestReceipt, type AtomicTestRequest } from "./atomicTestOperation";

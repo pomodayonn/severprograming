@@ -1,10 +1,9 @@
 // LearningItemManager（Entity Manager／フロントエンド）：学習項目と前提項目（関連図）を管理する
-// 担当：（11/11）。変更はその場で端末に保存し、SyncManager でアカウントにも送る
-// 【このファイルで何が起きているか】
+// 変更は端末に保存し、SyncManager でクラウドへ送信する。
 // 学習項目と前提項目（関連図）の確認係です（Manager）。
 // ・createItem：学習項目を作るとき、空のノート・資料置き場・テスト置き場も一緒に作る
 // ・deleteItem：消すときは、ノート・テスト・資料・前提の関係もまとめて消す（削除の連鎖）
-// ・setPrerequisites：前提項目（つながり）を設定する。「前に学ぶ」「次に学ぶ」の両方を決められる（11/26）。輪になる設定は hasCycle で止める
+// ・setPrerequisites：前提項目（つながり）を設定する。「前に学ぶ」「次に学ぶ」の両方を決められる。輪になる設定は hasCycle で止める
 // どれも最後に sync() で Neon に送る
 import { LearningItem } from "../beans/LearningItem";
 import type { Prerequisite } from "../beans/Prerequisite";
@@ -95,7 +94,7 @@ export class LearningItemManager
    * 前提にできるのは同じ科目の学習項目だけ。自分自身と、一周する関係はだめ
    */
     /**
-   * つながりを設定する（11/26：「次に学ぶ項目」もまとめて決められるようにした）。
+   * 「前に学ぶ項目」と「次に学ぶ項目」のつながりを設定する。
    * prereqItemIds：この項目の前に学ぶ項目。nextItemIds：この項目のあとに学ぶ項目（渡さなければ今のまま）
    */
     async setPrerequisites(itemId: string, prereqItemIds: string[], nextItemIds?: string[]): Promise<void>

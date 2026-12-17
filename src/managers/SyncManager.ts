@@ -1,22 +1,20 @@
 // SyncManager（Entity Manager／フロントエンド）：端末（IndexedDB）とアカウント（Neon）のデータをそろえる
-// 担当：
 // ・Neon の Data API（PostgREST の形）を、ログインの JWT を付けて HTTP で直接呼ぶ（Render のサーバーは通さない）
 // ・どの行を読み書きできるかは、Neon の RLS が JWT の学生IDで決める（db/rls.sql）
 // ・.env に VITE_NEON_DATA_API_URL がなければ何もしない（端末だけで動く）
 // ・資料と文字起こしは端末だけなので、同期しない
 //
-// 【このファイルで何が起きているか】
-// 端末（IndexedDB）とクラウド（Neon）のデータをそろえる係です。
-// ・pullAll（受け取る）：ログインしたとき・「最新にする」を押したとき。Neon から自分のデータを全部もらい、端末のデータをそれに置き換える
+// 端末（IndexedDB）とクラウド（Neon）のデータをそろえる係である。
+// ・pullAll（受け取る）：ログインしたとき・「クラウドから更新」を押したとき。Neon から自分のデータを全部もらい、端末のデータをそれに置き換える
 //     → だから別の端末で作った科目も出てくる
-//     11/23：置き換えは1つのトランザクションでする（途中で止まっても、端末のデータが空にならない）
-// ・pullIfStale（古ければ受け取る）：ページを開き直したとき。前回受け取ってから30分たっていなければ受け取らず、端末のデータをそのまま使う（11/23）
-// ・pushChanges（送る）：保存したとき。前回送った時刻（lastSyncedAt）より新しいものと、消したものだけを送る
+//     置き換えは1つのトランザクションでする（途中で止まっても、端末のデータが空にならない）
+// ・pullIfStale（古ければ受け取る）：ページを開き直したとき。前回受け取ってから30分たっていなければ受け取らず、端末のデータをそのまま使う
+// ・pushChanges（送信）：未送信の変更記録と削除ログに基づいて対象データを送信する。
 //     → 毎回全部を送らないので速い
-// ・ノートの食い違い（11/24、UC-018 代替フロー(2)）：ノートは「アカウントの更新日時（updated_at）が、前回受け取った・送ったときのまま
+// ・ノートの競合（UC-018 代替フロー(2)）：ノートは「アカウントの更新日時（updated_at）が、前回受け取った・送ったときのまま
 //     （noteBases に覚えておく）なら書き換える」という条件付きで送る。書き換わらなければ、別の端末で新しく保存されたということなので、送らずに
-//     「食い違っているノート」（noteConflicts）に入れ、画面に知らせる（NoteConflictListener）。どちらにするかは学生が選ぶ（keepMineNote・takeRemoteNote）
-//     保存したときだけでなく、ネットにつながり直して送ったとき・「最新にする」のときも、見つかったらすぐ知らせる
+//     競合したノートを noteConflicts に記録し、NoteConflictListener で画面に通知する。学生が採用する内容を選択する（keepMineNote・takeRemoteNote）。
+//     保存したときだけでなく、ネットにつながり直して送ったとき・「クラウドから更新」のときも、見つかったらすぐ知らせる
 // Neon の表は「subject_name」のような snake_case、beans は「subjectName」のような camelCase なので、ここで書き換えている。
 // 「自分のデータだけ」に絞るのは Neon の RLS（db/rls.sql）。JWT の中の学生IDを見て、他人の行は返さない
 import { Subject } from "../beans/Subject";
@@ -163,7 +161,6 @@ function isMissingNoteShapeColumn(value: unknown, method: string): boolean
 }
 
 /**
- * SYNC-13：
  * クラウドから受信したデータの主キーと
  * 親子関係の整合性を検証する。
  *
@@ -180,7 +177,7 @@ function validateReceivedGraph(data: Record<string, Row[]>): void
     });
 }
 
-/** SYNC-14c: 削除ログ全件を検証し、通信前に対象パスを確定する。
+/** 削除ログ全件を検証し、通信前に対象パスを確定する。
  * 不正なログは自動修復・削除せず、その回の同期を中止する。
  */
 function prepareOutgoingDeletions(sid: string, logs: Deletion[]): { log: Deletion; path: string }[]
@@ -255,7 +252,7 @@ function prepareOutgoingDeletions(sid: string, logs: Deletion[]): { log: Deletio
     return prepared.sort((a, b) => a.log.at.localeCompare(b.log.at));
 }
 
-/** SYNC-14b: 今回送るルート行と、その親を端末の保存済みデータで検証する。
+/** 今回送るルート行と、その親を端末の保存済みデータで検証する。
  * 親は今回の送信対象でなくてもよいが、同じ学生のものでなければならない。
  */
 function validateOutgoingRoots(
@@ -319,7 +316,7 @@ function validateOutgoingRoots(
     }
 }
 
-/** SYNC-14a: 保存済みの入れ子データを送信前に検証する。
+/** 保存済みの入れ子データを送信前に検証する。
  * 送信時に親IDや所有者を付け直す処理で不整合を隠さない。
  */
 function validateOutgoingChildren(sid: string, notes: Note[], tests: Test[]): void
@@ -445,7 +442,7 @@ export class SyncManager
     private resolvingNote = false;
     private pulling = false;
     private receiving = false;
-    /** ノートの食い違いを知らせる相手（11/24。画面が Controller を通して渡す） */
+    /** ノートの競合を知らせる相手（画面が Controller を通して渡す） */
     private conflictListener: NoteConflictListener | null = null;
 
     constructor(
@@ -602,8 +599,8 @@ export class SyncManager
                 }),
         );
         const nts: Note[] = toNotes(notes, partsBy, wordsBy, sid);
-        // 11/24：食い違ったまま（どちらにするか、まだ選んでいない）ノートは、受け取りで消さずに、この端末の内容を残す。
-        // 覚えておく更新日時も前のままにする（そうしないと、次に保存したときに食い違いに気づけない）
+        // 未解決の競合があるノートは、受信時に置き換えず、端末内の内容を保持する。
+        // 覚えておく更新日時も前のままにする（そうしないと、次に保存したときに競合に気づけない）
         const oldBases = await this.getBases(sid),
             bases: Record<string, string> = {},
             conflicts: string[] = [];
@@ -702,7 +699,7 @@ export class SyncManager
         {
             throw new SyncError("同期中にログイン状態が変更されたため最新化を中止しました");
         }
-        // ---- 端末のこの学生のデータを、受け取った内容に置き換える（11/23：1つのトランザクションで） ----
+        // ---- 端末のこの学生のデータを、受け取った内容に置き換える（1つのトランザクションで） ----
         const t = now();
         const replaced = await replaceStudentData(
             sid,
@@ -725,7 +722,7 @@ export class SyncManager
     }
 
     /**
-   * 前回受け取ってから30分以上たっていれば pullAll する（11/23）。ページを開き直したときに AccountManager から呼ぶ。
+   * 前回受け取ってから30分以上たっていれば pullAll する。ページを開き直したときに AccountManager から呼ぶ。
    * 30分以内なら、端末のデータ（前回受け取った分＋この端末での変更）をそのまま使う
    */
     async pullIfStale(): Promise<void>
@@ -746,7 +743,7 @@ export class SyncManager
         }
     }
 
-    /** 前回受け取った時刻を忘れる（ログアウトのとき）。次にログインしたら、30分以内でも必ず受け取り直す（11/23） */
+    /** 前回受け取った時刻を忘れる（ログアウトのとき）。次にログインしたら、30分以内でも必ず受け取り直す */
     async forgetPull(studentId: string): Promise<void>
     {
         await del("meta", `lastPulledAt:${studentId}`);
@@ -875,14 +872,14 @@ export class SyncManager
         }
     }
 
-    /** ノートの食い違いを知らせる相手を決める（11/24）。null なら知らせない */
+    /** ノートの競合を知らせる相手を決める。null なら知らせない */
     setNoteConflictListener(listener: NoteConflictListener | null): void
     {
         this.conflictListener = listener;
     }
 
     /**
-   * まだどちらにするか選んでいないノートがあれば、知らせ直す（11/24）。
+   * まだどちらにするか選んでいないノートがあれば、知らせ直す。
    * 選ぶ前にタブを閉じた場合などのために、ログインしたとき・ページを開き直したときに画面から呼ぶ
    */
     async notifyPendingConflicts(): Promise<void>
@@ -896,7 +893,7 @@ export class SyncManager
     }
 
     /**
-   * 「上書きして保存」を選んだとき（11/24）。アカウントの今の更新日時を「前回見た日時」にして、食い違いを外す。
+   * 「上書きして保存」を選んだとき。アカウントの今の更新日時を「前回見た日時」にして、競合を外す。
    * このあと NoteManager がノートを保存し直すと、この端末の内容がアカウントに送られる
    */
     async keepMineNote(noteId: string): Promise<void>
@@ -1644,7 +1641,7 @@ export class SyncManager
         await acknowledge(candidates.prerequisites.map(c => c.pending));
 
         // ノート：削除を伴わない場合だけ送信する。クラウドの部品・単語は消さない。
-        // 11/24：別の端末で新しく保存されていたら、送らずに noteConflicts に入れる（UC-018 代替フロー(2)）
+        // 別の端末で新しく保存されていたら、送らずに noteConflicts に入れる（UC-018 代替フロー(2)）
         const bases = await this.getBases(sid),
             found: string[] = [];
         let conflicts = await this.getConflicts(sid);
@@ -1783,7 +1780,7 @@ export class SyncManager
             bases[note.noteId] = savedVersion;
             conflicts = conflicts.filter(x => x !== note.noteId);
         }
-        await this.notify(found); // 11/24：見つかったらすぐ画面に知らせる（残りのテストなどは、このあと続けて送る）
+        await this.notify(found); // 見つかったらすぐ画面に知らせる（残りのテストなどは、このあと続けて送る）
         // テスト：変わったテストは、問題・受験・解答を丸ごと送り直す
         let testBases = snapshot.testSyncBases;
         for (const { row: t, pending } of candidates.tests)
@@ -2632,7 +2629,7 @@ export class SyncManager
         return text ? JSON.parse(text) : null;
     }
 
-    /** 食い違っているノートを、どの学習項目のノートか分かる形にして画面に知らせる（11/24） */
+    /** 競合したノートと対応する学習項目を画面に通知する。 */
     private async notify(noteIds: string[]): Promise<void>
     {
         if (!noteIds.length || !this.conflictListener)
@@ -2680,13 +2677,13 @@ export class SyncManager
         return row.updated_at;
     }
 
-    /** ノートごとの「前回受け取った・送ったときのアカウントの更新日時」（ノートID → 更新日時）（11/24） */
+    /** ノートごとの「前回受け取った・送ったときのアカウントの更新日時」（ノートID → 更新日時） */
     private async getBases(sid: string): Promise<Record<string, string>>
     {
         return { ...((await get<Record<string, string>>("meta", `noteBases:${sid}`)) ?? {}) };
     }
 
-    /** 食い違っていて送れていないノートのID（11/24） */
+    /** 競合により送信できていないノートのID。 */
     private async getConflicts(sid: string): Promise<string[]>
     {
         return (await get<string[]>("meta", `noteConflicts:${sid}`)) ?? [];

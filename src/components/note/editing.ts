@@ -1,11 +1,11 @@
-// ノートの文字の書式を直すための道具（11/25〜。12/1 に NoteCanvas.tsx から分けた）
+// ノートの文字書式を編集する共通処理。
 // ・savedRange：最後に選んでいた文字の範囲（ボタンを押すと選択が外れるので覚えておく）
 // ・exec・setPt・currentPt：ブラウザの書式のコマンドを使って、選んだ文字の書式・大きさを変える
 // ・editors・editSel：書式を「保存の形」（lib/rich.ts）のほうで直す（マーカーを消す・書式を消す・箇条書き）
 // ・charsBefore・selectChars・rangeOfChars：欄の中の「何文字目か」と、画面の位置（Range）を行き来する
 import { clampPt, fromNodes, type Rich } from "../../lib/rich";
 
-/** ノートの中で最後に選んでいた文字の範囲（11/25）。選択肢（select）や色のボタンを押すと選択が外れるので、押す前の範囲を覚えておく */
+/** ノートの中で最後に選んでいた文字の範囲。選択肢（select）や色のボタンを押すと選択が外れるので、押す前の範囲を覚えておく */
 export let savedRange: Range | null = null;
 if (typeof document !== "undefined")
 {
@@ -50,8 +50,8 @@ export function exec(cmd: string, value?: string)
     document.execCommand(cmd, false, value);
     return true;
 }
-/** 選んだ文字の大きさを pt で変える（11/25 夕）。ブラウザのコマンドは 1〜7 の7段階しかないので、
- *  いったん「7」（xxx-large）にしてから、その部分だけ pt に書きかえ、もう一度 onInput を呼ぶ */
+/** 選んだ文字の大きさを pt で変える。ブラウザのコマンドは 1〜7 の7段階しかないので、
+ *  いったん「7」（xxx-large）にしてから、その部分だけ pt に書き換え、もう一度 onInput を呼ぶ */
 export function setPt(pt: number)
 {
     if (!exec("fontSize", "7"))
@@ -87,7 +87,7 @@ export function currentPt(): number | null
     return clampPt(parseFloat(getComputedStyle(el).fontSize) * 0.75) ?? null;
 }
 
-/** 書式つきの欄ごとの「選んだ範囲の書式を直す」関数（11/25 夕） */
+/** 書式つきの欄ごとの「選んだ範囲の書式を直す」関数 */
 type EditFn = (text: string, rich: Rich, a: number, b: number) => { text?: string; rich: Rich; sel?: [number, number] };
 export const editors = new WeakMap<HTMLElement, (fn: EditFn) => void>();
 /** 欄の先頭から、その位置までの文字数（text の何文字目か）。lib/rich.ts の fromNodes と同じ数え方 */

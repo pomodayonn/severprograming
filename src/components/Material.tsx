@@ -1,13 +1,8 @@
-// G005 資料表示画面 / G006 文字起こし修正画面
-// 11/21（福山）：資料の中身の読み書き・削除を Controller → MaterialManager 経由にした（前は services/db.ts を直接さわっていた）
-// 【このファイルで何が起きているか】
-// 資料表示画面（G005）と、文字起こし修正画面（G006）です。
-// ・useMaterialContent：資料の中身を Controller（getContent）から受け取り、画像・PDF なら表示用の URL を作る
-// ・Viewer ：中身の種類（文字・PDF・画像）に合わせて表示する
-// ・G005 の「削除」→ Controller（G005:deleteMaterial）→ MaterialManager.delete
-// ・G006 では「元の文字→直した文字」の形の指示で、文字起こしの文字をまとめて置き換えられる。「確定」→ Controller（G006:correctTranscript）
-// 11/21 道B：資料は beans の Material のまま使う（materialId・fileName・fileType・sourceMaterialId）
-// 11/24：G005 にも「資料と並べる」タブ。同じ学習項目のほかの資料を選んで、右に並べて見られる
+// 資料表示画面（G005）と文字起こし修正画面（G006）。
+// 資料の取得・更新・削除は Controller 経由で行う。
+// useMaterialContent は資料の内容を取得し、Viewer は形式に応じて表示する。
+// 文字起こし修正では指定した文字列を置換し、確定時に保存する。
+// 同じ学習項目の資料を並べて表示できる。
 import { useEffect, useState } from "react";
 import { useApp } from "../state/app";
 import { controller } from "../controller/Controller";
@@ -174,14 +169,14 @@ export function MaterialView()
         <Shell
             center={(
                 <>
-                    {/* 11/24：上のタブはスクロールしても上に残す（.ctop。学習画面と同じ） */}
+                    {/* 上のタブはスクロールしても上に残す（.ctop。学習画面と同じ） */}
                     <div className="ctop">
                         <Tabs tabs={VMODES} value={mode} onChange={setMode}>
                             <span className="sp" />
                             <span className="fname">{m.fileName}</span>
                         </Tabs>
                     </div>
-                    {/* 11/24：右の資料は .sidepin で包み、スクロールしても付いてくるようにした（長い資料は欄の中でスクロール） */}
+                    {/* 右の資料は .sidepin で包み、スクロールしても付いてくるようにした（長い資料は欄の中でスクロール） */}
                     {mode === "side" ? (
                         <div className="two">
                             {main}
@@ -210,7 +205,7 @@ export function MaterialView()
                     ) : (
                         main
                     )}
-                    {/* 11/24：「修正」「削除」「戻る」はスクロールしても下に残す（.stick）。「削除」は「修正」の右隣 */}
+                    {/* 「修正」「削除」「戻る」はスクロールしても下に残す（.stick）。「削除」は「修正」の右隣 */}
                     <div className="bar2 stick">
                         <span className="row">
                             {m.fileType === "transcript" && (
@@ -271,7 +266,7 @@ export function TranscriptEdit()
         setMsg(`${n}か所を置換しました`);
         setIns("");
     };
-    // 11/24：「元の資料」「文字起こし」の欄は、画面の下まで使って表示する（cls="tedit"。index.css の .tedit）
+    // 「元の資料」「文字起こし」の欄は、画面の下まで使って表示する（cls="tedit"。index.css の .tedit）
     return (
         <Shell
             cls="tedit"

@@ -1,11 +1,11 @@
-// ノートの中の検索（11/25〜。12/1 に NoteCanvas.tsx から分けた）
+// ノート内の検索操作。
 import { useEffect, useState } from "react";
 import type { NotePart } from "../../beans/NotePart";
 import { findInParts, type FindHit } from "../../lib/logic";
 import { rangeOfChars } from "./editing";
 
 /**
- * ノートの中の検索（11/25 夜）。Ctrl＋F か「検索」で開く。Enter で次、Shift＋Enter で前、Esc で閉じる。
+ * ノートの中の検索。Ctrl＋F か「検索」で開く。Enter で次、Shift＋Enter で前、Esc で閉じる。
  * 見つけた部品を選んで、見える所までスクロールし、文字の所に黄色い印を付ける（印は CSS Custom Highlight。使えないブラウザでは部品の枠だけ）
  */
 export function FindBar({

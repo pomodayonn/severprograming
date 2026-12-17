@@ -1,4 +1,4 @@
-// 第35d弾：保存済み要求の再送接続試作。製品のSyncManagerからは呼ばない。
+// 保存済み要求の再送接続試作。製品のSyncManagerからは呼ばない。
 import {
     loadAtomicTestJournal,
     acknowledgeAtomicTestJournal,
@@ -95,7 +95,7 @@ export async function replayStagedAtomicTest(
     );
 }
 
-/** 第35g2b弾：期限切れ・応答不明の明示的な照会専用入口（未接続）。
+/** 期限切れ・応答不明の明示的な照会専用入口（未接続）。
  * 時刻に依存せず、保存済みの同一要求で照会するだけ。欠落を未実行と断定しない。
  * 書込みRPC・操作登録・自動再送・旧経路へのフォールバックは行わない。
  * 真正な照会応答・全10表検証済み原本は世代固定アダプターの契約とする。
@@ -162,7 +162,7 @@ export function replayStagedAtomicTestExclusive(sid: string, tid: string, transp
     return withSyncExclusive(() => replayStagedAtomicTest(sid, tid, transport));
 }
 
-/** 第35e2弾：新規createの初回検査・登録・再送を共通ロックで囲む未接続の入口。
+/** 新規createの初回検査・登録・再送を共通ロックで囲む未接続の入口。
  * transportは真正な認証済み・全10表検証済みの単一スナップショットを返すこと。
  * 他所有者の不可視行・他端末の競合・セッション切替とackの排他・保持期限は別工程。
  * 保存済みcreateは不存在検査をやり直さず、元の操作ID・要求のみを再送する。
@@ -255,7 +255,7 @@ export function createOrReplayAtomicTestExclusive(
     });
 }
 
-/** 第35e3弾：既存updateの初回検査・登録・再送の連続排他（製品未接続）。
+/** 既存updateの初回検査・登録・再送の連続排他（製品未接続）。
  * 真正な認証済み単一スナップショット、全10表検査、操作ID保持期限、セッション切替とackの排他は呼出側/後続工程。
  * 保存済みupdateでは初回の遠隔基準照合を繰り返さない。送達済みかもしれないため、同じ要求だけ再送する。
  */

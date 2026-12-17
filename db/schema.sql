@@ -1,5 +1,4 @@
--- るんです。テーブル定義（Neon / PostgreSQL）
--- 担当：
+-- るんです。のテーブル定義（Neon / PostgreSQL）
 -- 新規DB専用：空のアプリ用スキーマで schema.sql → rls.sql の順に実行する
 -- 既存DBでは実行しない。001_owner_integrity.sql は既存本番用の一回限りの移行記録。
 --
@@ -92,7 +91,7 @@ CREATE TABLE note_part (
   color         text,
   text          text NOT NULL DEFAULT '',
   heading_level integer NOT NULL DEFAULT 0 CHECK (heading_level BETWEEN 0 AND 3),
-  style         text NOT NULL DEFAULT '',  -- 11/25：文字の書式（JSON。形は src/lib/rich.ts）。書式がなければ ''
+  style         text NOT NULL DEFAULT '',  -- 文字の書式（JSON。形は src/lib/rich.ts）。書式がなければ ''
   updated_at    timestamptz NOT NULL DEFAULT now(),
   CHECK (part_type = 'FRAME' OR frame_type IS NULL)
 );

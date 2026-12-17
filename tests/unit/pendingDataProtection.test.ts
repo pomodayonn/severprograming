@@ -1,4 +1,4 @@
-// P0: fake-indexeddbの合成データのみ。実環境のDBには接続しない。
+// fake-indexeddbの合成データのみ。実環境のDBには接続しない。
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
 import {

@@ -1,22 +1,7 @@
-// Controller（Controller／フロントエンド）：画面のボタン操作を受け取り、担当の Manager に仕事を渡す。
-// イベントIDは外部設計書のイベント一覧表のとおり。W2 で画面を1つずつ handleRequest 経由に置き換えていく。
-//
-// 【このファイルで何が起きているか】
-// 画面とプログラムの中身をつなぐ「受付」です（Controller）。どの画面のボタンも、まずここに来る。
-// 流れ（例：科目の追加）
-//   画面（SubjectList.tsx）が controller.handleRequest("G003", "addSubject", { studentId, name: "数学" }) を呼ぶ
-//   → 下の switch で "G003:addSubject" を見つける
-//   → 担当の SubjectManager.createSubject に仕事を渡す
-//   → 結果を { data } で、エラーなら { error: "画面に出す文" } で画面に返す
-// 画面は Manager や DAO を直接さわらず、必ずここを通る（設計書の「画面 → Controller → Manager → DAO」）。
-//
-// 11/21 リファクタリング：params（画面から渡すもの）の形を、イベントごとに RequestParams で決めた。
-//   前はすべて文字列だったので、配列は JSON にしたりカンマでつないだり、数は String() で文字にしたりしていた。
-//   いまは配列・数・true/false をそのまま渡せて、イベントIDや名前を打ち間違えると型チェック（npm run build）で分かる。
-//   Java でいうと、メソッドの引数に型を書いておくのと同じ
-// 11/21 道B：画面も beans（Subject・LearningItem・Note・NotePart・Test・Question・Attempt・Material・Suggestion）をそのまま使うようにした。
-//   前は「画面用の形」と「保存用の形（beans）」が別々にあり、ここで行き来のたびに変換していた（toScreenTest・toElements など）。
-//   今は Manager が返した beans をそのまま画面に返す。画面が問題ID・受験IDを持っているので、探し直しもしない
+// 画面のイベントを受け取り、対応する Manager に処理を委譲する。
+// イベントIDと引数の型は RequestParams で定義する。
+// 画面から handleRequest() を呼び出し、処理結果またはエラーメッセージを受け取る。
+// Manager が返すデータモデル（src/beans）は変換せず画面へ返す。
 import type { FrameType, Screen } from "../types";
 import type { Student } from "../beans/Student";
 import { ApiError, errorText } from "../services/api";
@@ -60,7 +45,7 @@ export interface ControllerResult
     next?: Screen;
     student?: Student | null;
     error?: string;
-    /** 12/16：error の種類（画面が文ではなく種類で見分けたいときだけ。今は確認コードのエラー） */
+    /** error の種類（画面が文ではなく種類で見分けたいときだけ。今は確認コードのエラー） */
     errorKind?: AuthErrorKind;
     data?: unknown;
 }
@@ -124,7 +109,7 @@ type RequestParams = {
     "G005:deleteMaterial": { materialId: string; withTranscript: boolean };
     "G006:correctTranscript": { materialId: string; text: string };
     "G004:saveNote": { studentId: string; itemId: string; parts: readonly NotePart[]; wordTermRatio?: number };
-    "G004:resolveNoteConflict": { studentId: string; itemId: string; choice: ConflictChoice }; // 11/24：外部設計書に追加が必要（ノートの食い違い）
+    "G004:resolveNoteConflict": { studentId: string; itemId: string; choice: ConflictChoice }; // ノートの競合解決
     "G007:summarize": {
         studentId: string;
         itemId: string;
@@ -154,7 +139,7 @@ type RequestParams = {
     // ログアウトはヘッダーのボタンなので、どの画面からでも。clearLocal：この端末のデータも消すか、force：送れていない変更があっても消すか
     [S in Screen as `${S}:logoutButton`]: LogoutParams;
 } & {
-    // 「最新にする」もヘッダーのボタンなので、どの画面からでも（11/23）
+    // 「クラウドから更新」もヘッダーのボタンなので、どの画面からでも
     [S in Screen as `${S}:refreshButton`]: NoParams;
 } & {
     // 保存済みデータの同期を再試行する。
@@ -191,11 +176,11 @@ export class Controller
     );
 
     readonly subjectManager = new SubjectManager(this.subjectDAO, this.itemManager, this.syncManager);
-    readonly materialManager = new MaterialManager(this.materialDAO); // 11/21（福山）：資料と文字起こし
+    readonly materialManager = new MaterialManager(this.materialDAO); // 資料と文字起こし
 
     constructor()
     {
-        // 11/17：オフラインから戻ったら、その間に保存した分をアカウント（Neon）に送る
+        // オフラインから戻ったら、その間に保存した分をアカウント（Neon）に送る
         if (typeof window !== "undefined")
         {
             window.addEventListener("online", () =>
@@ -207,8 +192,8 @@ export class Controller
     }
 
     /**
-     * ノートの食い違いを知らせてもらう係を登録する（11/24、UC-018 代替フロー(2)）。Java の addActionListener と同じ考え方。
-     * 保存したとき・ネットにつながり直したとき・「最新にする」のときなど、アカウントに送って食い違いが見つかるたびに呼ばれる
+     * ノートの競合を知らせてもらう係を登録する（UC-018 代替フロー(2)）。Java の addActionListener と同じ考え方。
+     * 保存したとき・ネットにつながり直したとき・「クラウドから更新」のときなど、アカウントに送って競合が見つかるたびに呼ばれる
      */
     setNoteConflictListener(listener: NoteConflictListener | null): void
     {
@@ -262,7 +247,7 @@ export class Controller
                     await this.accountManager.resetPassword(mail, code, pass, passConfirm);
                     return {};
                 }
-                case "G001:googleLogin": // 外部設計書に追加が必要（Google でログイン）
+                case "G001:googleLogin": // Google でログイン
                 case "G002:googleLogin":
                     await this.accountManager.loginWithGoogle(); // ページが Google に移動する
                     return {};
@@ -271,7 +256,7 @@ export class Controller
                     const { mail, pass, passConfirm } = p("G002:frastloginbutton");
                     return { next: "G003", student: await this.accountManager.register(mail, pass, passConfirm) };
                 }
-                case "G002:back": // 外部設計書に追加が必要（ログインへ戻る）
+                case "G002:back": // ログイン画面に戻る
                     return { next: "G001" };
                 // ---- G003 科目一覧画面 ----
                 case "G003:addSubject": {
@@ -309,7 +294,7 @@ export class Controller
                     await this.itemManager.setPrerequisites(itemId, prereqIds, nextIds);
                     return {};
                 }
-                // ---- G004 学習画面（資料）・G005 資料表示・G006 文字起こし修正（11/21 福山：MaterialManager） ----
+                // ---- G004 学習画面（資料）・G005 資料表示・G006 文字起こし修正（MaterialManager） ----
                 case "G004:uploadMaterial": {
                     // 「＋ 資料の追加」：ファイルは extra.file。保存した資料を返す（文字起こしは続けて G004:transcribe）
                     if (!extra.file)
@@ -349,10 +334,10 @@ export class Controller
                     // ノートの「保存」（未保存のまま画面を移るときの「保存して移る」も）。parts は下書きの部品
                     const { studentId, itemId, parts, wordTermRatio } = p("G004:saveNote");
                     const result = await this.noteManager.saveParts(studentId, itemId, parts, wordTermRatio);
-                    return { data: result }; // 11/24：別の端末と食い違っていたら、送ったときに NoteConflictListener で画面に知らせが来る
+                    return { data: result }; // 送信時にノートの競合を検出した場合は NoteConflictListener で画面に通知する。
                 }
                 case "G004:resolveNoteConflict": {
-                    // 11/24：食い違ったときに選んだ方にする（mine：上書きして保存、theirs：別の端末の内容にする）
+                    // 競合時に選択した内容を反映する（mine：上書きして保存、theirs：別の端末の内容にする）。
                     const { studentId, itemId, choice } = p("G004:resolveNoteConflict");
                     await this.noteManager.resolveConflict(itemId, studentId, choice);
                     return {};
@@ -441,7 +426,7 @@ export class Controller
                 }
                 // ---- G011 テスト一覧 ----
                 case "G011:deleteTest": {
-                    // 削除（11/23）。選んだテストを、問題・受験・解答ごと消す（まとめて消すときは複数）
+                    // 削除。選んだテストを、問題・受験・解答ごと消す（まとめて消すときは複数）
                     await this.testManager.deleteTests(p("G011:deleteTest").testIds);
                     return {};
                 }
@@ -451,7 +436,7 @@ export class Controller
             }
             // ---- ログアウト（ヘッダーのボタンなので、どの画面からでも） ----
             // 送れていない変更があって消すのを止めたときは、ログアウトせずに data で unsent を返す（画面が確認を出す）
-            // ---- 最新にする（ヘッダーのボタン。11/23）：30分たっていなくても、アカウントのデータを受け取り直す ----
+            // ---- クラウドから更新：前回の受信から30分以内でも同期する ----
             if (eventId === "refreshButton")
             {
                 await this.accountManager.refresh();
@@ -488,7 +473,7 @@ export class Controller
             if (!(e instanceof AppError))
             {
                 console.error(`[Controller] ${key} で思いがけないエラー:`, e);
-            } // 11/23：原因を追えるように中身を残す
+            } // 原因を追えるように中身を残す
             if (e instanceof AppError)
             {
                 return e.kind ? { error: e.message, errorKind: e.kind } : { error: e.message };

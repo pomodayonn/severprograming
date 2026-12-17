@@ -1,4 +1,4 @@
-// SYNC-07f-b2c: 合成snapshotのみ。送信・IndexedDB書込み・実DB接続なし。
+// 合成snapshotのみ。送信・IndexedDB書込み・実DB接続なし。
 import { describe, expect, it } from "vitest";
 import { TestType } from "../../src/enums/TestType";
 import {

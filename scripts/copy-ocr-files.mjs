@@ -1,6 +1,5 @@
 // 文字起こし（src/services/ocr.ts）で使うファイルを、node_modules から public/ocr/ に写す
 //
-// 【このファイルで何が起きているか】
 // tesseract.js と PDF.js は、動くときに「本体のプログラム」「日本語の学習データ」などを別のファイルとして読みに行く。
 // それらを jsDelivr（外部の配信サービス）から取ると学校のネットワークでブロックされることがあるので、
 // 自分のサイト（Render の Static Site や、学校のサーバー）から配れるように public/ocr/ に置く。

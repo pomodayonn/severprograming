@@ -1,4 +1,4 @@
-// 第35b弾: RPCの受信原本からのみ作る完全遠隔基準。認証・通信は呼出側の責務。
+// RPCの受信原本からのみ作る完全遠隔基準。認証・通信は呼出側の責務。
 import { decodeAtomicSnapshot } from "./atomicSnapshot";
 import { atomicTestTables, type AtomicTestCreate } from "./atomicTestCreate";
 import { validateAtomicTestUpdate } from "./atomicTestUpdate";

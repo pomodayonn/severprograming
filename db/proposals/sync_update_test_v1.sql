@@ -1,5 +1,5 @@
--- 第30弾: 既存テストの完全基準付き条件更新（試作のみ、未適用）。
--- 第29弾と同じグラフ検証。全行の基準本文・updated_atを比較する。
+-- 既存テストの完全基準付き条件更新（試作のみ、未適用）。
+-- 新規テスト保存と同じグラフ検証を行う。全行の基準本文・updated_atを比較する。
 -- 公開禁止。既存同期経路、復旧ブランチ、本番DBには接続しない。
 BEGIN;
 CREATE FUNCTION public.sync_update_test_v1(expected jsonb, desired jsonb)
