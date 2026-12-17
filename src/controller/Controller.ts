@@ -247,7 +247,7 @@ export class Controller
                     await this.accountManager.resetPassword(mail, code, pass, passConfirm);
                     return {};
                 }
-                case "G001:googleLogin": // 外部設計書に追加が必要（Google でログイン）
+                case "G001:googleLogin": // Google でログイン
                 case "G002:googleLogin":
                     await this.accountManager.loginWithGoogle(); // ページが Google に移動する
                     return {};
@@ -256,7 +256,7 @@ export class Controller
                     const { mail, pass, passConfirm } = p("G002:frastloginbutton");
                     return { next: "G003", student: await this.accountManager.register(mail, pass, passConfirm) };
                 }
-                case "G002:back": // 外部設計書に追加が必要（ログインへ戻る）
+                case "G002:back": // ログイン画面に戻る
                     return { next: "G001" };
                 // ---- G003 科目一覧画面 ----
                 case "G003:addSubject": {
@@ -334,10 +334,10 @@ export class Controller
                     // ノートの「保存」（未保存のまま画面を移るときの「保存して移る」も）。parts は下書きの部品
                     const { studentId, itemId, parts, wordTermRatio } = p("G004:saveNote");
                     const result = await this.noteManager.saveParts(studentId, itemId, parts, wordTermRatio);
-                    return { data: result }; // 別の端末と食い違っていたら、送ったときに NoteConflictListener で画面に知らせが来る
+                    return { data: result }; // 送信時にノートの競合を検出した場合は NoteConflictListener で画面に通知する。
                 }
                 case "G004:resolveNoteConflict": {
-                    // 食い違ったときに選んだ方にする（mine：上書きして保存、theirs：別の端末の内容にする）
+                    // 競合時に選択した内容を反映する（mine：上書きして保存、theirs：別の端末の内容にする）。
                     const { studentId, itemId, choice } = p("G004:resolveNoteConflict");
                     await this.noteManager.resolveConflict(itemId, studentId, choice);
                     return {};
@@ -436,7 +436,7 @@ export class Controller
             }
             // ---- ログアウト（ヘッダーのボタンなので、どの画面からでも） ----
             // 送れていない変更があって消すのを止めたときは、ログアウトせずに data で unsent を返す（画面が確認を出す）
-            // ---- 最新にする（ヘッダーのボタン。11/23）：30分たっていなくても、アカウントのデータを受け取り直す ----
+            // ---- クラウドから更新：前回の受信から30分以内でも同期する ----
             if (eventId === "refreshButton")
             {
                 await this.accountManager.refresh();

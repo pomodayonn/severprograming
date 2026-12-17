@@ -1,10 +1,9 @@
 // config.js：サーバーの設定（チームで共有する値）
 //
-// AI の待つ時間・使うモデル・文字数の上限など、「秘密ではないけど、みんなで決める値」をここにまとめています。
-// このファイルは GitHub に上げるので、変えたらコミットすれば全員（と Render）に反映されます。
+// AIの待機時間、使用モデル、文字数上限などの共有設定を定義する。
+// 設定変更は Git で管理する。共有環境への反映にはデプロイが必要である。
 // ・APIキーや DATABASE_URL などの秘密の値は、ここに書かないこと（server/.env に書く）
-// ・値を変えたら、サーバーを起動し直す（npm run dev は自動で起動し直します）
-// Java でいうと、定数をまとめた Config クラスのようなものです
+// ・設定変更後はサーバーを再起動する（npm run dev は変更を監視する）。
 
 export const AI_CONFIG = {
     /** 1つのAIを何ミリ秒待つか（120000 = 120秒）。過ぎたらあきらめて、グループの次のAIへ */
@@ -47,7 +46,7 @@ export const AI_CONFIG = {
         {
             name: "Gemini",
             baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
-            model: "gemini-3.5-flash-lite", // Gemini グループの使用モデル。
+            model: "gemini-3.5-flash-lite", // 「短い」「長い」の両グループで使用するモデル。
             maxChars: 100000,
             apiKeyEnv: "GEMINI_API_KEY",
         },

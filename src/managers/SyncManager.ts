@@ -13,7 +13,7 @@
 //     → 毎回全部を送らないので速い
 // ・ノートの競合（UC-018 代替フロー(2)）：ノートは「アカウントの更新日時（updated_at）が、前回受け取った・送ったときのまま
 //     （noteBases に覚えておく）なら書き換える」という条件付きで送る。書き換わらなければ、別の端末で新しく保存されたということなので、送らずに
-//     「食い違っているノート」（noteConflicts）に入れ、画面に知らせる（NoteConflictListener）。どちらにするかは学生が選ぶ（keepMineNote・takeRemoteNote）
+//     競合したノートを noteConflicts に記録し、NoteConflictListener で画面に通知する。学生が採用する内容を選択する（keepMineNote・takeRemoteNote）。
 //     保存したときだけでなく、ネットにつながり直して送ったとき・「クラウドから更新」のときも、見つかったらすぐ知らせる
 // Neon の表は「subject_name」のような snake_case、beans は「subjectName」のような camelCase なので、ここで書き換えている。
 // 「自分のデータだけ」に絞るのは Neon の RLS（db/rls.sql）。JWT の中の学生IDを見て、他人の行は返さない
@@ -161,7 +161,6 @@ function isMissingNoteShapeColumn(value: unknown, method: string): boolean
 }
 
 /**
- *
  * クラウドから受信したデータの主キーと
  * 親子関係の整合性を検証する。
  *
@@ -600,7 +599,7 @@ export class SyncManager
                 }),
         );
         const nts: Note[] = toNotes(notes, partsBy, wordsBy, sid);
-        // 食い違ったまま（どちらにするか、まだ選んでいない）ノートは、受け取りで消さずに、この端末の内容を残す。
+        // 未解決の競合があるノートは、受信時に置き換えず、端末内の内容を保持する。
         // 覚えておく更新日時も前のままにする（そうしないと、次に保存したときに競合に気づけない）
         const oldBases = await this.getBases(sid),
             bases: Record<string, string> = {},
@@ -2630,7 +2629,7 @@ export class SyncManager
         return text ? JSON.parse(text) : null;
     }
 
-    /** 食い違っているノートを、どの学習項目のノートか分かる形にして画面に知らせる */
+    /** 競合したノートと対応する学習項目を画面に通知する。 */
     private async notify(noteIds: string[]): Promise<void>
     {
         if (!noteIds.length || !this.conflictListener)
@@ -2684,7 +2683,7 @@ export class SyncManager
         return { ...((await get<Record<string, string>>("meta", `noteBases:${sid}`)) ?? {}) };
     }
 
-    /** 食い違っていて送れていないノートのID */
+    /** 競合により送信できていないノートのID。 */
     private async getConflicts(sid: string): Promise<string[]>
     {
         return (await get<string[]>("meta", `noteConflicts:${sid}`)) ?? [];

@@ -1,4 +1,4 @@
-// 第35f3弾：未接続の試行寿命管理。SDK固有の通知APIを仮定しない。
+// 未接続の試行寿命管理。SDK固有の通知APIを仮定しない。
 import type { AtomicSyncSession, NeonAuthClient } from "../boundary/NeonAuthClient";
 import { createSessionBoundAtomicTransport, type AtomicSessionRpc } from "./atomicSessionTransport";
 import type { AtomicTestReplayTransport } from "./atomicTestReplay";

@@ -1,4 +1,4 @@
-// 書式つきで書ける欄（11/25〜。12/1 に NoteCanvas.tsx から分けた）
+// 書式付きテキストの表示と編集。
 import { memo, useEffect, useLayoutEffect, useRef } from "react";
 import type { NotePart } from "../../beans/NotePart";
 import { continueList, fromNodes, parseRich, stringifyRich, toHtml } from "../../lib/rich";

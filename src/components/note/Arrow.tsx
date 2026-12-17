@@ -1,4 +1,4 @@
-// 矢印の部品の中身（11/25〜。12/1 に NoteCanvas.tsx から分けた）
+// 矢印部品の表示と操作。
 import type { NotePart } from "../../beans/NotePart";
 import { ARROW_W, arrowPoints, arrowStyleOf } from "../../lib/logic";
 import type { Handlers } from "./types";

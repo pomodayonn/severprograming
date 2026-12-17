@@ -227,7 +227,7 @@ describe("NeonAuthClient.requestReset", () =>
         expect(await c.requestReset("a@example.com")).toEqual({ ok: true });
         expect(emailOtp).toHaveBeenCalledWith({ email: "a@example.com" });
     });
-    // 登録されていないメールでも Neon は 200 を返す。エラーが返るのは設定の異常などなので、成功扱いにしない（12/16 レビュー）
+    // 未登録のメールアドレスに対する成功応答と、設定異常などのエラー応答を区別する。
     it("403（例外で返る）→ resetFailed", async () =>
     {
         const c = requestWith(throwing(apiError(403, "INVALID_ORIGIN")));

@@ -1,4 +1,4 @@
-// 学習画面（G004）の下のボタンの行（12/1 に Study.tsx から分けた。見た目と動きは前と同じ）
+// 学習画面（G004）の下部に配置する操作ボタン。
 // 保存・元に戻す・やり直す・資料・AIでノートを整理・テスト一覧・テスト作成
 import { useState } from "react";
 import type { Material } from "../../beans/Material";

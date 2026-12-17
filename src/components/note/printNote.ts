@@ -45,7 +45,7 @@ h1.ptitle{font:700 15px "Zen Maru Gothic",sans-serif;margin:0 0 6px}
         {
             return;
         }
-        // 印刷が終わったら iframe を消して、キーボードの操作（Esc・Ctrl＋Z など）がアプリに戻るようにする（11/25 夜 バグ修正）
+        // 印刷後に iframe を削除し、キーボード操作をアプリに戻す。
         const prev = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         let gone = false;
         const done = () =>

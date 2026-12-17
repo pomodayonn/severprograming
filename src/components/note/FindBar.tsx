@@ -1,4 +1,4 @@
-// ノートの中の検索（11/25〜。12/1 に NoteCanvas.tsx から分けた）
+// ノート内の検索操作。
 import { useEffect, useState } from "react";
 import type { NotePart } from "../../beans/NotePart";
 import { findInParts, type FindHit } from "../../lib/logic";

@@ -1,4 +1,4 @@
-// 第35h弾：受信原本を維持し、既存の全10表グラフ検査と完全テスト基準を通す。
+// 受信原本を維持し、既存の全10表グラフ検査と完全テスト基準を通す。
 import { decodeAtomicSnapshot } from "./atomicSnapshot";
 import { validateReceivedGraphRows } from "./receivedGraph";
 import { collectAtomicTestBaselines } from "./atomicTestBaseline";

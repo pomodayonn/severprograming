@@ -191,7 +191,7 @@ export function LinkDialog({ item, items, prerequisites, onClose, onSave }: Prop
     );
 }
 
-/** 一覧の1行：学習項目の名前と、「前」「次」のボタン（12/1 に LinkDialog から分けた。見た目と動きは前と同じ） */
+/** 学習項目の名前と「前」「次」のボタンを一覧の1行に表示する。 */
 function LinkRow({
     name,
     current,

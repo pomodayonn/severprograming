@@ -1,4 +1,4 @@
-// ノートの部品1つ（枠・文字・図形・矢印）を描く（12/1 に NoteCanvas.tsx から分けた）
+// ノート部品（枠・文字・図形・矢印）の表示。
 // 1つの部品を動かしても、ほかの部品は描き直さない（memo）。中の文字を変えたら h.upd で知らせる
 import { memo, useRef } from "react";
 import type { FrameType } from "../../types";

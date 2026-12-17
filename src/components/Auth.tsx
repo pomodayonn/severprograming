@@ -2,7 +2,7 @@
 // 認証操作は Controller → AccountManager → NeonAuthClient → Neon Auth の順に委譲する。
 // 認証成功時は科目一覧（G003）へ遷移し、失敗時はエラーメッセージを表示する。
 // Google ログインは外部認証画面へ遷移し、復帰時に認証状態を確認する。
-// パスワード再設定画面（G012）は、メールアドレス入力、確認コード（OTP）の確認、新しいパスワード設定の順に表示する。Controller には G001 のイベントとして渡す。
+// G001 内のパスワード再設定では、メールアドレス入力、確認コード（OTP）の確認、新しいパスワード設定の順に表示する。Controller には G001 のイベントとして渡す。
 // 確認コードの不一致・期限切れ・試行回数超過時はエラーを表示し、再送を案内する。
 import { useEffect, useState } from "react";
 import { Mascot } from "./Mascot";

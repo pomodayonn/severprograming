@@ -1,4 +1,4 @@
-// 第35g1弾：端末側の保守的な試作上限。サーバーのreceipt保持期限を表す値ではない。
+// 端末側の保守的な試作上限。サーバーのreceipt保持期限を表す値ではない。
 export const ATOMIC_OPERATION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 export function isAtomicOperationTimestamp(value: unknown): value is number
 {

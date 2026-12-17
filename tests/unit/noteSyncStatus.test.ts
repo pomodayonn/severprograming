@@ -1,5 +1,5 @@
 // 単体テスト：ノートの端末保存とクラウド同期の結果
-// SYNC-02・SYNC-04 の回帰テスト。
+// ノートの同期状態に関する回帰テスト。
 // 実際の Neon や IndexedDB へのアクセスは行わない。
 
 import { describe, expect, it, vi } from "vitest";

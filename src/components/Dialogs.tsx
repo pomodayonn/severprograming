@@ -1,4 +1,4 @@
-// 確認の窓と、名前を入れる窓（12/1 に state/app.tsx から分けた。見た目と動きは前と同じ）
+// 確認ダイアログと名前入力ダイアログ。
 // 出す・閉じるの管理は app.tsx の ask・askName が行い、ここは見た目だけを受け持つ
 import type { Btn } from "../state/app";
 

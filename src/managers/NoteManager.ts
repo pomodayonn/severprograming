@@ -30,7 +30,7 @@ interface NoteSaveResult {
     syncConfirmed: boolean;
 }
 
-/** 食い違ったときに、どちらのノートにするか。mine：この端末の内容で上書き、theirs：別の端末の内容にする */
+/** ノートの競合解決方法。mine：端末の内容で上書き、theirs：別の端末の内容を採用する。 */
 export type ConflictChoice = "mine" | "theirs";
 
 /** 目次の1行（右サイドバー用） */

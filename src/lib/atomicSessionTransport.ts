@@ -1,4 +1,4 @@
-// 第35f2弾：未接続の認証世代固定アダプター。RPCの実装・外部認証イベント購読は別工程。
+// 未接続の認証世代固定アダプター。RPCの実装・外部認証イベント購読は別工程。
 import type { AtomicSyncSession, NeonAuthClient } from "../boundary/NeonAuthClient";
 import type { AtomicTestReplayTransport } from "./atomicTestReplay";
 import type { AtomicTestRequest } from "./atomicTestOperation";

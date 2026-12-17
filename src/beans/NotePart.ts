@@ -22,7 +22,7 @@ export class NotePart
     noteId: string = "";
     /** 部品の種類 */
     partType: PartType = PartType.FRAME;
-    /** 枠の種類（枠でなければ null。最終一覧が決まるまで文字列） */
+    /** 枠の種類（枠以外の部品は null）。 */
     frameType: string | null = null;
     /** 図形の形（四角・丸）。図形以外はnull */
     shape: ShapeKind | null = null;

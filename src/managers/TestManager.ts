@@ -230,7 +230,7 @@ export class TestManager
         return t;
     }
 
-    /** テストを消す（G011 の「削除」、11/23）。中の問題・受験・解答も一緒に消える。まとめて消しても、Neon に送るのは最後に1回 */
+    /** G011 で選択したテストを問題・受験・解答とともに削除し、最後に同期を試行する。 */
     async deleteTests(testIds: readonly string[]): Promise<void>
     {
         if (!testIds.length)

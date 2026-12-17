@@ -177,7 +177,7 @@ export function nodeLabel(name: string): string[]
     }
     return [c.slice(0, 4).join(""), c.slice(4, 7).join("") + "…"];
 }
-/** テスト名に使う日付（例：20261121）。11/23：Tests.tsx から移した */
+/** テスト名に使用する日付（例：20261121）。 */
 export const ymd = (t: string) =>
 {
     const d = new Date(t);

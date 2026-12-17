@@ -1,4 +1,4 @@
-// SYNC-13 / SYNC-15a：旧経路と原子的受信の共通グラフ検査。
+// 既存の同期経路と原子的受信で共通に使用するグラフ検査。
 type Row = Record<string, unknown>;
 export function validateReceivedGraphRows(data: Record<string, Row[]>, fail: (detail: string) => never): void
 {

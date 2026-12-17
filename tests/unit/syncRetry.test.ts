@@ -1,5 +1,5 @@
 // 単体テスト：同期失敗後の再試行と送信順序
-// SYNC-10 の回帰テスト。
+// 同期の再試行に関する回帰テスト。
 // 実際の Neon や IndexedDB にはアクセスしない。
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

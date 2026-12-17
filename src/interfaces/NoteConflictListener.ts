@@ -3,7 +3,7 @@
 // Java の ActionListener と同じ考え方。画面がこれを実装したものを Controller.setNoteConflictListener() に渡しておくと、
 // SyncManager がノートをアカウントに送ろうとして「別の端末でより新しく保存されている」と分かったときに onNoteConflict が呼ばれる。
 // 画面は「上書きして保存」「別の端末の内容にする」を出して、選ばれたほうで Controller の G004:resolveNoteConflict を呼ぶ。
-// 送るのは「保存」を押したときだけでなく、ネットにつながり直したとき・「最新にする」を押したときなどもあるので、そのたびに知らせが来る
+// 保存時、通信復旧時、「クラウドから更新」などの同期処理で競合を検出した場合に通知する。
 export interface NoteConflict {
     /** ノートID */
     noteId: string;
@@ -14,6 +14,6 @@ export interface NoteConflict {
 }
 
 export interface NoteConflictListener {
-    /** 食い違っているノートが見つかるたびに呼ばれる */
+    /** ノートの競合を検出したときに呼び出す。 */
     onNoteConflict(conflicts: NoteConflict[]): void;
 }

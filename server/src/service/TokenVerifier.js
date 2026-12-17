@@ -17,7 +17,7 @@ export class TokenVerifier
     {
     // 見本は最初に使うときに取りに行き、しばらく覚えておいてくれる
         this.jwks = jwksUrl ? createRemoteJWKSet(new URL(jwksUrl)) : null;
-        // 約束（docs/API.md）：issuer と audience は Neon Auth の URL のオリジン（https://〜 のホスト名まで）
+        // issuer と audience は Neon Auth の URL のオリジンで検証する。
         this.origin = authUrl ? new URL(authUrl).origin : null;
         if (!this.jwks)
         {

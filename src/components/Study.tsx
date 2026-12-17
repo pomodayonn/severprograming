@@ -96,7 +96,7 @@ export function Study()
     {
         const onKey = (e: KeyboardEvent) =>
         {
-            // 確認の窓（「保存していない変更があります」など）が出ている間は、うしろのノートを変えない（11/23 バグ修正）
+            // 確認ダイアログの表示中は、背後のノートを変更しない。
             if (document.querySelector(".ov"))
             {
                 return;
@@ -189,7 +189,7 @@ export function Study()
         setTick(t => t + 1);
     };
     undoKey.current = step;
-    /** 部品を置く（11/25 夕：ボタンはノートの上の並び（NoteCanvas の InsertBar）に移した）。置いた部品を返す */
+    /** NoteCanvas の InsertBar から部品を追加し、追加した部品を返す。 */
     const addPart = (type: PartType, f?: FrameType) =>
     {
         if (!parts)

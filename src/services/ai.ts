@@ -31,7 +31,7 @@ export interface QA {
     a: string;
 }
 
-// ---------- サーバー版（docs/API.md） ----------
+// ---------- サーバー経由のAI処理 ----------
 type Remaining = { remaining: number; limit: number };
 /** APIの成功応答でも、すべての提案と対象枠を確認してから画面へ渡す。 */
 function readServerProposals(
