@@ -1,4 +1,4 @@
-// SYNC-07b: fake-indexeddbだけを使う。実ブラウザやNeonに接続しない。
+// fake-indexeddbだけを使う。実ブラウザやNeonに接続しない。
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, put, getAll, readPushSnapshot, type Deletion } from "../../src/dao/idb";

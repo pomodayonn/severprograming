@@ -1,14 +1,13 @@
 // G007 送信内容・提案確認画面：AIに送る内容の編集（送信前）と、AIの提案の確認（返ってきた後）を同じ画面で行う
 //
-// 【このファイルで何が起きているか】
-// 送信内容・提案確認画面（G007）です。使い方が2つある。
+// 送信内容・提案確認画面（G007）である。使い方が2つある。
 // ・AIまとめ（purpose = "summary"）：
 //     1. 元にする内容（文字起こし・ノートの枠）を選ぶ → 2. 送る内容を編集 → 3. 送信 → 4. AIの提案を確認して承認
 //     承認した提案は apply() でノートの下書きに入れる（保存は学習画面で「保存」を押したとき）
 // ・記述テスト（purpose = "essay"）：送る内容を決めて、テスト作成画面（G008）に戻る
 // 1万文字を超えると分けて送ることになり、その分AIの利用回数を多く使う（confirmCalls で確認する）
 // 送信（G007:summarize）と承認（G007:approve）は Controller → AiSummaryManager を通る
-// 11/21 道B：AIの提案は beans の Suggestion のまま扱う（単語枠の提案は content に「用語：意味」の行で入っている）。
+// AIの提案は beans の Suggestion のまま扱う（単語枠の提案は content に「用語：意味」の行で入っている）。
 //   ノートは NotePart のまま送り、承認したら NotePart のリストが返ってくるので、それを下書きにする
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useScreenOperation } from "../lib/screenOperation";
@@ -512,7 +511,7 @@ export function AiSend()
                                     {busy ? "送信中…" : "AIに送信"}
                                 </button>
                             )}
-                            {/* 11/25：記述テストのときは「設定」（設定できるものがない）の代わりに「決定」を置く。前は「決定」だけ画面の上にあって迷いやすかった */}
+                            {/* 記述テストの場合は送信内容の確定操作を表示する。 */}
                             {essay ? (
                                 <button className="btn pri lg" disabled={busy} onClick={decide}>
                                     送信内容を確定

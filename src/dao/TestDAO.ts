@@ -2,8 +2,7 @@
 //
 // テストは「問題・受験・解答」を中に持ったまま1件として保存する。中のどれかが変わったらテストの更新日時も変える（同期で送るため）
 //
-// 【このファイルで何が起きているか】
-// テスト（中の問題・受験・解答ごと1件にまとめて）を、端末の IndexedDB（dao/idb.ts）に保存したり読み出したりする係（DAO）です。
+// テスト（中の問題・受験・解答ごと1件にまとめて）を、端末の IndexedDB（dao/idb.ts）に保存したり読み出したりする係（DAO）である。
 // DAO は「しまう・取り出す」だけをして、名前が正しいかなどの確認は Manager（TestManager）がする。
 // 流れ：画面 → Controller → TestManager → ここ → IndexedDB
 // 保存すると updatedAt（更新日時）が新しくなり、SyncManager がそれを見て Neon（クラウド）に送る
@@ -333,7 +332,7 @@ export class TestDAO
         });
     }
 
-    /** テストを1つ、問題・受験・解答ごと消す（11/23）。Neon では test を消すと question・attempt・answer も一緒に消える */
+    /** テストを1つ、問題・受験・解答ごと消す。Neon では test を消すと question・attempt・answer も一緒に消える */
     async delete(testId: string): Promise<void>
     {
         await deleteSyncedLeaf("tests", testId);

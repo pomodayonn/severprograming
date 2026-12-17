@@ -1,4 +1,4 @@
-// 単体テスト：mod・redoKey・isMacLike（11/26）
+// 単体テスト：mod・redoKey・isMacLike
 // 画面に出すショートカットの名前を、Mac と Windows で出し分ける
 import { describe, expect, it } from "vitest";
 import { isMacLike, mod, redoKey } from "../../src/lib/keys";

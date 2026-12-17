@@ -1,7 +1,5 @@
 // Manager で共通に使う部品（ID・エラー・同期・名前の確認）。同じものを各ファイルに書かないようにまとめた
-// 担当：（11/11 リファクタリング）
-// 【このファイルで何が起きているか】
-// どの Manager でも使う小さな道具をまとめたファイルです。
+// どの Manager でも使う小さな道具をまとめたファイルである。
 // ・AppError   ：画面にそのまま見せてよいエラー。Manager はこれを throw し、Controller が文を画面に渡す
 // ・newId      ：新しいIDを作る（ランダムな文字＋時刻なので、ほぼかぶらない）
 // ・pushQuietly：保存のあとに Neon へ送る。失敗しても保存は成功扱い（端末には残っていて、次にまとめて送る）
@@ -15,7 +13,7 @@ export { SEND_LIMIT };
 /**
  * 画面にそのまま出せる文を持ったエラー。各 Manager のエラー（AccountError・SubjectError など）はこれを継承する。
  * Controller は AppError なら message を画面に出し、それ以外は「うまくいきませんでした」にする。
- * 12/16：画面が文ではなく種類で見分けたいときは kind も付ける（Controller が errorKind として画面に渡す）
+ * 画面が文ではなく種類で見分けたいときは kind も付ける（Controller が errorKind として画面に渡す）
  */
 export class AppError extends Error
 {

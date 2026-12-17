@@ -1,14 +1,13 @@
 // AccountManager（Entity Manager／フロントエンド）：アカウントの登録・ログイン・ログアウト。
 // 中では NeonAuthClient を呼ぶだけ。ログインしたら SyncManager の pullAll() でデータを受け取る（Controller でつないである）。
-// 【このファイルで何が起きているか】
 // 登録・ログイン・ログアウトの「確認係」です（Manager）。
 // 1. 画面から来たメールとパスワードを確かめる（空欄・メールの形・8〜16文字で英字と数字）
 // 2. よければ NeonAuthClient に頼んで、Neon Auth に登録・ログインしてもらう
 // 3. ログインできたら SyncManager.pullAll で、アカウント（Neon）のデータを端末に受け取る
-//    11/23：ページを開き直したとき（getCurrentStudent）は、前回受け取ってから30分以内なら受け取らない（pullIfStale）。
-//    すぐに別の端末の変更を見たいときは、ヘッダーの「最新にする」（refresh）で受け取り直す
+//    ページを開き直したとき（getCurrentStudent）は、前回受け取ってから30分以内なら受け取らない（pullIfStale）。
+//    すぐに別の端末の変更を見たいときは、ヘッダーの「クラウドから更新」（refresh）で受け取り直す
 // だめなときは AccountError（画面に出す文）を throw し、Controller がその文を画面に出す
-// 12/16：パスワード再設定（確認コード方式）を追加。requestPasswordReset → checkResetCode → resetPassword の順に呼ばれる。
+// パスワード再設定は requestPasswordReset → checkResetCode → resetPassword の順に行う。
 //   どれもログイン状態は変わらないので、同期の排他（withAccountTransition）や pullAll は使わない
 import type { Student } from "../beans/Student";
 import type { NeonAuthClient } from "../boundary/NeonAuthClient";
@@ -115,7 +114,7 @@ export class AccountManager
     }
 
     /**
-     * 確認コードが正しいかを確かめる（12/16：コードの画面と新しいパスワードの画面を分けた。1 画面目で使う）。
+     * 確認コードの入力段階でコードの正しさを確認する。
      * コードの桁数は Neon 側の設定なので、ここでは空欄だけ確かめる
      */
     async checkResetCode(mail: string, code: string): Promise<void>
@@ -134,7 +133,7 @@ export class AccountManager
     }
 
     /**
-     * メールで届いた確認コードで、新しいパスワードに変える（12/16：リンク方式から確認コード方式に変更）。
+     * メールで受信した確認コードを使用して新しいパスワードを設定する。
      * パスワードの条件は新規登録（register）と同じ。ログイン状態は変わらないので同期の排他は使わない。
      * コードの桁数は Neon 側の設定なので、ここでは空欄だけ確かめる（違えば Neon が INVALID_OTP を返す）
      */
@@ -224,7 +223,7 @@ export class AccountManager
 
     /**
    * ログイン中の学生（画面を開き直したとき・Google から戻ったときの確認にも使う）。
-   * 11/23：前回受け取ってから30分以内なら受け取らず、端末のデータをそのまま使う
+   * 前回受け取ってから30分以内なら受け取らず、端末のデータをそのまま使う
    */
     async getCurrentStudent(): Promise<Student | null>
     {
@@ -244,7 +243,7 @@ export class AccountManager
     }
 
     /**
-   * 「最新にする」ボタン（11/23）。30分たっていなくても、アカウントのデータを受け取り直す。
+   * 「クラウドから更新」ボタン。30分たっていなくても、アカウントのデータを受け取り直す。
    * pull() と違って、失敗したら画面に知らせる（押した人は結果を知りたいので）
    */
     async refresh(): Promise<void>

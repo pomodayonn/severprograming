@@ -2,8 +2,8 @@
 // JS / TS は ESLint が受け持つ。ESLint は CSS を扱えないので、CSS だけこのスクリプトで js-beautify を使う
 // （VS Code の CSS 整形も中で js-beautify を使っているので、保存したときと同じ形になる）
 //
-// 使い方：node scripts/format-css.mjs          … 整形して書きかえる
-//         node scripts/format-css.mjs --check  … 書きかえずに確かめるだけ（そろっていなければ終了コード 1）
+// 使い方：node scripts/format-css.mjs          … 整形して書き換える
+//         node scripts/format-css.mjs --check  … 書き換えずに確かめるだけ（そろっていなければ終了コード 1）
 // ふだんは npm run format / npm run format:check から呼ばれる
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";

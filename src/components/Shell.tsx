@@ -1,6 +1,5 @@
 // 全画面共通の外枠：紫のヘッダー（ログアウト）＋ 左サイドバー（科目一覧の階層）＋ 中央 ＋ 右サイドバー
 //
-// 【このファイルで何が起きているか】
 // どの画面にも出る外側の枠です（ヘッダー・左の一覧・真ん中・右の関連図の4か所）。
 // 各画面は <Shell center={...} right={...} /> のように、真ん中と右に出すものだけを渡す
 
@@ -23,7 +22,7 @@ import { OfflineBar } from "./AiWait";
 export function Header({ plain = false }: { plain?: boolean })
 {
     const { account, logout, canRefresh, refreshing, refresh, retrying, retrySync, go, route } = useApp();
-    // 11/25：ログインしているときは、左上のロゴを押すと科目一覧（G003）に戻る。保存していないノートがあれば先に聞く（go）
+    // ログインしているときは、左上のロゴを押すと科目一覧（G003）に戻る。保存していないノートがあれば先に聞く（go）
     const logo = (
         <>
             <span className="ic">
@@ -105,7 +104,7 @@ function Hit({ text, q }: { text: string; q: string })
     ); // 1つの span にまとめる（.ti は flex なので、分かれるとすき間ができる）
 }
 /** 左サイドバーの階層：科目（▼▶）の下に学習項目（●）。extra で選択中の項目の下に足せる
- *  11/23：上に検索欄。科目名か学習項目名で絞り込む（検索中は合った科目を全部開く） */
+ *  上に検索欄。科目名か学習項目名で絞り込む（検索中は合った科目を全部開く） */
 export function Tree({ heading, extra }: { heading: string; extra?: (itemId: string) => ReactNode })
 {
     const { subjects, items, loaded, route, go } = useApp();
@@ -129,7 +128,6 @@ export function Tree({ heading, extra }: { heading: string; extra?: (itemId: str
                         科目一覧へ
                     </button>
                 )}
-                {/* 11/25 */}
             </div>
             {subjects.length > 0 && (
                 <div className="search">
@@ -204,7 +202,7 @@ function GraphPane()
         />
     ) : null;
 }
-/** 左右の欄の開け閉めと幅（11/25）。どの画面でも同じにして、次に開いたときも覚えておく（この端末だけ） */
+/** 左右の欄の開け閉めと幅。どの画面でも同じにして、次に開いたときも覚えておく（この端末だけ） */
 interface Panes
 {
     lw: number;
@@ -213,7 +211,7 @@ interface Panes
     rOpen: boolean;
 }
 const PANES_KEY = "runndesu:panes";
-/** はじめの幅（12/2）：画面がせまいパソコン（ノートPC や、Windows の表示を 125〜150% にしたとき）では、左右の欄を少し細くして、真ん中のノートを広くする。
+/** はじめの幅：画面がせまいパソコン（ノートPC や、Windows の表示を 125〜150% にしたとき）では、左右の欄を少し細くして、真ん中のノートを広くする。
  *  画面全体を拡大・縮小しているとき（lib/uiZoom.ts）は、その倍率で割った幅で決める */
 const panes0 = (): Panes => ({
     ...paneWidths(typeof window === "undefined" ? 1920 : window.innerWidth / ui()),
@@ -246,7 +244,7 @@ function savePanes(p: Panes)
 }
 
 /** 3列（左の欄・真ん中・右の欄）の入れ物。children に <aside className="lf"> <main className="ct"> <aside className="rt"> を入れる
- *  11/25：左右の欄は「‹」「›」で閉じたり開いたりでき、さかいめ（細い線）をドラッグすると幅を変えられる。スマホの幅では今までどおり縦に並ぶ */
+ *  左右の欄は「‹」「›」で閉じたり開いたりでき、さかいめ（細い線）をドラッグすると幅を変えられる。スマホの幅では今までどおり縦に並ぶ */
 export function Cols({ cls = "", children }: { cls?: string; children: ReactNode })
 {
     const [pn, setPn] = useState<Panes>(loadPanes),
@@ -269,7 +267,7 @@ export function Cols({ cls = "", children }: { cls?: string; children: ReactNode
             {
                 return;
             }
-            const w = clampPane(d.w + ((d.side === "l" ? 1 : -1) * (ev.clientX - d.sx)) / ui()); // 12/2：画面全体を拡大・縮小しているときは、マウスの動きを CSS の px に直す
+            const w = clampPane(d.w + ((d.side === "l" ? 1 : -1) * (ev.clientX - d.sx)) / ui()); // 画面全体を拡大・縮小しているときは、マウスの動きを CSS の px に直す
             setPn(o => ({ ...o, [d.side === "l" ? "lw" : "rw"]: w }));
         };
         const up = () =>

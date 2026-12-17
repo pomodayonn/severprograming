@@ -1,8 +1,6 @@
 // Attempt（受験）（Entity Bean／フロントエンド）：1回解いた分の記録。初回も解き直しも、解くたびに1つ増える
-// 持つデータはクラス一覧（11/10版）のとおり
 //
-// 【このファイルで何が起きているか】
-// 「1回解いた記録（受験）」のデータを入れておく入れ物（Bean）です。中身を入れるだけで、計算や保存はしません。
+// 「1回解いた記録（受験）」のデータを入れておく入れ物（Bean）である。データを保持し、計算や保存は行わない。
 // ・作る ：Manager（TestManager.submitAnswers）が new Attempt({ ... }) で作る
 // ・しまう：DAO（TestDAO.insertAttempt）が端末の IndexedDB に保存する
 // ・送る ：SyncManager が Neon（クラウド）の attempt テーブルに同期する（列の名前は snake_case になる）

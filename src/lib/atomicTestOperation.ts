@@ -1,4 +1,4 @@
-// 第31弾：未接続の再送契約。永続化・ネットワーク・送達ackは別工程。
+// 未接続の再送契約。永続化・ネットワーク・送達ackは別工程。
 import { validateAtomicTestCreate, type AtomicTestCreate } from "./atomicTestCreate";
 import { validateAtomicTestUpdate, type AtomicTestUpdate } from "./atomicTestUpdate";
 import { canonical, hasExactKeys, isRecord } from "./rowUtil";

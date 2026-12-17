@@ -1,6 +1,5 @@
 // TokenVerifier（Service／バックエンド）：ブラウザから届いた JWT（ログインの証明書）が本物か確かめ、学生IDを取り出す
 //
-// 【このファイルで何が起きているか】
 // 1. Neon Auth の「ハンコの見本」（JWKS）の場所を .env の NEON_AUTH_JWKS_URL から読む
 // 2. Authorization ヘッダーの「Bearer xxxxx」から JWT を取り出す
 // 3. jose という部品で、ハンコ（署名）が本物か・期限が切れていないかを確かめる

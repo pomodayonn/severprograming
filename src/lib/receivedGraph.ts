@@ -83,7 +83,7 @@ export function validateReceivedGraphRows(data: Record<string, Row[]>, fail: (de
 
     check("answer", "question_id", questions, "answer → question");
 
-    // SYNC-15a: 親の存在だけでは検出できない参照関係を検証する。
+    // 親の存在だけでは検出できない参照関係を検証する。
     const prerequisiteKeys = new Set<string>();
     for (const row of data.prerequisite)
     {

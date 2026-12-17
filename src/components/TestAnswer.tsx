@@ -1,8 +1,7 @@
 // G009 テスト解答：1問ずつ解く。選択肢かキーボードで答え、「解答」→ Controller（G009:submit）が採点して保存
-// 11/23：Tests.tsx から分けた（中身は変えていない）
 //
 // 【共通の流れ】
-// 11/21 道B：テストは beans の Test（questions・attempts）のまま使う。問題は Question、受験は Attempt、解答は Answer。
+// テストは beans の Test（questions・attempts）のまま使う。問題は Question、受験は Attempt、解答は Answer。
 //   画面が問題ID・受験IDを持っているので、Controller には「何番目の問題か」ではなく問題ID・受験IDを渡す
 // どのボタンも Controller → TestManager → TestDAO → 端末に保存（→ Neon）の順に進む
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -166,7 +165,7 @@ export function TestAnswer()
             }
         }
     };
-    // 11/17：前は「保存」ボタンがあったが、途中の答えは保存されないのに「保存したよ」と出て紛らわしかったので、
+    // 前は「保存」ボタンがあったが、途中の答えは保存されないのに「保存したよ」と出て紛らわしかったので、
     // 「中断する」1つにまとめた。途中の答えは保存されないことをはっきり伝えて、戻る先を選んでもらう
     const quit = async () =>
     {
@@ -199,7 +198,7 @@ export function TestAnswer()
             setAns(prev => prev.map((a, i) => (i === idx ? v : a)));
         }
     };
-    // 11/17：次の問題へ進む方法を分かりやすく（ボタン・Enter キー・1〜4 キー）
+    // 次の問題へ進む方法を分かりやすく（ボタン・Enter キー・1〜4 キー）
     const last = idx === qs.length - 1;
     const next = () =>
     {
@@ -311,7 +310,7 @@ export function TestAnswer()
                                 {last ? (busy ? "保存中…" : "解答を提出") : "次の問題へ →"}
                             </button>
                         </div>
-                        {/* 11/23：説明が3行に折り返していたので、ボタンの下に1行で出す。選択肢の数に合わせて「1〜3」などにする */}
+                        {/* 説明が3行に折り返していたので、ボタンの下に1行で出す。選択肢の数に合わせて「1〜3」などにする */}
                         <div className="mute keyhint">
                             {essay || kb
                                 ? essay

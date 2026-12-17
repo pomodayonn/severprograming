@@ -38,7 +38,7 @@ export function StudySide({
     return (
         <>
             <Tabs tabs={RTABS} value={rtab} onChange={setR} />
-            {/* 11/26：関連図の上に「つなぐ」ボタンと、線の色の見方を置いた */}
+            {/* 関連図の上に「つなぐ」ボタンと、線の色の見方を置いた */}
             {rtab === "graph" ? (
                 <>
                     <div className="gtop">

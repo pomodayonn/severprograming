@@ -11,7 +11,7 @@ npm run build    # 型チェック + 本番ビルド
 ## ローカルで動かす
 - フロントに必要な値（Neon Auth・Neon Data API・サーバーの URL）は `.env.development` に入っているので、`npm install` → `npm run dev` だけで動く（ログインは Neon のアカウント）
 - 自分だけ値を変えたいときは `.env.example` を `.env.development.local` にコピーして書きかえる（GitHub には上がらない）
-- サーバー（`server` フォルダ）も動かしたい人は、`server/.env` の値をチームの福山に聞く
+- サーバー（`server` フォルダ）も動かしたい人は、`server/.env` の値を管理者に確認する
 
 ## Node.js のバージョン
 - 推奨は **Node.js 24**（`.nvmrc` に書いてある。CI もこのバージョンで動く）

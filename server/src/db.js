@@ -1,6 +1,5 @@
 // db.js：Neon（PostgreSQL）につなぐ窓口
 //
-// 【このファイルで何が起きているか】
 // .env の DATABASE_URL を読んで、SQL を送るための sql 関数を作ります。
 // 使い方：await sql`SELECT * FROM ai_usage WHERE student_id = ${id}`
 // ${ } に入れた値は自動でエスケープされるので、SQLインジェクションの心配はありません

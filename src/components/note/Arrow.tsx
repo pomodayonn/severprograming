@@ -3,7 +3,7 @@ import type { NotePart } from "../../beans/NotePart";
 import { ARROW_W, arrowPoints, arrowStyleOf } from "../../lib/logic";
 import type { Handlers } from "./types";
 
-/** 矢印（11/25 夕）：始まりの点から先の点へ。両はしの丸をドラッグすると、向きと長さが変わる */
+/** 矢印：始まりの点から先の点へ。両はしの丸をドラッグすると、向きと長さが変わる */
 export function Arrow({ part: p, h }: { part: NotePart; h: Handlers })
 {
     const { x1, y1, x2, y2 } = arrowPoints(p),
@@ -11,7 +11,7 @@ export function Arrow({ part: p, h }: { part: NotePart; h: Handlers })
         ux = (x2 - x1) / len,
         uy = (y2 - y1) / len;
     const st = arrowStyleOf(p.text),
-        w = ARROW_W[st.w]; // 11/25 夜：太さ（細い・ふつう・太い）と点線
+        w = ARROW_W[st.w]; // 太さ（細い・ふつう・太い）と点線
     const hx = x2 - ux * w.len,
         hy = y2 - uy * w.len; // 矢じりの根もと
     const head = `${x2},${y2} ${hx - uy * w.half},${hy + ux * w.half} ${hx + uy * w.half},${hy - ux * w.half}`;

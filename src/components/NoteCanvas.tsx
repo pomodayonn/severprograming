@@ -1,16 +1,15 @@
 // ノートのキャンバス：枠・文字・図形・矢印を置いて、動かす・大きさを変える・色を変える
 // 1つの部品を動かしても、ほかの部品は描き直さない（PartView を memo）。ドラッグは1フレームに1回だけ反映する。
-// 11/12：部品が大きくなったら（大きさの変更・単語の追加・文字があふれたとき）、NoteManager.adjustOverlap で下の部品をずらす（A）
+// 部品が大きくなったら（大きさの変更・単語の追加・文字があふれたとき）、NoteManager.adjustOverlap で下の部品をずらす（A）
 //
-// 【このファイルで何が起きているか】
-// ノートを書く白い紙の部分です。部品（枠・文字・図形・矢印）を置いて、つかんで動かしたり、右下をつかんで大きさを変えたりする。
+// ノートを書く白い紙の部分である。部品（枠・文字・図形・矢印）を置いて、つかんで動かしたり、右下をつかんで大きさを変えたりする。
 // ・PartView：部品1つを描く。中の文字を変えたら h.upd で知らせる
 // ・NoteCanvas：部品を並べて、ドラッグ（動かす・大きさを変える）を処理する
 // 変えた結果は onChange で Study.tsx に渡し、Study.tsx が下書き（drafts）に入れる。ここでは保存しない
-// 11/21 道B：部品は画面用の形（El）ではなく、beans の NotePart をそのまま使う。
+// 部品は画面用の形（El）ではなく、beans の NotePart をそのまま使う。
 //   名前の対応：kind → partType（PartType）、ft → frameType、w・h → width・height、head → headingLevel、at → updatedAt
 //   部品を変えたら、新しい NotePart を作って updatedAt を今の時刻にする（同期でその部品が送られる）
-// 12/1：ファイルが長くなったので、部品ごとに components/note/ に分けた（動きは変えていない）
+// ノートの部品は components/note/ に配置する。
 //   PartView.tsx（部品1つ）・RichText.tsx（書式つきの欄）・Arrow.tsx（矢印）・FormatBar.tsx（上のボタン）・
 //   FindBar.tsx（検索）・printNote.ts（印刷）・editing.ts（書式を直す道具）・types.ts（型）
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -114,15 +113,15 @@ export function NoteCanvas({
         text: string;
         group?: Map<string, { x: number; y: number }>;
     } | null>(null);
-    // 11/23：全画面で右のほうに置いた部品が、ふつうの画面で切れて見えなくなっていた。
+    // 全画面で右のほうに置いた部品が、ふつうの画面で切れて見えなくなっていた。
     // ノートの幅を「いちばん右の部品」まで広げて横にスクロールできるようにし、「縮小して全体を見る」も選べるようにした
-    // 11/25：「−」「＋」でノートの大きさを変えられるようにした。"fit" は「欄の幅に全体を合わせる」。選んだ大きさは次に開いたときも同じ
+    // 「−」「＋」でノートの大きさを変えられるようにした。"fit" は「欄の幅に全体を合わせる」。選んだ大きさは次に開いたときも同じ
     const wrap = useRef<HTMLDivElement>(null),
         [cw, setCw] = useState(0),
         [zm, setZm] = useState<number | "fit">(loadZoom),
         [, setTick] = useState(0);
-    // 11/25：選んでいる部品（書式・複製・重なり順の相手）。部品を押すか、中の文字を押すと選ばれる
-    // 11/25 夜：Shift（か Ctrl）を押しながら押すと、いくつも選べる。書式のボタンは最後に選んだ部品（selPart）に効く。
+    // 選んでいる部品（書式・複製・重なり順の相手）。部品を押すか、中の文字を押すと選ばれる
+    // Shift（か Ctrl）を押しながら押すと、いくつも選べる。書式のボタンは最後に選んだ部品（selPart）に効く。
     //           動かす・複製・削除・重なり順は、選んでいる部品ぜんぶに効く
     const [selIds, setSelIds] = useState<string[]>([]),
         selRef = useRef(selIds);
@@ -302,7 +301,7 @@ export function NoteCanvas({
                     cx: e.clientX,
                     cy: e.clientY,
                     raf: 0,
-                    z: zoom.current * ui(), // 12/2：画面全体の拡大・縮小（lib/uiZoom.ts）も合わせて、マウスの動きを部品の位置に直す
+                    z: zoom.current * ui(), // 画面全体の拡大・縮小（lib/uiZoom.ts）も合わせて、マウスの動きを部品の位置に直す
                     w0: width.current,
                     text: part.text,
                     group:
@@ -321,7 +320,7 @@ export function NoteCanvas({
     }
     useEffect(() => () => up(), [up]); // ドラッグ中に画面を離れても、イベントを残さない
 
-    // 11/25：複製・貼り付け・重なり順
+    // 複製・貼り付け・重なり順
     const paste = (src: readonly NotePart[]) =>
     {
         if (!src.length)
@@ -383,7 +382,7 @@ export function NoteCanvas({
             }
             if (!e.ctrlKey && !e.metaKey)
             {
-                // 11/25 夜：Delete で選んだ部品を消す（Ctrl＋Z で戻せる）。Esc で選ぶのをやめる
+                // Delete で選んだ部品を消す（Ctrl＋Z で戻せる）。Esc で選ぶのをやめる
                 if ((e.key === "Delete" || e.key === "Backspace") && selRef.current.length)
                 {
                     e.preventDefault();

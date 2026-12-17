@@ -1,8 +1,6 @@
 // NoteDAO（DAO／フロントエンド）：ノートを部品・単語ごと端末（IndexedDB）に保存・読み込みする
-// 担当
 //
-// 【このファイルで何が起きているか】
-// ノート（中の部品・単語ごと1件にまとめて）を、端末の IndexedDB（dao/idb.ts）に保存したり読み出したりする係（DAO）です。
+// ノート（中の部品・単語ごと1件にまとめて）を、端末の IndexedDB（dao/idb.ts）に保存したり読み出したりする係（DAO）である。
 // DAO は「しまう・取り出す」だけをして、名前が正しいかなどの確認は Manager（NoteManager）がする。
 // 流れ：画面 → Controller → NoteManager → ここ → IndexedDB
 // 保存すると updatedAt（更新日時）が新しくなり、SyncManager がそれを見て Neon（クラウド）に送る

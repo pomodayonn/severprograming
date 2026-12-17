@@ -1,4 +1,4 @@
-// 単体テスト：sortTests（テスト一覧の並べかえ）
+// 単体テスト：sortTests（テスト一覧の並べ替え）
 // 作った日・最近解いた・前回の点数が低い・学習項目の名前の順に並ぶか。解いていないテストや点数のないテストは後ろ
 import { describe, expect, it } from "vitest";
 import { sortTests } from "../../src/lib/select";

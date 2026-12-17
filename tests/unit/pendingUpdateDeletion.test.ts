@@ -1,4 +1,4 @@
-// SYNC-07f-a4: 削除時の未送信版整理。fake-indexeddbの合成データのみ。
+// 削除時の未送信版整理。fake-indexeddbの合成データのみ。
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {

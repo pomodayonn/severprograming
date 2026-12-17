@@ -1,4 +1,4 @@
-// SYNC-07f-a5b1: 保存時の直接削除ログ保護。fake-indexeddbの合成データのみ。
+// 保存時の直接削除ログ保護。fake-indexeddbの合成データのみ。
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {

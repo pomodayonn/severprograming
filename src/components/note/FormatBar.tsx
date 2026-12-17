@@ -24,7 +24,7 @@ import { currentPt, editSel, exec, setPt } from "./editing";
 const INK = ["#2a2740", "#cf3f5b", "#2e7d6d", "#2f6fb5", "#d98a1f", "#7b4bb7"];
 const MARK = ["#fff3a3", "#ffd6e0", "#d4f5e3", "#d6e8ff"];
 
-/** 文字の大きさ（pt）の入力欄（11/25 夕）。一覧から選ぶか、数を打って Enter。今カーソルのある所の大きさを出しておく */
+/** 文字の大きさ（pt）の入力欄。一覧から選ぶか、数を打って Enter。今カーソルのある所の大きさを出しておく */
 function PtBox({ disabled }: { disabled: boolean })
 {
     const [v, setV] = useState(""),
@@ -101,7 +101,7 @@ function PtBox({ disabled }: { disabled: boolean })
 }
 
 /**
- * 小さなメニュー（11/25 夜）。ボタンを押すと下に開き、外を押すか、中のボタンを押すと閉じる。
+ * 小さなメニュー。ボタンを押すと下に開き、外を押すか、中のボタンを押すと閉じる。
  * 中のボタンを押しても文字の選択が外れないように、mousedown は止める
  */
 function Menu({

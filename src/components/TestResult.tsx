@@ -1,8 +1,7 @@
 // G010 テスト結果：結果を見る。「解説」でAIの解説、「直す」で問題・自分の解答・解説を書き直す。過去の回も選べる
-// 11/23：Tests.tsx から分けた（中身は変えていない）
 //
 // 【共通の流れ】
-// 11/21 道B：テストは beans の Test（questions・attempts）のまま使う。問題は Question、受験は Attempt、解答は Answer。
+// テストは beans の Test（questions・attempts）のまま使う。問題は Question、受験は Attempt、解答は Answer。
 //   画面が問題ID・受験IDを持っているので、Controller には「何番目の問題か」ではなく問題ID・受験IDを渡す
 // どのボタンも Controller → TestManager → TestDAO → 端末に保存（→ Neon）の順に進む
 import { useEffect, useState } from "react";

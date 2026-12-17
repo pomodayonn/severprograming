@@ -1,6 +1,5 @@
 // Lucide (ISC License) https://lucide.dev
-// 【このファイルで何が起きているか】
-// 画面に出すアイコンの絵（SVG）を、名前で引けるようにまとめたものです。Icon.tsx が使う
+// 画面に出すアイコンの絵（SVG）を、名前で引けるようにまとめたものである。Icon.tsx が使う
 export const ICONS: Record<string, string> = {
     "user": "<path d=\"M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2\" /> <circle cx=\"12\" cy=\"7\" r=\"4\" />",
     "cloud": "<path d=\"M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z\" />",

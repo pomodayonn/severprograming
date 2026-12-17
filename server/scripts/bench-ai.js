@@ -1,4 +1,4 @@
-// bench-ai.js：AIごとに「ノートまとめ」を1回ずつ頼んで、何秒かかったか・使える返事だったかを測る（11/22）
+// bench-ai.js：AIごとに「ノートまとめ」を1回ずつ頼んで、何秒かかったか・使える返事だったかを測る
 //
 // 【使い方】（server フォルダで）
 //   node --env-file=.env scripts/bench-ai.js <テキストファイル> [AIの名前 ...]
@@ -7,7 +7,6 @@
 //   例：node --env-file=.env scripts/bench-ai.js ~/Desktop/長いノート.txt Gemini --model=gemini-3.5-flash-lite   （config.js を書き換えずに別のモデルを試す）
 //   例：node --env-file=.env scripts/bench-ai.js ~/Desktop/長いノート.txt --chars=5000   （先頭から5000文字だけ送る。長さで速さが変わるか見る）
 //
-// 【このファイルで何が起きているか】
 // 1. テキストファイルの先頭から1万文字（アプリが1回に送る分）を取り出し、本番と同じ buildOrganize でプロンプトを作る
 // 2. AIを1つずつ順番に呼ぶ（同時には呼ばない）。待つ長さは本番と同じ config.js の timeoutMs
 // 3. 返事を本番と同じ readOrganize で読み、何秒かかったか・枠がいくつ出たかを表示する

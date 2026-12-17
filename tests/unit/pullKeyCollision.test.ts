@@ -1,4 +1,4 @@
-// SYNC-07e: fake-indexeddbの合成データのみ。実サービスには接続しない。
+// fake-indexeddbの合成データのみ。実サービスには接続しない。
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { openDb, get, getAll, put, readPushSnapshot, replaceStudentData, type SyncedStore } from "../../src/dao/idb";

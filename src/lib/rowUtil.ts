@@ -1,4 +1,4 @@
-// 行データ（Neon の行や IndexedDB の値）を扱うときの、共通の小さな関数と定数（12/8）
+// 行データ（Neon の行や IndexedDB の値）を扱うときの、共通の小さな関数と定数
 // ・同じものが atomicTest 系・AtomicTestJournal・SyncManager に何度もコピーされていたので、ここにまとめた
 
 type Row = Record<string, unknown>;

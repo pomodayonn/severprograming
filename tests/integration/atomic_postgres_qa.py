@@ -174,7 +174,7 @@ sql('REVOKE SELECT, INSERT ON sync_proposal.test_operation_receipt FROM authenti
 rejects('operation closed after test grants revoked',call(req),'42501')
 print('PASS: synthetic PostgreSQL checks; known privilege blockers reproduced. NOT a production release approval.',flush=True)
 
-# 第33弾：従来の危険な試験権限を取り消した後に隔離DB専用の権限境界を適用。
+# 従来の危険な試験権限を取り消した後に隔離DB専用の権限境界を適用。
 sql((ROOT/'db/proposals/sync_test_permissions_v1.sql').read_text(encoding='utf-8'))
 check('secure proposal applied')
 check('executor is not a member of client roles or vice versa',sql("SELECT NOT pg_has_role('authenticated','sync_test_executor','MEMBER') AND NOT pg_has_role('anonymous','sync_test_executor','MEMBER') AND NOT pg_has_role('sync_test_executor','authenticated','MEMBER') AND NOT pg_has_role('sync_test_executor','anonymous','MEMBER');")=='t')

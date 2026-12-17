@@ -1,4 +1,4 @@
-// SYNC-07d-1: fake-indexeddbのみを使用。実データには接続しない。
+// fake-indexeddbのみを使用。実データには接続しない。
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, get, put, readPushSnapshot, type Deletion } from "../../src/dao/idb";

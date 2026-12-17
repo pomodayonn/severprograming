@@ -1,20 +1,9 @@
-// G001 ログイン画面 / G002 アカウント登録画面
-// ボタンを押したら Controller.handleRequest(画面ID, イベントID) に渡す。中身は AccountManager → NeonAuthClient
-//
-// 【このファイルで何が起きているか】
-// ログイン画面（G001）と登録画面（G002）です。
-// 1. メールとパスワードを入れてボタンを押す
-// 2. useEvent の send が Controller に渡す（例：G001:login）
-// 3. Controller → AccountManager → NeonAuthClient → Neon Auth の順に進む
-// 4. 成功：enter(学生) で科目一覧（G003）へ／失敗：r.error の文を赤字で出す
-// 「Google でログイン」は Google のページに移動し、ログインすると戻ってくる（戻ったら app.tsx が気づく）
-// 12/15：「パスワードを忘れた方」を追加。G001 の中で表示を切り替える（新しい画面 ID は作らない）
-// 12/16：チームの多数決で、リンク方式から確認コード（OTP）方式に変更。URL に鍵（token）が出ない
-//   ログイン →「パスワードを忘れた方」→ メール入力（G001:forgotPassword）→ 確認コードのメールが届く
-//   →「確認コード」の表示で、コードを確かめる（G001:checkResetCode）
-//   →「新しいパスワード」の表示で、2 回入れて変更する（G001:resetPassword）→ 変更できたらログインの表示に戻る
-//   （12/16：フロント担当の要望で、確認コードと新しいパスワードを別の表示に分けた）
-//   コードが違う・期限切れ・間違えすぎのときは、その場でエラーを出し、「コードを送り直す」でメール入力に戻れる
+// ログイン画面（G001）とアカウント登録画面（G002）。
+// 認証操作は Controller → AccountManager → NeonAuthClient → Neon Auth の順に委譲する。
+// 認証成功時は科目一覧（G003）へ遷移し、失敗時はエラーメッセージを表示する。
+// Google ログインは外部認証画面へ遷移し、復帰時に認証状態を確認する。
+// パスワード再設定画面（G012）は、メールアドレス入力、確認コード（OTP）の確認、新しいパスワード設定の順に表示する。Controller には G001 のイベントとして渡す。
+// 確認コードの不一致・期限切れ・試行回数超過時はエラーを表示し、再送を案内する。
 import { useEffect, useState } from "react";
 import { Mascot } from "./Mascot";
 import { useApp } from "../state/app";
@@ -22,7 +11,7 @@ import { controller, type ControllerResult, type EventOf, type ParamsOf } from "
 import { Header } from "./Shell";
 import { AUTH_MSG, type AuthErrorKind } from "../lib/authMessages";
 
-/** 11/17：初めて来た人にも「何をするサイトか」が分かるように、ログイン・登録の上に説明を出す */
+/** 初めて来た人にも「何をするサイトか」が分かるように、ログイン・登録の上に説明を出す */
 function About()
 {
     return (
@@ -223,13 +212,13 @@ export function Login()
 }
 
 /**
- * 確認コードを間違えられる回数。Neon（Better Auth）の既定値と同じ 3 回（12/16 に実際に確認）。
+ * 確認コードを間違えられる回数。Neon（Better Auth）の既定値と同じ 3 回。
  * 本当に止めているのは Neon 側。ここで数えるのは、使えなくなったコードを何度も試させないため（見た目の案内）
  */
 const MAX_CODE_TRIES = 3;
 /** 確認コードを送ったあと、次に送れるまでの秒数（連打で Neon の回数制限（429）に当たらないように） */
 const RESEND_WAIT_SECONDS = 60;
-/** 確認コードについてのエラーか（12/16：文の比較をやめ、Controller から届く種類で見分ける） */
+/** 確認コードについてのエラーか（文の比較をやめ、Controller から届く種類で見分ける） */
 const isCodeError = (kind?: AuthErrorKind): kind is AuthErrorKind => kind === "badCode" || kind === "tooMany";
 
 /** パスワード再設定の中の段階。メール入力 → 確認コード → 新しいパスワード */

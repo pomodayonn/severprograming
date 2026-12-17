@@ -1,9 +1,4 @@
-// 純粋ロジック（画面に依存しない）
-// 【このファイルで何が起きているか】
-// 画面にもデータベースにも関係しない、小さな計算をまとめたファイルです（入力が同じなら答えも必ず同じ）。
-// 例：枠の色と名前（FT）、IDを作る（newId）、日時の表示（fmt）、送る回数の計算（calls）、新しい部品を作る（newPart）
-// 11/21 リファクタリング：使っていなかった wordsOf・wordTest・wouldCycle を消し、
-//   あちこちに同じものが書いてあった newId・shuffle・isCorrect・問題数・「元→先」の置き換えをここにまとめた
+// 画面やデータベースに依存しない共通ロジックを定義する。
 import type { FrameType } from "../types";
 import { NotePart } from "../beans/NotePart";
 import { Word } from "../beans/Word";
@@ -48,7 +43,7 @@ export function shuffle<T>(a: T[]): T[]
 /** 名前（科目名・学習項目名）の長さの上限 */
 export const NAME_MAX = 50;
 /**
- * 名前の確認（11/23：画面のポップアップと Manager の checkName で同じルールを使うため、ここにまとめた）。
+ * 名前の確認（画面のポップアップと Manager の checkName で同じルールを使うため、ここにまとめた）。
  * 前後の空白を取って1〜50文字ならエラーなし（null）。文字数は絵文字も1文字と数える（[...n].length）
  */
 export function nameError(name: string, label: string): string | null
@@ -158,15 +153,15 @@ export function newPart(type: PartType, y: number, ft?: FrameType): NotePart
         headingLevel: 0,
         updatedAt: now(),
         words: ft === "word" ? [newWord(partId)] : [],
-        // 11/25 夕：矢印は、左から右へ 140px の矢印として置く（点の位置を text に入れる。arrowFromPoints を参照）
+        // 矢印は、左から右へ 140px の矢印として置く（点の位置を text に入れる。arrowFromPoints を参照）
         ...(type === PartType.ARROW
             ? arrowFromPoints(24 + ARROW_PAD, y + ARROW_PAD + ARROW_TOP, 164 + ARROW_PAD, y + ARROW_PAD + ARROW_TOP)
             : {}),
     });
 }
-/** 部品のいちばん下より少し下（新しい部品を置く高さ） */
+/** 部品の最も下より少し下（新しい部品を置く高さ） */
 export const bottomY = (parts: readonly NotePart[]) => parts.reduce((m, p) => Math.max(m, p.y + p.height), 0) + 36;
-/** 関連図の丸の中に書く名前。4文字までは1行、5文字以上は4文字ずつ2行に分け、2行に入らない分は「…」にする（11/23） */
+/** 関連図の丸の中に書く名前。4文字までは1行、5文字以上は4文字ずつ2行に分け、2行に入らない分は「…」にする */
 export function nodeLabel(name: string): string[]
 {
     const c = [...name];
@@ -174,7 +169,7 @@ export function nodeLabel(name: string): string[]
     {
         return [name];
     }
-    // 11/26：5〜8文字は、2行の長さがそろうように半分で分ける（「勾配降下」「法」ではなく「勾配降」「下法」）
+    // 5〜8文字は、2行の長さがそろうように半分で分ける（「勾配降下」「法」ではなく「勾配降」「下法」）
     if (c.length <= 8)
     {
         const h = Math.ceil(c.length / 2);
@@ -188,7 +183,7 @@ export const ymd = (t: string) =>
     const d = new Date(t);
     return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
 };
-/** ノートに要る幅：いちばん右の部品の右はし ＋ 余白24px（11/23）。これがノートの見える幅より大きいと、横にはみ出している */
+/** ノートに要る幅：最も右の部品の右はし ＋ 余白24px。これがノートの見える幅より大きいと、横にはみ出している */
 export function canvasWidth(parts: readonly { x: number; width: number }[]): number
 {
     let w = 0;
@@ -198,10 +193,10 @@ export function canvasWidth(parts: readonly { x: number; width: number }[]): num
     }
     return w + 24;
 }
-/** アカウントから受け取ったデータを、受け取り直さずに使う長さ（30分）。11/23 */
+/** 受信済みのデータを再取得せずに使用する期間（30分）。 */
 export const PULL_MAX_AGE_MS = 30 * 60 * 1000;
 /**
- * 受け取り直したほうがよいか（11/23）。前回受け取った時刻 lastPulledAt から maxAge 以上たっていれば true。
+ * 受け取り直したほうがよいか。前回受け取った時刻 lastPulledAt から maxAge 以上たっていれば true。
  * まだ受け取ったことがない（null）・時刻が読めない・端末の時計が戻って未来の時刻になっている、ときも true（念のため受け取る）
  */
 export function isPullStale(lastPulledAt: string | null | undefined, nowMs: number, maxAge = PULL_MAX_AGE_MS): boolean
@@ -217,7 +212,7 @@ export function isPullStale(lastPulledAt: string | null | undefined, nowMs: numb
     }
     return nowMs - t >= maxAge;
 }
-/** ノートの拡大・縮小の段階（11/25）。「−」「＋」で1段ずつ動く */
+/** ノートの拡大・縮小の段階。「−」「＋」で1段ずつ動く */
 const ZOOMS = [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5] as const;
 /** 今の倍率 z から、dir（+1 で大きく、-1 で小さく）に1段動かした倍率。「全体を表示」などで段階の間にいても、近い次の段へ進む */
 export function stepZoom(z: number, dir: 1 | -1): number
@@ -228,12 +223,12 @@ export function stepZoom(z: number, dir: 1 | -1): number
     }
     return [...ZOOMS].reverse().find(v => v < z - 0.001) ?? ZOOMS[0];
 }
-/** 左右の欄の幅（11/25）。ドラッグで変えられるのは 180〜480px */
+/** 左右の欄の幅。ドラッグで変えられるのは 180〜480px */
 const PANE_MIN = 180,
     PANE_MAX = 480;
 export const clampPane = (w: number) => Math.round(Math.min(PANE_MAX, Math.max(PANE_MIN, w)));
 /**
- * 左右の欄のはじめの幅（11/26）。画面の幅（CSS の px）が 1500 より小さいパソコンでは細くして、ノートを広くする。
+ * 左右の欄のはじめの幅。画面の幅（CSS の px）が 1500 より小さいパソコンでは細くして、ノートを広くする。
  * 例：1280〜1440px（13〜14インチのノートPC、Windows の表示 125〜150%）→ 左 220・右 230。それより広い画面 → 左 250・右 280
  */
 export function paneWidths(screenWidth: number): { lw: number; rw: number }
@@ -241,7 +236,7 @@ export function paneWidths(screenWidth: number): { lw: number; rw: number }
     return screenWidth < 1500 ? { lw: 220, rw: 230 } : { lw: 250, rw: 280 };
 }
 /**
- * 画面全体の表示の大きさ（11/26）。Mac でも Windows でも、画面の広さ（ブラウザの中の幅と高さ、CSS の px）に合わせて、文字やボタンをまとめて拡大・縮小する
+ * 画面全体の表示の大きさ。Mac でも Windows でも、画面の広さ（ブラウザの中の幅と高さ、CSS の px）に合わせて、文字やボタンをまとめて拡大・縮小する
  * ・せまい・低い画面（1200px 未満か 700px 未満。Windows の 125〜150% 表示のノートPC など）→ 0.9（少し小さくして、ノートを広く見せる）
  * ・ふつうの画面 → 1
  * ・大きい画面（1800×880 以上。フルHD のモニターなど）→ 1.15
@@ -268,7 +263,7 @@ export function uiScale(width: number, height: number): number
     }
     return 1;
 }
-/** 部品の複製（11/25）：IDを新しくして、右下に24pxずらす。単語枠の単語も、新しいIDで複製する */
+/** 部品の複製：IDを新しくして、右下に24pxずらす。単語枠の単語も、新しいIDで複製する */
 export function copyPart(p: NotePart, dx = 24, dy = 24): NotePart
 {
     const partId = newId();
@@ -281,7 +276,7 @@ export function copyPart(p: NotePart, dx = 24, dy = 24): NotePart
         words: p.words.map(w => new Word({ ...w, wordId: newId(), partId, updatedAt: now() })),
     });
 }
-/** 部品の重なり順を変える（11/25）。あとの部品ほど上（前）に描かれるので、前面へは最後に、背面へは最初に動かす */
+/** 部品の重なり順を変える。あとの部品ほど上（前）に描かれるので、前面へは最後に、背面へは最初に動かす */
 export function moveLayer(parts: readonly NotePart[], partId: string, to: "front" | "back"): NotePart[]
 {
     const p = parts.find(x => x.partId === partId);
@@ -292,7 +287,7 @@ export function moveLayer(parts: readonly NotePart[], partId: string, to: "front
     const rest = parts.filter(x => x.partId !== partId);
     return to === "front" ? [...rest, p] : [p, ...rest];
 }
-// ---- 矢印の向き（11/25 夕）----
+// ---- 矢印の向き----
 // 矢印は「始まりの点」と「先の点」を自由に動かせる。2つの点は、部品の左上からの位置（px）で text に "arrow:x1,y1,x2,y2" と入れる
 // （矢印は文字を持たないので、図形の形と同じく text を使う。Neon の列は増やさない）。text が空の古い矢印は、今までどおり左から右へ
 /** 矢印の点のまわりの余白と、上の帯（色・× のボタン）の高さ */
@@ -336,7 +331,7 @@ export function arrowFromPoints(ax: number, ay: number, bx: number, by: number)
         text: `arrow:${r(ax - x)},${r(ay - y)},${r(bx - x)},${r(by - y)}`,
     };
 }
-/** いくつかの部品の重なり順を、まとめて変える（11/25 夜）。選んだ部品どうしの順番はそのまま */
+/** いくつかの部品の重なり順を、まとめて変える。選んだ部品どうしの順番はそのまま */
 export function moveLayers(parts: readonly NotePart[], ids: readonly string[], to: "front" | "back"): NotePart[]
 {
     const set = new Set(ids),
@@ -344,7 +339,7 @@ export function moveLayers(parts: readonly NotePart[], ids: readonly string[], t
         rest = parts.filter(x => !set.has(x.partId));
     return to === "front" ? [...rest, ...picked] : [...picked, ...rest];
 }
-// ---- ノートの中の検索（11/25 夜）----
+// ---- ノートの中の検索----
 /** 1文字ずつ、全角・半角と大文字・小文字をそろえる（文字の数は変えない。何文字目かがずれないように） */
 export function fold(s: string): string
 {
@@ -417,7 +412,7 @@ export function findInParts(parts: readonly NotePart[], q: string): FindHit[]
     }
     return hits;
 }
-// ---- 矢印の太さと線の種類（11/25 夜）----
+// ---- 矢印の太さと線の種類----
 // 矢印の text の後ろに「;w=bold;dash」のように付ける（例："arrow:14,38,150,38;w=bold;dash"）。付いていなければ「ふつう・実線」
 type ArrowWeight = "thin" | "normal" | "bold";
 interface ArrowStyle
@@ -446,7 +441,7 @@ export function withArrowStyle(text: string, st: Partial<ArrowStyle>): string
     return head + (cur.w !== "normal" ? `;w=${cur.w}` : "") + (cur.dash ? ";dash" : "");
 }
 
-// ---- 学習項目のつながり（関連図の線）（11/26）----
+// ---- 学習項目のつながり（関連図の線）----
 // 「itemId の前に prereqItemId を学ぶ」を1本の線とする（Prerequisite と同じ形）
 export interface Link
 {

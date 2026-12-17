@@ -1,5 +1,5 @@
 // 単体テスト：isPullStale（ページを開き直したとき、アカウントから受け取り直すか）
-// 前回受け取ってから30分以内なら受け取らず、端末のデータをそのまま使う（11/23）
+// 前回受け取ってから30分以内なら受け取らず、端末のデータをそのまま使う
 import { describe, expect, it } from "vitest";
 import { isPullStale, PULL_MAX_AGE_MS } from "../../src/lib/logic";
 

@@ -1,4 +1,4 @@
-// SYNC-07f-a5a: 前提関係の削除ログ保護。合成データのみ。
+// 前提関係の削除ログ保護。合成データのみ。
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {

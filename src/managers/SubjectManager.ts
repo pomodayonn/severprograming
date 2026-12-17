@@ -1,7 +1,6 @@
 // SubjectManager（Entity Manager／フロントエンド）：科目を管理する
-// 担当：（11/11）。変更はその場で端末に保存し、SyncManager でアカウントにも送る
+// 変更は端末に保存し、SyncManager でクラウドへ送信する。
 //
-// 【このファイルで何が起きているか】
 // 科目の「作る・名前を変える・消す」の確認係です（Manager）。
 // 例：「＋ 科目の追加」→ Controller（G003:addSubject）→ createSubject
 //   1. 名前を確認（空・51文字以上はだめ、同じ名前の科目もだめ）

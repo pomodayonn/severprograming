@@ -6,9 +6,9 @@ import { charsBefore, editors, savedRange, selectChars } from "./editing";
 import type { Handlers } from "./types";
 
 /**
- * 書式つきで書ける欄（11/25。前は textarea で、文字しか書けなかった）。
+ * 書式付きのテキスト入力欄。
  * 文字は part.text（書式なし）、書式は part.style（JSON）に入れる。形は lib/rich.ts。
- * 中身はブラウザ（contentEditable）が書きかえるので、こちらから HTML を入れ直すのは、外から text・style が変わったとき
+ * 中身はブラウザ（contentEditable）が書き換えるので、こちらから HTML を入れ直すのは、外から text・style が変わったとき
  * （元に戻す・AIのまとめ・別の端末から受け取ったとき）だけ。自分で書いた分は last に覚えておき、入れ直さない（カーソルが飛ばないように）
  */
 export const RichText = memo(function RichText({
@@ -45,7 +45,7 @@ export const RichText = memo(function RichText({
             keepSel.current = null;
         }
     }, [p.text, p.style]);
-    // 11/25 夕：書式のボタン（マーカーを消す・書式を消す）から、選んだ範囲の書式を保存の形のほうで直せるようにする
+    // 書式のボタン（マーカーを消す・書式を消す）から、選んだ範囲の書式を保存の形のほうで直せるようにする
     useEffect(() =>
     {
         const el = ref.current;
@@ -118,7 +118,7 @@ export const RichText = memo(function RichText({
                     return;
                 }
                 e.preventDefault();
-                // 11/25 夜：箇条書き・番号の行なら、次の行にも印を付ける（印だけの行なら箇条書きを終わる）
+                // 箇条書き・番号の行なら、次の行にも印を付ける（印だけの行なら箇条書きを終わる）
                 const el = ref.current,
                     s = document.getSelection(),
                     q = cur.current;

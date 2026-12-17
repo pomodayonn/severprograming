@@ -1,8 +1,6 @@
 // LearningItemDAO（DAO／フロントエンド）：学習項目を端末（IndexedDB）に保存・読み込みする
-// 担当：）
 //
-// 【このファイルで何が起きているか】
-// 学習項目を、端末の IndexedDB（dao/idb.ts）に保存したり読み出したりする係（DAO）です。
+// 学習項目を、端末の IndexedDB（dao/idb.ts）に保存したり読み出したりする係（DAO）である。
 // DAO は「しまう・取り出す」だけをして、名前が正しいかなどの確認は Manager（LearningItemManager）がする。
 // 流れ：画面 → Controller → LearningItemManager → ここ → IndexedDB
 // 保存すると updatedAt（更新日時）が新しくなり、SyncManager がそれを見て Neon（クラウド）に送る
@@ -41,7 +39,7 @@ export class LearningItemDAO
         {
             return;
         }
-        await putTracked("learningItems", new LearningItem({ ...i, itemName: name, updatedAt: now() })); // 11/23：ほかの保存と同じく beans で
+        await putTracked("learningItems", new LearningItem({ ...i, itemName: name, updatedAt: now() })); // ほかの保存と同じく beans で
     }
 
     /** 学習項目・関連行・資料本体・削除記録を同一トランザクションで処理する。 */

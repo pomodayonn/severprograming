@@ -1,5 +1,5 @@
 // 単体テスト：パスワード再設定（AccountManager.requestPasswordReset・resetPassword と、NeonAuthClient のエラーの文）
-// 12/16：リンク方式から確認コード（OTP）方式に変更。パスワードの条件は checkPassword.test.ts（新規登録）と同じ
+// リンク方式から確認コード（OTP）方式に変更。パスワードの条件は checkPassword.test.ts（新規登録）と同じ
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AccountError, AccountManager } from "../../src/managers/AccountManager";
 import { NeonAuthClient } from "../../src/boundary/NeonAuthClient";

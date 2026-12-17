@@ -1,4 +1,4 @@
-// SYNC-07f-a1: fake-indexeddbのみ。実サービス・実データは使用しない。
+// fake-indexeddbのみ。実サービス・実データは使用しない。
 import "fake-indexeddb/auto";
 import type { Test } from "../../src/beans/Test";
 import { beforeEach, describe, expect, it, vi } from "vitest";

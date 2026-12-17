@@ -1,4 +1,4 @@
-// SYNC-07f-b2b2a: fake-indexeddbのみ。実ブラウザ・外部サービスに接続しない。
+// fake-indexeddbのみ。実ブラウザ・外部サービスに接続しない。
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {

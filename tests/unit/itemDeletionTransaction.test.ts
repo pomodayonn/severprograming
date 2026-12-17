@@ -1,4 +1,4 @@
-// SYNC-07d-2a: fake-indexeddbの合成データのみ。Neon/実ブラウザには接続しない。
+// fake-indexeddbの合成データのみ。Neon/実ブラウザには接続しない。
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, get, getAll, put, type Deletion, type StoreName } from "../../src/dao/idb";

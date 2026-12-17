@@ -1,7 +1,6 @@
 // AiUsage（Entity Bean／バックエンド）：ある学生が、ある日にAIを何回使ったか
 //
-// 【このファイルで何が起きているか】
-// ai_usage テーブルの1行分を入れておく入れ物です。Java の Bean（フィールド＋getter）と同じ役割。
+// ai_usage テーブルの1行分を入れておく入れ物である。Java の Bean（フィールド＋getter）と同じ役割。
 // useDate は日本時間の日付を "2026-11-19" の形の文字列で持ちます
 
 export class AiUsage

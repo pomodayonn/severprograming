@@ -1,16 +1,7 @@
-// NeonAuthClient（Boundary／フロントエンド）：Neon Auth とやり取りする窓口。
-// .env の VITE_NEON_AUTH_URL の Neon Auth（@neon/neon-js の auth）を使う。
-// 11/22：Neon の準備ができる前に使っていた「お試しログイン」（端末の中だけで動くログイン）はなくした。
-//   VITE_NEON_AUTH_URL が空のときは、ログイン・登録で「ログインの設定がありません」と出る
-// 11/22：Student は types.ts の仮の形（id・email・createdAt）をやめて、src/beans/Student.ts（studentId・mail・registeredAt）を使う
-//
-// 【このファイルで何が起きているか】
-// ログイン・登録・ログアウトを、Neon Auth（ログインの外部サービス）に頼む窓口です。
-// パスワードは Neon Auth が持ち、アプリは見ない
-// 流れの例（ログイン）：G001 画面 → Controller → AccountManager.login → ここの signIn → Neon Auth
-// ログインに成功すると、Neon Auth がブラウザに「ログイン中」の印（セッション）を残す。
-// 次にページを開いたときは getSession でその印を確かめるので、もう一度パスワードを入れなくてよい
-// 12/16：パスワード再設定（確認コード方式）を追加。requestReset でコードを送り、checkResetCode で確かめ、resetPassword で変える
+// Neon Auth と通信するフロントエンドの境界クラス。
+// VITE_NEON_AUTH_URL が未設定の場合は認証設定エラーを返す。
+// ログイン、登録、ログアウト、認証状態の確認、パスワード再設定（OTP）を担当する。
+// 認証情報の検証は Neon Auth に委譲し、学生情報は Student に変換する。
 import { Student } from "../beans/Student";
 import { now } from "../beans/DateTime";
 import { AUTH_MSG, type AuthErrorKind } from "../lib/authMessages";
@@ -42,7 +33,7 @@ interface NeonAuth {
     };
     signOut(): Promise<unknown>;
     getSession(): Promise<NeonRes<{ user: NeonUser; session: NeonSession }>>;
-    // 12/16：パスワード再設定は確認コード（OTP）方式。Neon のドキュメントどおり forgetPassword.emailOtp でコードを送る
+    // パスワード再設定は確認コード（OTP）方式。Neon のドキュメントどおり forgetPassword.emailOtp でコードを送る
     forgetPassword: { emailOtp(a: { email: string }): Promise<NeonRes<{ success: boolean }>> };
     emailOtp: {
         checkVerificationOtp(a: { email: string; otp: string; type: "forget-password" }): Promise<NeonRes<{ success: boolean }>>;
@@ -130,7 +121,7 @@ export class NeonAuthClient
     }
 
     /**
-     * 確認コードが正しいかだけを確かめる（12/16：コードの画面と新しいパスワードの画面を分けたため）。
+     * 確認コードが正しいかを確認する。
      * 正しいときはコードを使い切らないので、続く resetPassword で同じコードを使える。間違えると 1 回分数えられる
      */
     async checkResetCode(email: string, otp: string): Promise<ResetResult>
@@ -146,7 +137,7 @@ export class NeonAuthClient
     }
 
     /**
-     * パスワード再設定の 3 つのメソッドに共通の流れ（12/16：同じ形が 3 回あったのでまとめた）。
+     * パスワード再設定の3つのメソッドに共通する処理。
      * 設定がなければ noConfig → Neon Auth を呼ぶ → 失敗は「結果の error」でも「例外」でも resetFail で同じ文にする
      */
     private async callReset(
@@ -390,7 +381,7 @@ export class NeonAuthClient
     /**
      * 再設定のエラーを画面の文にする。Neon Auth は失敗を「結果の error」でも「例外」でも返すので、どちらもここを通す。
      * status が分からない（本当に通信できなかった）・500番台・429（送りすぎ）は MSG.net。
-     * メール送信（request）のそれ以外の失敗は MSG.resetFailed（12/16：以前は「送りました」扱いだったが、設定の異常に気づけないため直した）。
+     * メール送信（request）のそれ以外の失敗は MSG.resetFailed。
      * コードの確認（checkResetCode）と新しいパスワード（reset）は、間違えすぎ（TOO_MANY_ATTEMPTS）なら MSG.tooMany、パスワードの条件違いなら MSG.weak、
      * それ以外（INVALID_OTP・OTP_EXPIRED など、コードが違う・期限切れ）は MSG.badCode
      */

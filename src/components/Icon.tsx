@@ -1,5 +1,4 @@
-// 【このファイルで何が起きているか】
-// アイコンを1つ描く部品です。例：<Icon n="cloud" />（絵は lib/icons.ts にある）
+// アイコンを1つ描く部品である。例：<Icon n="cloud" />（絵は lib/icons.ts にある）
 import { ICONS } from "../lib/icons";
 export function Icon({ n, s = 18 }: { n: string; s?: number })
 {

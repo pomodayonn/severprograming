@@ -1,18 +1,17 @@
-// G004 学習画面：左（階層／部品）・真ん中（ノート）・右（関連図／目次）の3列
-// 11/12：学習項目の追加・名前の編集・削除・前提項目の設定を Controller → LearningItemManager 経由にした（A）。
-// 11/12：ノートの「保存」は state/app.tsx の save() から Controller → NoteManager に送る（A）
-// 11/21：科目・学習項目・ノートは useApp の subjects（Manager から読んだもの）を見る。成功したら reload() で読み直す。
-// 11/21：資料の追加・文字起こし・表示も Controller → MaterialManager 経由にした。資料の一覧は useApp の materials を見る
+// G004 学習画面：左（科目・学習項目の階層）、中央（ノート）、右（関連図・目次）の3列。
+// 学習項目の追加・名前の編集・削除・前提項目の設定は Controller → LearningItemManager 経由で行う。
+// ノートの保存は state/app.tsx の save() から Controller → NoteManager に委譲する。
+// 科目・学習項目・ノートは useApp の subjects（Manager から読んだもの）を見る。成功したら reload() で読み直す。
+// 資料の追加・文字起こし・表示も Controller → MaterialManager 経由にした。資料の一覧は useApp の materials を見る
 //
-// 【このファイルで何が起きているか】
-// 学習画面（G004）です。いちばん大きな画面で、3列に分かれている。
-// ・左  ：科目と学習項目の一覧（階層）／ノートに置く部品（部品）。学習項目の追加・名前の編集・削除・つながり（前提項目）の設定、資料の追加
-// ・真ん中：ノート（NoteCanvas.tsx）。下に「保存」「AIでまとめる」「テスト一覧」「模擬テスト」のボタン
+// 学習画面（G004）である。最も大きな画面で、3列に分かれている。
+// ・左：科目・学習項目の階層、学習項目と資料の操作。
+// ・中央：ノート（NoteCanvas.tsx）、保存・AIでノートを整理・テスト一覧・テスト作成の操作。
 // ・右  ：関連図（RelationGraph.tsx）／目次
 // ノートを書いている間は drafts（下書き）に入れておき、「保存」を押すと app.tsx の save() で本当に保存する
 // ボタンの流れ：画面 → controller.handleRequest("G004", イベントID) → LearningItemManager など → DAO → 端末に保存（→ Neon）
-// 11/21 道B：科目・学習項目・前提項目・ノートの部品・資料は beans のまま使う（lib/select.ts の関数で探す）
-// 12/1：下のボタンの行は study/StudyBar.tsx、右の欄（関連図・目次）は study/StudySide.tsx に分けた（動きは変えていない）
+// 科目・学習項目・前提項目・ノートの部品・資料は beans のまま使う（lib/select.ts の関数で探す）
+// 操作ボタンは study/StudyBar.tsx、関連図と目次は study/StudySide.tsx で表示する。
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Redirect, useApp } from "../state/app";
 import type { FrameType } from "../types";
@@ -83,10 +82,10 @@ export function Study()
         [prog, setProg] = useState<number | null>(null),
         [linking, setLinking] = useState(false);
     const sid = account?.studentId ?? "";
-    // 11/23：Ctrl＋S（Mac は ⌘＋S）でノートを保存する。ブラウザの「ページを保存」は出さない
+    // Ctrl＋S（Mac は ⌘＋S）でノートを保存する。ブラウザの「ページを保存」は出さない
     const saveKey = useRef<() => void>(() =>
     {});
-    // 11/23：ノートの「元に戻す」（Ctrl＋Z）・「やり直す」（Ctrl＋Y か Ctrl＋Shift＋Z）。履歴は学習項目ごとに持つ（lib/history.ts）
+    // ノートの「元に戻す」（Ctrl＋Z）・「やり直す」（Ctrl＋Y か Ctrl＋Shift＋Z）。履歴は学習項目ごとに持つ（lib/history.ts）
     const hist = useRef<Record<string, History<NotePart[]>>>({}),
         [, setTick] = useState(0);
     const undoKey = useRef<(back: boolean) => void>(() =>
@@ -262,7 +261,7 @@ export function Study()
         nav({ s: "G004", subjectId: subject.subjectId });
         toast("学習項目を削除しました");
     };
-    // 11/26：つながり（前に学ぶ・次に学ぶ）の窓の「確定」。うまくいかなかったらエラーの文を返し、窓は開いたまま
+    // つながり（前に学ぶ・次に学ぶ）の窓の「確定」。うまくいかなかったらエラーの文を返し、窓は開いたまま
     const saveLinks = async (before: string[], after: string[]): Promise<string | undefined> =>
     {
         if (!item)
@@ -294,7 +293,7 @@ export function Study()
             return;
         }
         setMsg("");
-        // 11/25 夕：同じ名前の資料がもうあるときは、追加する前に聞く（同じ画像を何回も入れてしまうのを防ぐ）
+        // 同じ名前の資料がもうあるときは、追加する前に聞く（同じ画像を何回も入れてしまうのを防ぐ）
         const names = new Set(mats.map(m => m.fileName));
         for (const f of Array.from(files))
         {
@@ -413,7 +412,7 @@ export function Study()
             <Header />
             <Cols cls="study-page">
                 <aside className="lf">
-                    {/* 11/25 夕：「ノートの部品」タブはなくして、部品を置くボタンはノートの上に移した。左の欄は階層だけ */}
+                    {/* 「ノートの部品」タブはなくして、部品を置くボタンはノートの上に移した。左の欄は階層だけ */}
                     <>
                         <Tree heading="科目一覧" extra={extra} />
                         {prog !== null && (
@@ -422,7 +421,7 @@ export function Study()
                             </div>
                         )}
                         {msg && <div className="err">{msg}</div>}
-                        {/* 11/17：操作ボタンを「学習項目」「資料」のまとまりに分け、大きく押しやすくした */}
+                        {/* 操作ボタンを「学習項目」「資料」のまとまりに分け、大きく押しやすくした */}
                         <div className="sec">
                             <div className="sh">学習項目{item && <b>{item.itemName}</b>}</div>
                             <button className="btn pri wide" onClick={addItem}>
@@ -475,7 +474,7 @@ export function Study()
                 <main className="ct">
                     {item && parts ? (
                         <>
-                            {/* 11/24：上のタブ（ノート／資料と並べる・全画面）は、スクロールしても上に残す（.ctop） */}
+                            {/* 上のタブ（ノート／資料と並べる・全画面）は、スクロールしても上に残す（.ctop） */}
                             <div className="ctop">
                                 <Tabs tabs={MODES} value={mode} onChange={setMode}>
                                     <button className="chip" onClick={() => setFull(true)}>
@@ -488,7 +487,7 @@ export function Study()
                                     </span>
                                 </Tabs>
                             </div>
-                            {/* 11/24：右の資料は .sidepin で包み、スクロールしても付いてくるようにした（長い資料は欄の中でスクロール） */}
+                            {/* 右の資料は .sidepin で包み、スクロールしても付いてくるようにした（長い資料は欄の中でスクロール） */}
                             {mode === "side" ? (
                                 <div className="two">
                                     <div>{canvas}</div>
@@ -553,7 +552,7 @@ export function Study()
                     onSave={saveLinks}
                 />
             )}
-            {/* 11/24：全画面でも、右の資料は .sidepin で包んでスクロールしても付いてくるようにした */}
+            {/* 全画面でも、右の資料は .sidepin で包んでスクロールしても付いてくるようにした */}
             {full && parts && (
                 <div className="fs">
                     <div className="row" style={{ marginBottom: 8 }}>
