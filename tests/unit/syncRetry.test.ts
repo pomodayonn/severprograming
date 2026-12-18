@@ -2078,6 +2078,51 @@ describe("SYNC-14a：送信前の子データ検証", () =>
         expect(meta.get(lastSyncKey)).not.toBe(previousSync);
     });
 
+    it("手動再送信では独立した新規ノートとテストを送信し、削除ログは残す", async () =>
+    {
+        const { sync, fetchMock } = childSetup();
+        snapshot.deletions = [{ table: "subject", key: "deleted-subject", studentId, at: updatedAt }];
+        explicitPending = fixturePending(snapshot);
+        const original = fetchMock.getMockImplementation()!;
+        fetchMock.mockImplementation(async (url, init) =>
+        {
+            const p = new URL(url);
+            if (init?.method === "GET" && p.pathname === "/subject")
+            {
+                return new Response(JSON.stringify([{ student_id: studentId, subject_id: subject.subjectId }]), { status: 200 });
+            }
+            if (init?.method === "GET" && p.pathname === "/learning_item")
+            {
+                return new Response(JSON.stringify([{ student_id: studentId, item_id: "i1", subject_id: subject.subjectId }]), { status: 200 });
+            }
+            return original(url, init);
+        });
+        expect(await sync.sendAll(studentId, true)).toBe(false);
+        expect(vi.mocked(acknowledgePendingUpdate).mock.calls.some(([p]) => p.store === "notes")).toBe(true);
+        expect(vi.mocked(acknowledgePendingUpdate).mock.calls.some(([p]) => p.store === "tests")).toBe(true);
+        const noteWrites = fetchMock.mock.calls.filter(([url, init]) => ["/note_part", "/word"].includes(new URL(url).pathname) && init?.method === "POST");
+        expect(noteWrites).toHaveLength(2);
+        expect(noteWrites.every(([, init]) => new Headers(init?.headers).get("Prefer")?.includes("ignore-duplicates"))).toBe(true);
+        expect(fetchMock.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
+        expect(acknowledgeDeletion).not.toHaveBeenCalled();
+        expect(snapshot.deletions).toHaveLength(1);
+        expect(meta.get(lastSyncKey)).toBe(previousSync);
+    });
+    it("手動再送信でも既存ノートと前提関係は保留する", async () =>
+    {
+        const { sync, fetchMock, f } = childSetup();
+        snapshot.tests = [];
+        snapshot.learningItems.push(new LearningItem({ itemId: "i2", studentId, subjectId: subject.subjectId, updatedAt: previousSync }));
+        snapshot.prerequisites = [new Prerequisite({ itemId: "i2", prereqItemId: "i1", studentId, updatedAt })];
+        snapshot.deletions = [{ table: "prerequisite", key: "i1|i2", studentId, at: updatedAt }];
+        meta.set(`noteBases:${studentId}`, { [f.note.noteId]: previousSync });
+        explicitPending = fixturePending(snapshot).filter(p => p.store === "notes" || p.store === "prerequisites");
+        const pending = structuredClone(explicitPending);
+        expect(await sync.sendAll(studentId, true)).toBe(false);
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(explicitPending).toEqual(pending);
+        expect(acknowledgeDeletion).not.toHaveBeenCalled();
+    });
     it("スナップショット取得後の削除ログを次の同期まで保持する", async () =>
     {
         const { sync, fetchMock } = childSetup();
@@ -2480,6 +2525,67 @@ describe("SYNC-14c：削除ログの事前検証", () =>
         expect(put).not.toHaveBeenCalled();
         expect(snapshot).toEqual(before);
         expect(meta.get(lastSyncKey)).toBe(previousSync);
+    });
+    it("手動再送信では独立した科目だけ送信し、削除と全体同期の完了は保留する", async () =>
+    {
+        const { sync, fetchMock } = setup();
+        snapshot.deletions = [valid()];
+        explicitPending = fixturePending(snapshot);
+        const logs = structuredClone(snapshot.deletions);
+        expect(await sync.sendAll(studentId, true)).toBe(false);
+        expect(fetchMock.mock.calls.map(([url, init]) => [new URL(url).pathname, init?.method])).toEqual([["/subject", "POST"]]);
+        expect(explicitPending).toEqual([]);
+        expect(snapshot.deletions).toEqual(logs);
+        expect(acknowledgeDeletion).not.toHaveBeenCalled();
+        expect(replaceStudentData).not.toHaveBeenCalled();
+        expect(meta.get(lastSyncKey)).toBe(previousSync);
+        expect(await sync.inspectDeletionHold(studentId)).toEqual({ deletions: 1, updates: 0 });
+    });
+    it("手動再送信でも削除対象と同じ科目は送らない", async () =>
+    {
+        const { sync, fetchMock } = setup();
+        snapshot.deletions = [{ ...valid(), key: subject.subjectId }];
+        explicitPending = fixturePending(snapshot);
+        const pending = structuredClone(explicitPending);
+        expect(await sync.sendAll(studentId, true)).toBe(false);
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(explicitPending).toEqual(pending);
+        expect(acknowledgeDeletion).not.toHaveBeenCalled();
+        expect(meta.get(lastSyncKey)).toBe(previousSync);
+    });
+    it("手動再送信でも削除科目配下の学習項目は送らない", async () =>
+    {
+        const { sync, fetchMock } = setup();
+        snapshot.learningItems = [new LearningItem({ itemId: "i1", studentId, subjectId: subject.subjectId, updatedAt })];
+        snapshot.deletions = [{ ...valid(), key: subject.subjectId }];
+        explicitPending = fixturePending(snapshot);
+        const pending = structuredClone(explicitPending);
+        expect(await sync.sendAll(studentId, true)).toBe(false);
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(explicitPending).toEqual(pending);
+        expect(acknowledgeDeletion).not.toHaveBeenCalled();
+    });
+    it("手動再送信でも遠隔の科目の所有者が違えば学習項目を送らない", async () =>
+    {
+        const { sync, fetchMock } = setup();
+        snapshot.learningItems = [new LearningItem({ itemId: "i1", studentId, subjectId: subject.subjectId, updatedAt })];
+        snapshot.deletions = [valid()];
+        explicitPending = fixturePending(snapshot).filter(p => p.store === "learningItems");
+        const pending = structuredClone(explicitPending);
+        fetchMock.mockResolvedValueOnce(new Response(JSON.stringify([{ student_id: "other", subject_id: subject.subjectId }]), { status: 200 }));
+        expect(await sync.sendAll(studentId, true)).toBe(false);
+        expect(fetchMock.mock.calls.map(([, init]) => init?.method)).toEqual(["GET"]);
+        expect(explicitPending).toEqual(pending);
+        expect(acknowledgeDeletion).not.toHaveBeenCalled();
+    });
+    it("手動再送信でも不正な削除ログがあれば書込みを開始しない", async () =>
+    {
+        const { sync, fetchMock } = setup();
+        snapshot.deletions = [{ ...valid(), revision: "invalid" }];
+        expect(await sync.sendAll(studentId, true)).toBe(false);
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(acknowledgePendingUpdate).not.toHaveBeenCalled();
+        expect(acknowledgeDeletion).not.toHaveBeenCalled();
     });
     it("索引外の削除ログも通信前に拒否する", async () =>
     {
