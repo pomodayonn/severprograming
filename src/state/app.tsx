@@ -740,13 +740,23 @@ export function AppProvider({ children }: { children: ReactNode })
         try
         {
             const sync = controller.syncManager;
-            let confirmed = await sync.sendAll(sid);
+            let confirmed = await sync.sendAll(sid, true);
             if (aRef.current !== owner)
             {
                 return;
             }
             if (!confirmed)
             {
+                const hold = await sync.inspectDeletionHold(sid);
+                if (aRef.current !== owner)
+                {
+                    return;
+                }
+                if (hold)
+                {
+                    toast(`クラウド削除が保留中です（削除ログ：${hold.deletions} 件、未送信の更新：${hold.updates} 件）。独立した更新のみ送信を試行しました。端末のデータは保持されています。`);
+                    return;
+                }
                 const conflict = await sync.inspectRootNameConflict(sid);
                 if (aRef.current !== owner)
                 {

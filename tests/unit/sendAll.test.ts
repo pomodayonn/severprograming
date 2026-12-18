@@ -123,7 +123,7 @@ describe("sendAll：同期結果の確認", () =>
             ],
         });
         expect(await sync.sendAll()).toBe(false);
-        expect(push).toHaveBeenCalledWith("student-1");
+        expect(push).toHaveBeenCalledWith("student-1", false);
         expect(readTrackedPushSnapshot).toHaveBeenCalledWith("student-1");
     });
 

@@ -753,7 +753,7 @@ export class SyncManager
    * 前回の同期より後に変わったデータ（updatedAt が新しいもの）と、消したデータだけをアカウントに送る。
    * SubjectManager・LearningItemManager・NoteManager・TestManager が保存したあとに呼ぶ。同時に呼ばれても1回ずつ順に送る
    */
-    async pushChanges(expectedStudentId?: string): Promise<void>
+    async pushChanges(expectedStudentId?: string, allowIndependentUpdates = false): Promise<void>
     {
         if (!this.enabled)
         {
@@ -785,7 +785,7 @@ export class SyncManager
                 throw new SyncError("ログイン状態を確認できないため同期できません");
             }
 
-            await withSyncExclusive(() => this.push(sid), false);
+            await withSyncExclusive(() => this.push(sid, allowIndependentUpdates), false);
         });
 
         // 先行する同期が失敗しても
@@ -817,7 +817,7 @@ export class SyncManager
    * ・未解決のノートの競合が残っている
    * ・同期中にアカウントが変更された
    */
-    async sendAll(expectedStudentId?: string): Promise<boolean>
+    async sendAll(expectedStudentId?: string, allowIndependentUpdates = false): Promise<boolean>
     {
         if (!this.enabled)
         {
@@ -834,7 +834,7 @@ export class SyncManager
             }
 
             // 端末に保存されている変更をアカウントへ送る。
-            await this.pushChanges(student.studentId);
+            await this.pushChanges(student.studentId, allowIndependentUpdates);
 
             // 未解決の競合が残っている場合は削除を許可しない。
             const conflicts = await this.getConflicts(student.studentId);
@@ -870,6 +870,18 @@ export class SyncManager
             // 同期結果を確認できない場合はデータ保護を優先する。
             return false;
         }
+    }
+
+    /** 手動再送信の保留理由を、ログを消費せず表示する。 */
+    async inspectDeletionHold(sid: string): Promise<{ deletions: number; updates: number } | null>
+    {
+        await this.requireSyncSession(sid);
+        const snapshot = await readTrackedPushSnapshot(sid);
+        const plan = prepareLocalPushPlan(sid, snapshot);
+        await this.requireSyncSession(sid);
+        return plan.status === "blocked"
+            ? { deletions: plan.deletions.length, updates: snapshot.pendingUpdates.length }
+            : null;
     }
 
     /** ノートの競合を知らせる相手を決める。null なら知らせない */
@@ -1559,7 +1571,7 @@ export class SyncManager
         return session;
     }
 
-    private async push(sid: string): Promise<void>
+    private async push(sid: string, allowIndependentUpdates = false): Promise<void>
     {
         await this.requireSyncSession(sid);
 
@@ -1568,16 +1580,20 @@ export class SyncManager
         const started = now();
         const snapshot = await readTrackedPushSnapshot(sid);
         prepareOutgoingDeletions(sid, snapshot.deletions);
-        const candidates = selectPendingPushCandidates(sid, snapshot);
-        const changedNotes = candidates.notes.map(c => c.row);
-        const changedTests = candidates.tests.map(c => c.row);
-        validateOutgoingChildren(sid, changedNotes, changedTests);
-
-        // 未追跡行は親の照合には利用するが、旧行の送達済み判定や自動再送はしない。
-        const subjects = candidates.subjects.map(c => c.row);
-        const items = candidates.learningItems.map(c => c.row);
-        const prereqs = candidates.prerequisites.map(c => c.row);
-        validateOutgoingRoots(sid, snapshot.subjects, snapshot.learningItems, items, prereqs, changedNotes, changedTests);
+        let candidates = selectPendingPushCandidates(sid, snapshot);
+        // 部分送信を選んだ場合にも、元の全候補の整合性検証を省略しない。
+        const allNotes = candidates.notes.map(c => c.row);
+        const allTests = candidates.tests.map(c => c.row);
+        validateOutgoingChildren(sid, allNotes, allTests);
+        validateOutgoingRoots(
+            sid,
+            snapshot.subjects,
+            snapshot.learningItems,
+            candidates.learningItems.map(c => c.row),
+            candidates.prerequisites.map(c => c.row),
+            allNotes,
+            allTests,
+        );
         const acknowledge = async (
             entries: readonly PendingUpdate[],
             remoteVersions?: ReadonlyMap<string, string>,
@@ -1607,12 +1623,71 @@ export class SyncManager
             }
         };
 
-        // RLSで見えない子孫や同時更新をクライアントGETで証明できない。削除ログを消費しない。
+        // 削除は従来どおり保留する。手動の明示的再送信に限り、独立した更新を試行する。
+        // 正常な削除ログであっても削除の証明ではない。ログは消費せず、全体の同期成功にもしない。
         const plan = prepareLocalPushPlan(sid, snapshot);
+        const partial = plan.status === "blocked";
         if (plan.status === "blocked")
         {
-            throw new SyncError("クラウド削除の安全性を確認できないため同期を保留しました。端末の変更は保持されています");
+            if (!allowIndependentUpdates)
+            {
+                throw new SyncError("クラウド削除の安全性を確認できないため同期を保留しました。端末の変更は保持されています");
+            }
+            const deleted = (table: string, key: string) => plan.deletions.some(({ log }) => log.table === table && log.key === key);
+            const independentItem = (itemId: string) =>
+            {
+                const item = snapshot.learningItems.find(x => x.itemId === itemId && x.studentId === sid);
+                return !!item && !deleted("learning_item", itemId) && !deleted("subject", item.subjectId);
+            };
+            const noteBases = await this.getBases(sid);
+            const noteConflicts = await this.getConflicts(sid);
+            candidates = {
+                subjects: candidates.subjects.filter(({ row }) => !deleted("subject", row.subjectId)),
+                learningItems: candidates.learningItems.filter(({ row }) => independentItem(row.itemId)),
+                // 削除保留中は旧リンクがクラウドに残り得るため、前提関係の追加も保留する。
+                prerequisites: [],
+                // 既存ノート部品の上書きは今回の部分送信に含めない。新規ノートに限定する。
+                notes: candidates.notes.filter(({ row }) =>
+                    independentItem(row.itemId) &&
+                    !deleted("note", row.noteId) &&
+                    !Object.prototype.hasOwnProperty.call(noteBases, row.noteId) &&
+                    !noteConflicts.includes(row.noteId)),
+                tests: candidates.tests.filter(({ row }) => independentItem(row.itemId) && !deleted("test", row.testId)),
+            };
         }
+        const subjects = candidates.subjects.map(c => c.row);
+        const items = candidates.learningItems.map(c => c.row);
+        const prereqs = candidates.prerequisites.map(c => c.row);
+        const changedNotes = candidates.notes.map(c => c.row);
+        // 部分送信では、ローカル上で独立しているだけでなく、遠隔の親の所有者・所属も確認する。
+        const verifiedSubjects = new Set<string>();
+        const verifySubject = async (subjectId: string): Promise<void> =>
+        {
+            if (verifiedSubjects.has(subjectId))
+            {
+                return;
+            }
+            const remote = await this.request(sid, "GET", "/subject?select=subject_id,student_id&subject_id=eq." + enc(subjectId));
+            if (!Array.isArray(remote) || remote.length !== 1 || remote[0]?.student_id !== sid || remote[0]?.subject_id !== subjectId)
+            {
+                throw new SyncError("部分送信先の科目を確認できません。端末の変更は保持されています");
+            }
+            verifiedSubjects.add(subjectId);
+        };
+        const verifyItem = async (itemId: string): Promise<void> =>
+        {
+            const item = snapshot.learningItems.find(x => x.itemId === itemId && x.studentId === sid);
+            if (!item)
+            {
+                throw new SyncError("部分送信先の学習項目を確認できません。端末の変更は保持されています");
+            }
+            await verifySubject(item.subjectId);
+            const remote = await this.request(sid, "GET", "/learning_item?select=item_id,subject_id,student_id&item_id=eq." + enc(itemId));
+            if (!Array.isArray(remote) || remote.length !== 1 || remote[0]?.student_id !== sid || remote[0]?.item_id !== itemId || remote[0]?.subject_id !== item.subjectId)
+            {
+                throw new SyncError("部分送信先の学習項目を確認できません。端末の変更は保持されています");
+            }
+        };
         // 2) 親から順に送る（外部キーがあるので、科目 → 学習項目 → 前提項目・ノート・テスト の順）
         const subjectVersions = await this.syncEditableRoot(
             sid,
@@ -1624,6 +1699,13 @@ export class SyncManager
             candidates.subjects.map(c => c.pending),
             subjectVersions,
         );
+        if (partial)
+        {
+            for (const item of items)
+            {
+                await verifySubject(item.subjectId);
+            }
+        }
         const itemVersions = await this.syncEditableRoot(
             sid,
             "learning_item",
@@ -1639,6 +1721,13 @@ export class SyncManager
             prereqs.map(x => ({ item_id: x.itemId, prereq_item_id: x.prereqItemId })),
         );
         await acknowledge(candidates.prerequisites.map(c => c.pending));
+        if (partial)
+        {
+            for (const itemId of new Set([...candidates.notes, ...candidates.tests].map(({ row }) => row.itemId)))
+            {
+                await verifyItem(itemId);
+            }
+        }
 
         // ノート：削除を伴わない場合だけ送信する。クラウドの部品・単語は消さない。
         // 別の端末で新しく保存されていたら、送らずに noteConflicts に入れる（UC-018 代替フロー(2)）
@@ -1668,6 +1757,10 @@ export class SyncManager
             await this.checkNoteChildren(sid, note, false);
             // return=representation：保存したあとの行（Neon が入れた updated_at）を返してもらい、次に送るときのために覚えておく
             const base = bases[note.noteId];
+            if (partial && (Object.prototype.hasOwnProperty.call(bases, note.noteId) || conflicts.includes(note.noteId)))
+            {
+                throw new SyncError("ノートの基準版または競合状態が変わりました。端末の変更は保持されています");
+            }
             const savedRows = base
                 ? // 前回見た更新日時のときだけ書き換える。「確かめる」と「保存する」を1回の通信でするので、通信が増えず、その間に別の端末が保存するすき間もない
                     await this.request(
@@ -1735,7 +1828,7 @@ export class SyncManager
                 });
             try
             {
-                await this.upsert(sid, "note_part", shapeAvailable ? partRows : withoutShape());
+                await this.writeNoteChildren(sid, "note_part", shapeAvailable ? partRows : withoutShape(), partial);
             }
             catch (e)
             {
@@ -1749,11 +1842,11 @@ export class SyncManager
                     throw e;
                 }
                 shapeAvailable = false;
-                await this.upsert(sid, "note_part", withoutShape());
+                await this.writeNoteChildren(sid, "note_part", withoutShape(), partial);
             }
             const wordRows = note.parts.flatMap(p =>
                 p.words.map(w => ({ word_id: w.wordId, part_id: p.partId, term: w.term, meaning: w.meaning })));
-            await this.upsert(sid, "word", wordRows);
+            await this.writeNoteChildren(sid, "word", wordRows, partial);
             await this.checkNoteChildren(sid, note, true, shapeAvailable ? partRows : withoutShape(), wordRows);
             // 親行の版も再確認する。複数HTTPの照合であり、原子的な保証ではない。
             const remoteNote = await this.request(sid, "GET", "/note?select=*&note_id=eq." + enc(note.noteId));
@@ -1945,6 +2038,11 @@ export class SyncManager
         if (found.length)
         {
             throw new SyncError("未解決のノート競合があるため同期を完了できません。端末の変更は保持されています");
+        }
+        if (partial)
+        {
+            // 部分送信できた版だけackされる。削除ログと未送信版を残し、全体の同期日時を更新しない。
+            throw new SyncError("独立した更新の送信を試行しましたが、クラウド削除は保留中です。端末の変更は保持されています");
         }
         await this.setLastSynced(sid, started); // 表示用。未送信候補は版で管理する。
     }
@@ -2255,6 +2353,20 @@ export class SyncManager
         if (seen.size !== expected.size)
         {
             return fail();
+        }
+    }
+
+    /** 部分送信中の新規ノートでは、既存の部品・単語を上書きしない。事後照合で一致した版だけをackする。 */
+    private async writeNoteChildren(sid: string, table: "note_part" | "word", rows: Row[], partial: boolean): Promise<void>
+    {
+        if (!partial)
+        {
+            await this.upsert(sid, table, rows);
+            return;
+        }
+        if (rows.length)
+        {
+            await this.request(sid, "POST", "/" + table, rows, "resolution=ignore-duplicates,return=minimal");
         }
     }
 
